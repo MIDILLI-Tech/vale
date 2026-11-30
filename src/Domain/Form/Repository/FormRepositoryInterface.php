@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace ValeApp\Domain\Form\Repository;
 
+use DateTimeImmutable;
 use ValeApp\Domain\Form\Entity\Form;
 use ValeApp\Domain\Form\Entity\FormSubmission;
 use ValeApp\Domain\Shared\ValueObject\Pagination;
@@ -40,6 +41,8 @@ interface FormRepositoryInterface
     public function markSubmissionRead(int $submissionId): void;
 
     public function deleteSubmission(int $submissionId): void;
+
+    public function deleteSubmissionsOlderThan(DateTimeImmutable $before): int;
 
     /**
      * Mark all submissions for a form as read.

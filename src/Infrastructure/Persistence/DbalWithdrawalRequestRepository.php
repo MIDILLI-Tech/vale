@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace ValeApp\Infrastructure\Persistence;
 
+use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\ParameterType;
 use ValeApp\Domain\Shared\ValueObject\Pagination;
@@ -139,6 +140,15 @@ final class DbalWithdrawalRequestRepository implements WithdrawalRequestReposito
         $this->db->update(VL_DB_PREFIX . 'withdrawal_requests', $data, ['id' => (int) $request->getId()]);
 
         return $request;
+    }
+
+    public function deleteOlderThan(DateTimeImmutable $before): int
+    {
+        return (int) $this->db->executeStatement(
+            'DELETE FROM ' . VL_DB_PREFIX . 'withdrawal_requests' . ' WHERE created_at < ?',
+            [$before->format('Y-m-d H:i:s')],
+            [ParameterType::STRING],
+        );
     }
 
     /**

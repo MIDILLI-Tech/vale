@@ -92,6 +92,31 @@ final class SettingsControllerTest extends TestCase
         $this->assertSame(302, $res->getStatusCode());
     }
 
+    public function testSettingsPageRendersTheRunRetentionButton(): void
+    {
+        $req = (new RequestFactory())->createRequest('GET', '/admin/settings?tab=legal&subtab=retention');
+
+        $res  = $this->app->handle($req);
+        $body = (string) $res->getBody();
+
+        $this->assertSame(200, $res->getStatusCode());
+        $this->assertStringContainsString('/admin/settings/run-retention', $body);
+        $this->assertStringContainsString('Run Retention Now', $body);
+    }
+
+    public function testRunRetentionRouteRedirectsBackToTheDataRetentionSubtab(): void
+    {
+        $requestFactory = new RequestFactory();
+        $req            = $requestFactory->createRequest('POST', '/admin/settings/run-retention')
+            ->withHeader('X-CSRF-Token', 'test-token');
+
+        $res = $this->app->handle($req);
+
+        $this->assertSame(302, $res->getStatusCode());
+        $this->assertStringContainsString('tab=legal', $res->getHeaderLine('Location'));
+        $this->assertStringContainsString('subtab=retention', $res->getHeaderLine('Location'));
+    }
+
     public function testClearAllCacheRoute(): void
     {
         $requestFactory = new RequestFactory();

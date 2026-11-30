@@ -42,11 +42,160 @@
         other: __('No specific profile'),
     } %}
     <div id="tab-legal" class="tab-panel hidden">
+
+    <div class="mb-6 border-b border-gray-200 dark:border-gray-700">
+        <nav class="-mb-px flex gap-4 overflow-x-auto" id="legal-subtabs">
+            <button type="button" data-subtab="profile" class="legal-tab-btn shrink-0 border-b-2 border-blue-600 pb-2 text-sm font-medium text-blue-600 dark:border-blue-400 dark:text-blue-400 transition-colors">{{ __('Legal & Compliance Profile') }}</button>
+            <button type="button" data-subtab="pages" class="legal-tab-btn shrink-0 border-b-2 border-transparent pb-2 text-sm font-medium text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 transition-colors">{{ __('Legal Pages') }}</button>
+            <button type="button" data-subtab="retention" class="legal-tab-btn shrink-0 border-b-2 border-transparent pb-2 text-sm font-medium text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 transition-colors">{{ __('Data Retention') }}</button>
+        </nav>
+    </div>
+
+    <div id="legal-tab-retention" class="legal-tab-panel hidden">
+    {% set retention_input = 'w-24 rounded-lg border border-gray-300 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100 px-3 py-2 text-sm' %}
+    <div class="rounded-xl border dark:border-gray-800 bg-white dark:bg-gray-900 p-6 shadow-xs space-y-5">
+        <div class="flex flex-col gap-4 border-b dark:border-gray-800 pb-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+                <h3 class="text-base font-semibold text-gray-900 dark:text-gray-100">{{ __('Data Retention') }}</h3>
+                <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ __('Choose how long each type of data is kept. The cleanup runs with the scheduled cron; 0 keeps records indefinitely.') }}</p>
+            </div>
+            <form method="post" action="{{ url('/admin/settings/run-retention') }}" class="shrink-0"
+                  x-data="{ running: false }" @submit="running = true">
+                {{ csrf_field() }}
+                <button type="submit" :disabled="running"
+                        :title="running ? '{{ __('Running…')|e('js') }}' : '{{ __('Runs the cleanup immediately with the saved values; it does not change them.')|e('js') }}'"
+                        title="{{ __('Runs the cleanup immediately with the saved values; it does not change them.') }}"
+                        class="inline-flex items-center gap-1.5 rounded-lg border border-gray-400 bg-gray-100 px-3 py-1.5 text-sm font-medium text-gray-800 transition-colors hover:bg-gray-200 disabled:cursor-wait disabled:opacity-60 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700">
+                    <span class="vl-icon-refresh" :class="running ? 'vl-icon-spin' : ''"></span>
+                    <span x-text="running ? '{{ __('Running…')|e('js') }}' : '{{ __('Run Retention Now')|e('js') }}'">{{ __('Run Retention Now') }}</span>
+                </button>
+            </form>
+        </div>
+
+        <form method="post" action="{{ url('/admin/settings') }}" class="space-y-1">
+            {{ csrf_field() }}
+            <input type="hidden" name="_METHOD" value="PUT">
+            <input type="hidden" name="_group" value="retention">
+            <input type="hidden" name="_subtab" value="retention">
+
+            {% if settings.analytics_enabled|default('1') == '1' %}
+            <div class="flex flex-wrap items-start justify-between gap-3 border-b border-gray-100 dark:border-gray-800 py-3">
+                <div class="max-w-xl">
+                    <label for="analytics_retention_days" class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ __('Pageviews') }}</label>
+                    <p class="text-xs text-gray-500 dark:text-gray-400">{{ __('Visitor pageview logs. Minimum 1 day.') }}</p>
+                </div>
+                <div class="flex items-center gap-2">
+                    <input id="analytics_retention_days" type="number" name="analytics_retention_days" min="1" max="3650"
+                           value="{{ settings.analytics_retention_days|default('90') }}" class="{{ retention_input }}">
+                    <span class="text-xs text-gray-500">{{ __('days') }}</span>
+                </div>
+            </div>
+            {% endif %}
+
+            {% if settings.consent_enabled|default('0') == '1' %}
+            <div class="flex flex-wrap items-start justify-between gap-3 border-b border-gray-100 dark:border-gray-800 py-3">
+                <div class="max-w-xl">
+                    <label for="consent_log_retention_days" class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ __('Consent log') }}</label>
+                    <p class="text-xs text-gray-500 dark:text-gray-400">{{ __('Recorded consent decisions. Minimum 30 days.') }}</p>
+                </div>
+                <div class="flex items-center gap-2">
+                    <input id="consent_log_retention_days" type="number" name="consent_log_retention_days" min="30" max="3650"
+                           value="{{ settings.consent_log_retention_days|default('365') }}" class="{{ retention_input }}">
+                    <span class="text-xs text-gray-500">{{ __('days') }}</span>
+                </div>
+            </div>
+            {% endif %}
+
+            {% if blog_enabled or shop_enabled %}
+            <div class="flex flex-wrap items-start justify-between gap-3 border-b border-gray-100 dark:border-gray-800 py-3">
+                <div class="max-w-xl">
+                    <label for="comment_retention_days" class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ __('Approved comments') }}</label>
+                    <p class="text-xs text-gray-500 dark:text-gray-400">{{ __('Author name, email, IP and website are removed; the comment text stays in the thread.') }}</p>
+                </div>
+                <div class="flex items-center gap-2">
+                    <input id="comment_retention_days" type="number" name="comment_retention_days" min="0" max="3650"
+                           value="{{ settings.comment_retention_days|default('0') }}" class="{{ retention_input }}">
+                    <span class="text-xs text-gray-500">{{ __('days') }}</span>
+                </div>
+            </div>
+            <div class="flex flex-wrap items-start justify-between gap-3 border-b border-gray-100 dark:border-gray-800 py-3">
+                <div class="max-w-xl">
+                    <label for="comment_spam_retention_days" class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ __('Spam and trashed comments') }}</label>
+                    <p class="text-xs text-gray-500 dark:text-gray-400">{{ __('Rows are permanently deleted after this period.') }}</p>
+                </div>
+                <div class="flex items-center gap-2">
+                    <input id="comment_spam_retention_days" type="number" name="comment_spam_retention_days" min="0" max="3650"
+                           value="{{ settings.comment_spam_retention_days|default('0') }}" class="{{ retention_input }}">
+                    <span class="text-xs text-gray-500">{{ __('days') }}</span>
+                </div>
+            </div>
+            {% endif %}
+
+            {% if form_builder_enabled %}
+            <div class="flex flex-wrap items-start justify-between gap-3 border-b border-gray-100 dark:border-gray-800 py-3">
+                <div class="max-w-xl">
+                    <label for="form_submission_retention_days" class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ __('Form submissions') }}</label>
+                    <p class="text-xs text-gray-500 dark:text-gray-400">{{ __('Submitted answers, including any personal data they contain.') }}</p>
+                </div>
+                <div class="flex items-center gap-2">
+                    <input id="form_submission_retention_days" type="number" name="form_submission_retention_days" min="0" max="3650"
+                           value="{{ settings.form_submission_retention_days|default('0') }}" class="{{ retention_input }}">
+                    <span class="text-xs text-gray-500">{{ __('days') }}</span>
+                </div>
+            </div>
+            {% endif %}
+
+            {% if shop_enabled %}
+            <div class="flex flex-wrap items-start justify-between gap-3 border-b border-gray-100 dark:border-gray-800 py-3">
+                <div class="max-w-xl">
+                    <label for="abandoned_cart_retention_days" class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ __('Abandoned carts') }}</label>
+                    <p class="text-xs text-gray-500 dark:text-gray-400">{{ __('Cart records not touched for this many days, after the reminders are done.') }}</p>
+                </div>
+                <div class="flex items-center gap-2">
+                    <input id="abandoned_cart_retention_days" type="number" name="abandoned_cart_retention_days" min="0" max="3650"
+                           value="{{ settings.abandoned_cart_retention_days|default('0') }}" class="{{ retention_input }}">
+                    <span class="text-xs text-gray-500">{{ __('days') }}</span>
+                </div>
+            </div>
+            <div class="flex flex-wrap items-start justify-between gap-3 border-b border-gray-100 dark:border-gray-800 py-3">
+                <div class="max-w-xl">
+                    <label for="withdrawal_retention_days" class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ __('Withdrawal requests') }}</label>
+                    <p class="text-xs text-gray-500 dark:text-gray-400">{{ __('Keep at least the limitation period for consumer claims in your country; these records can be evidence.') }}</p>
+                </div>
+                <div class="flex items-center gap-2">
+                    <input id="withdrawal_retention_days" type="number" name="withdrawal_retention_days" min="0" max="3650"
+                           value="{{ settings.withdrawal_retention_days|default('0') }}" class="{{ retention_input }}">
+                    <span class="text-xs text-gray-500">{{ __('days') }}</span>
+                </div>
+            </div>
+            {% endif %}
+
+            <div class="rounded-lg border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-800/50 p-4 text-xs text-gray-500 dark:text-gray-400 space-y-1">
+                <p><strong class="text-gray-700 dark:text-gray-300">{{ __('Orders and invoices') }}</strong> — {{ __('Never deleted automatically; tax and consumer-law periods depend on your country.') }}</p>
+                <p><strong class="text-gray-700 dark:text-gray-300">{{ __('Newsletter subscribers') }}</strong> — {{ __('Unsubscribed addresses are kept as a suppression list so they are not mailed again.') }}</p>
+                <p><strong class="text-gray-700 dark:text-gray-300">{{ __('Content revisions') }}</strong> — {{ __('Pruned manually from Maintenance or with the CLI; the last 10 are kept.') }}</p>
+                <p><strong class="text-gray-700 dark:text-gray-300">{{ __('Backups and logs') }}</strong> — {{ __('Backups follow your update and backup policy; application log files are not pruned by Vale.') }}</p>
+            </div>
+
+            {% if cronConfig.cron_mode|default('none') == 'none' %}
+            <div class="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-900/20 dark:text-amber-300">
+                <svg class="mt-0.5 h-4 w-4 shrink-0 text-amber-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/>
+                </svg>
+                <span>{{ __('Cron is currently disabled. Retention is only applied when the scheduled tasks run. Enable a cron mode in') }} <a href="#tab-maintenance" class="underline font-medium">{{ __('Maintenance → Scheduled Tasks') }}</a>.</span>
+            </div>
+            {% endif %}
+
+        </form>
+    </div>
+    </div>{# /legal-tab-retention #}
+
     <form method="post" action="{{ url('/admin/settings') }}" class="space-y-6">
         {{ csrf_field() }}
         <input type="hidden" name="_METHOD" value="PUT">
         <input type="hidden" name="_group" value="legal">
 
+        <div id="legal-tab-profile" class="legal-tab-panel space-y-6">
         <div class="rounded-xl border dark:border-gray-800 bg-white dark:bg-gray-900 p-6 shadow-xs space-y-5">
             <h3 class="text-base font-semibold text-gray-900 dark:text-gray-100 border-b pb-3">{{ __('Legal & Compliance Profile') }}</h3>
             <p class="text-sm text-gray-500 dark:text-gray-400">{{ __('Pick the country where you operate. The list below shows the documents and settings that are commonly expected there. It is a checklist, not legal advice, and it never changes a setting on its own.') }}</p>
@@ -212,6 +361,9 @@
 
         </div>
 
+        </div>{# /legal-tab-profile #}
+
+        <div id="legal-tab-pages" class="legal-tab-panel hidden space-y-6">
         {% set footer_menu = legal_footer|default({ menu_id: null, menu_name: '', has_heading: false, links: 0 }) %}
         <div class="rounded-xl border dark:border-gray-800 bg-white dark:bg-gray-900 p-6 shadow-xs space-y-5">
             <h3 class="text-base font-semibold text-gray-900 dark:text-gray-100 border-b pb-3">{{ __('Legal Pages') }}</h3>
@@ -296,6 +448,7 @@
                 </div>
             </div>
         </div>
+        </div>{# /legal-tab-pages #}
 
     </form>
 

@@ -828,7 +828,11 @@ final class AccountController
             'orders'       => [],
             'subscription' => null,
             'comments'     => [],
+            'forms'        => [],
+            'consents'     => [],
+            'withdrawals'  => [],
             'newsletter'   => null,
+            'exported_at'  => date('Y-m-d H:i:s'),
         ];
 
         // Addresses
@@ -843,25 +847,29 @@ final class AccountController
             ];
         }
 
-        // Orders
+        // Orders (paginated so no order is silently left out of the export)
         if ($this->orders) {
-            $orders = $this->orders->findByUserId($userId, 1000, 0);
-            foreach ($orders as $order) {
-                $data['orders'][] = [
-                    'order_number'     => $order->getOrderNumber(),
-                    'status'           => $order->getStatus(),
-                    'total'            => $order->getTotal(),
-                    'currency'         => $order->getCurrency(),
-                    'created_at'       => $order->getCreatedAt()->format('Y-m-d H:i:s'),
-                    'items'            => $order->getItems(),
-                    'payment_method'   => $order->getPaymentMethod(),
-                    'billing'          => $order->getBilling(),
-                    'shipping_address' => $order->getShippingAddress(),
-                    'customer_note'    => $order->getCustomerNote(),
-                    'tracking_number'  => $order->getTrackingNumber(),
-                    'carrier'          => $order->getCarrier(),
-                ];
-            }
+            $offset = 0;
+            do {
+                $orders = $this->orders->findByUserId($userId, 500, $offset);
+                foreach ($orders as $order) {
+                    $data['orders'][] = [
+                        'order_number'     => $order->getOrderNumber(),
+                        'status'           => $order->getStatus(),
+                        'total'            => $order->getTotal(),
+                        'currency'         => $order->getCurrency(),
+                        'created_at'       => $order->getCreatedAt()->format('Y-m-d H:i:s'),
+                        'items'            => $order->getItems(),
+                        'payment_method'   => $order->getPaymentMethod(),
+                        'billing'          => $order->getBilling(),
+                        'shipping_address' => $order->getShippingAddress(),
+                        'customer_note'    => $order->getCustomerNote(),
+                        'tracking_number'  => $order->getTrackingNumber(),
+                        'carrier'          => $order->getCarrier(),
+                    ];
+                }
+                $offset += 500;
+            } while (count($orders) === 500);
         }
 
         // Subscription
@@ -882,6 +890,55 @@ final class AccountController
         );
         foreach ($commentRows as $cr) {
             $data['comments'][] = $cr;
+        }
+
+        // Form submissions (the email field or the stored answers may hold it)
+        $formRows = $this->db->fetchAllAssociative(
+            'SELECT fs.id, fs.form_id, f.name AS form_name, fs.data, fs.submitter_email, fs.created_at'
+            . ' FROM ' . VL_DB_PREFIX . 'form_submissions fs'
+            . ' LEFT JOIN ' . VL_DB_PREFIX . 'forms f ON f.id = fs.form_id'
+            . ' WHERE LOWER(fs.submitter_email) = LOWER(?) OR LOWER(fs.data) LIKE LOWER(?)'
+            . ' ORDER BY fs.id DESC',
+            [$email, '%' . $email . '%'],
+        );
+        foreach ($formRows as $formRow) {
+            $decoded = json_decode((string) ($formRow['data'] ?? ''), true);
+            if (is_array($decoded)) {
+                $formRow['data'] = $decoded;
+            }
+            $data['forms'][] = $formRow;
+        }
+
+        // Consent records (the anonymous consent id itself is not personal data)
+        $consentRows = $this->db->fetchAllAssociative(
+            'SELECT action, categories, policy_version, created_at'
+            . ' FROM ' . VL_DB_PREFIX . 'consent_log WHERE user_id = ? ORDER BY id DESC',
+            [$userId],
+        );
+        foreach ($consentRows as $consentRow) {
+            $decoded = json_decode((string) ($consentRow['categories'] ?? ''), true);
+            if (is_array($decoded)) {
+                $consentRow['categories'] = $decoded;
+            }
+            $data['consents'][] = $consentRow;
+        }
+
+        // Withdrawal requests, matched by email or by the customer's orders
+        $withdrawalRows = $this->db->fetchAllAssociative(
+            'SELECT id, order_id, order_number, customer_name, customer_email, items, items_note, reason, status,'
+            . ' reference, locale, deadline_at, source, ip_address, processed_at, created_at'
+            . ' FROM ' . VL_DB_PREFIX . 'withdrawal_requests'
+            . ' WHERE LOWER(customer_email) = LOWER(?)'
+            . ' OR order_id IN (SELECT id FROM ' . VL_DB_PREFIX . 'orders WHERE user_id = ?)'
+            . ' ORDER BY id DESC',
+            [$email, $userId],
+        );
+        foreach ($withdrawalRows as $withdrawalRow) {
+            $decoded = json_decode((string) ($withdrawalRow['items'] ?? ''), true);
+            if (is_array($decoded)) {
+                $withdrawalRow['items'] = $decoded;
+            }
+            $data['withdrawals'][] = $withdrawalRow;
         }
 
         // Newsletter

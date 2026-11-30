@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace ValeApp\Domain\Comment\Repository;
 
+use DateTimeImmutable;
 use ValeApp\Domain\Comment\Entity\Comment;
 use ValeApp\Domain\Shared\ValueObject\Pagination;
 
@@ -45,4 +46,13 @@ interface CommentRepositoryInterface
     public function countByStatus(string $status): int;
 
     public function deleteByStatus(string $status): int;
+
+    /**
+     * Remove author details from old comments while keeping the comment text.
+     *
+     * @param string[] $statuses
+     */
+    public function anonymizeOlderThan(array $statuses, DateTimeImmutable $before): int;
+
+    public function deleteOlderThan(string $status, DateTimeImmutable $before): int;
 }

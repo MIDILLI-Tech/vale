@@ -2103,6 +2103,9 @@ return [
             $c->get(PageCacheInvalidator::class),
             $c->get(ScheduledTaskNotificationService::class),
             $c->get(ConsentRepositoryInterface::class),
+            $c->get(CommentRepositoryInterface::class),
+            $c->get(FormRepositoryInterface::class),
+            $c->get(WithdrawalRequestRepositoryInterface::class),
         );
     }),
 

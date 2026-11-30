@@ -208,6 +208,35 @@ final class AbandonedCartServiceTest extends TestCase
         self::assertNotNull($row['recovered_at']);
     }
 
+    public function testPurgeOlderThanDeletesOnlyStaleCarts(): void
+    {
+        $service = $this->makeService($this->makeSettings());
+
+        $service->touchCart(null, 'old@example.com', json_encode([['qty' => 1]]), 10.0, 'EUR');
+        $service->touchCart(null, 'fresh@example.com', json_encode([['qty' => 1]]), 10.0, 'EUR');
+
+        self::$db->update(VL_DB_PREFIX . 'abandoned_carts', [
+            'updated_at' => date('Y-m-d H:i:s', time() - 40 * 86400),
+        ], ['email' => 'old@example.com']);
+
+        self::assertSame(1, $service->purgeOlderThan(30));
+        self::assertFalse($this->findRow('old@example.com'));
+        self::assertNotFalse($this->findRow('fresh@example.com'));
+    }
+
+    public function testPurgeOlderThanKeepsCartsForANonPositiveWindow(): void
+    {
+        $service = $this->makeService($this->makeSettings());
+
+        $service->touchCart(null, 'old@example.com', json_encode([['qty' => 1]]), 10.0, 'EUR');
+        self::$db->update(VL_DB_PREFIX . 'abandoned_carts', [
+            'updated_at' => date('Y-m-d H:i:s', time() - 400 * 86400),
+        ], ['email' => 'old@example.com']);
+
+        self::assertSame(0, $service->purgeOlderThan(0));
+        self::assertNotFalse($this->findRow('old@example.com'));
+    }
+
     public function testProcessDueReturnsZeroWhenDisabled(): void
     {
         $service = $this->makeService($this->makeSettings(['abandoned_cart_enabled' => '0']));

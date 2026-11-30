@@ -453,6 +453,8 @@ return function (App $app): void {
         // ── Settings & System: mutations (settings.edit required) ─────
         $group->group('', function (RouteCollectorProxy $g): void {
             $g->put('/settings', [SettingsController::class, 'update']);
+            $g->post('/settings/run-retention', [SettingsController::class, 'runRetention'])
+                ->setName('admin.settings.run-retention');
             $g->post('/settings/legal-footer', [LegalFooterMenuController::class, 'apply'])
                 ->setName('admin.settings.legal-footer');
             $g->post('/settings/verify-captcha', [SettingsController::class, 'verifyCaptcha']);

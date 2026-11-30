@@ -72,10 +72,9 @@
                            class="w-full rounded-lg border-gray-300 dark:border-gray-700 text-sm">
                     <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ __('Change this value when the banner text or the categories change. Earlier decisions are then asked again.') }}</p>
                 </div>
-                <div {{ vl.attrs('privacy', __('Consent Log Retention (days)'), 'consent_log_retention_days', 'consent', __('Cookie Consent'), 'consent log retention') }}>
-                    <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ __('Consent Log Retention (days)') }}</label>
-                    <input type="number" min="30" name="consent_log_retention_days" value="{{ settings.consent_log_retention_days|default('365') }}"
-                           class="w-full rounded-lg border-gray-300 dark:border-gray-700 text-sm">
+                <div class="rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm text-blue-800 dark:border-blue-900 dark:bg-blue-900/20 dark:text-blue-300">
+                    {{ __('Consent log retention is configured in') }}
+                    <a href="#tab-legal" class="underline font-medium">{{ __('Legal & Compliance → Data Retention') }}</a>.
                 </div>
             </div>
 

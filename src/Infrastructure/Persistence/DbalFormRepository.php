@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace ValeApp\Infrastructure\Persistence;
 
+use DateTimeImmutable;
 use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\ParameterType;
@@ -164,6 +165,15 @@ final class DbalFormRepository implements FormRepositoryInterface
     public function deleteSubmission(int $submissionId): void
     {
         $this->db->delete(VL_DB_PREFIX . 'form_submissions', ['id' => $submissionId]);
+    }
+
+    public function deleteSubmissionsOlderThan(DateTimeImmutable $before): int
+    {
+        return (int) $this->db->executeStatement(
+            'DELETE FROM ' . VL_DB_PREFIX . 'form_submissions' . ' WHERE created_at < ?',
+            [$before->format('Y-m-d H:i:s')],
+            [ParameterType::STRING],
+        );
     }
 
     public function markSubmissionsAsRead(int $formId): void

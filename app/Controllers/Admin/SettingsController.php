@@ -13,6 +13,7 @@ use Slim\Views\Twig;
 use Symfony\Component\Process\Process;
 use ValeApp\App\Controllers\Admin\PaymentController;
 use ValeApp\Application\Compliance\LegalComplianceProfile;
+use ValeApp\Application\Cron\CronService;
 use ValeApp\Application\Maintenance\ExportImportService;
 use ValeApp\Application\Menu\LegalFooterMenuService;
 use ValeApp\Application\Seo\AiCrawlerList;
@@ -75,6 +76,7 @@ final class SettingsController
         private readonly MediaUploadService $uploadService,
         private readonly ThemeManager $themeManager,
         private readonly LegalFooterMenuService $legalFooterMenus,
+        private readonly CronService $cron,
         private readonly ?PageCache $pageCache = null,
         private readonly ?Encrypter $encrypter = null,
     ) {
@@ -102,8 +104,9 @@ final class SettingsController
         $analytics     = $this->settings->getGroup('analytics');
         $registration  = $this->settings->getGroup('registration');
         $customScripts = $this->settings->getGroup('custom_scripts');
+        $retention     = $this->settings->getGroup('retention');
 
-        $settings = array_merge($general, $content, $discussion, $seo, $ecommerce, $legal, $privacy, $analytics, $registration, $customScripts);
+        $settings = array_merge($general, $content, $discussion, $seo, $ecommerce, $legal, $privacy, $analytics, $registration, $customScripts, $retention);
 
         $legalCatalog   = is_array($referenceData['legal_compliance'] ?? null) ? $referenceData['legal_compliance'] : [];
         $legalCatalog   = LegalComplianceProfile::filterCatalog(
@@ -759,6 +762,25 @@ final class SettingsController
             }
         }
 
+        if ($group === 'retention') {
+            $retentionLimits = [
+                'analytics_retention_days'        => [1, 3650],
+                'consent_log_retention_days'      => [30, 3650],
+                'comment_retention_days'          => [0, 3650],
+                'comment_spam_retention_days'     => [0, 3650],
+                'form_submission_retention_days'  => [0, 3650],
+                'abandoned_cart_retention_days'   => [0, 3650],
+                'withdrawal_retention_days'       => [0, 3650],
+            ];
+
+            foreach ($retentionLimits as $retentionKey => [$minimum, $maximum]) {
+                if (!array_key_exists($retentionKey, $body)) {
+                    continue;
+                }
+                $body[$retentionKey] = (string) min($maximum, max($minimum, (int) $body[$retentionKey]));
+            }
+        }
+
         $this->settings->setMany($body, $group);
 
         // Flush page cache and clear template/data caches so setting changes take effect immediately
@@ -866,6 +888,7 @@ final class SettingsController
         $tabMap = [
             'cron'           => 'maintenance',
             'custom_scripts' => 'advanced',
+            'retention'      => 'legal',
         ];
 
         return $tabMap[$group] ?? $group;
@@ -1367,6 +1390,42 @@ final class SettingsController
 
         $this->session->set('flash_success', $this->translator->get('Revision pruning complete. :count revision(s) removed.', [':count' => (string) $deleted]));
         return $response->withHeader('Location', admin_url('/settings?tab=maintenance&subtab=cleanup'))->withStatus(302);
+    }
+
+    /**
+     * "Run retention now" on Legal & Compliance -> Data Retention. Uses the
+     * windows already stored, so it never applies unsaved form values.
+     */
+    public function runRetention(Request $request, Response $response): Response
+    {
+        $result = $this->cron->applyRetention();
+
+        $phrases = [
+            'pageviews_purged'           => __('%d pageview(s) removed'),
+            'consent_log_purged'         => __('%d consent log row(s) removed'),
+            'comments_anonymized'        => __('%d comment(s) anonymized'),
+            'comments_purged'            => __('%d spam or trashed comment(s) removed'),
+            'form_submissions_purged'    => __('%d form submission(s) removed'),
+            'abandoned_carts_purged'     => __('%d abandoned cart(s) removed'),
+            'withdrawal_requests_purged' => __('%d withdrawal request(s) removed'),
+        ];
+
+        $parts = [];
+        foreach ($phrases as $key => $phrase) {
+            $count = (int) ($result[$key] ?? 0);
+            if ($count > 0) {
+                $parts[] = strtr($phrase, ['%d' => (string) $count]);
+            }
+        }
+
+        $this->session->set(
+            'flash_success',
+            $parts === []
+                ? $this->translator->get('Retention run finished. Nothing needed cleaning up.')
+                : $this->translator->get('Retention run finished: :summary.', [':summary' => implode(', ', $parts)]),
+        );
+
+        return $response->withHeader('Location', admin_url('/settings?tab=legal&subtab=retention'))->withStatus(302);
     }
 
     public function dbOptimize(Request $request, Response $response): Response
@@ -2078,6 +2137,9 @@ final class SettingsController
             'orders'       => [],
             'subscription' => null,
             'comments'     => [],
+            'forms'        => [],
+            'consents'     => [],
+            'withdrawals'  => [],
             'newsletter'   => null,
         ];
 
@@ -2130,6 +2192,8 @@ final class SettingsController
                 ['%"email":"' . $email . '"%']
             );
             foreach ($orderRows as $or) {
+                // Filter out internal/sensitive keys
+                unset($or['user_id'], $or['payment_token'], $or['transaction_id'], $or['subscription_id'], $or['payment_intent']);
                 $or['billing']          = $this->decryptAddressFields(json_decode((string) $or['billing'], true) ?? [], self::ORDER_ADDRESS_ENCRYPTED_FIELDS);
                 $or['shipping_address'] = $this->decryptAddressFields(json_decode((string) $or['shipping_address'], true) ?? [], self::ORDER_ADDRESS_ENCRYPTED_FIELDS);
                 $data['orders'][]       = $or;
@@ -2142,6 +2206,57 @@ final class SettingsController
             $userRow ? [$email, (int) $userRow['id']] : [$email]
         );
         $data['comments'] = $commentRows;
+
+        // Form submissions (the email field or the stored answers may hold it)
+        $formRows = $this->db->fetchAllAssociative(
+            'SELECT fs.id, fs.form_id, f.name AS form_name, fs.data, fs.submitter_email, fs.created_at'
+            . ' FROM ' . VL_DB_PREFIX . 'form_submissions fs'
+            . ' LEFT JOIN ' . VL_DB_PREFIX . 'forms f ON f.id = fs.form_id'
+            . ' WHERE LOWER(fs.submitter_email) = LOWER(?) OR LOWER(fs.data) LIKE LOWER(?)'
+            . ' ORDER BY fs.id DESC',
+            [$email, '%' . $email . '%']
+        );
+        foreach ($formRows as $formRow) {
+            $decoded = json_decode((string) ($formRow['data'] ?? ''), true);
+            if (is_array($decoded)) {
+                $formRow['data'] = $decoded;
+            }
+            $data['forms'][] = $formRow;
+        }
+
+        // Consent records
+        if ($userRow) {
+            $consentRows = $this->db->fetchAllAssociative(
+                'SELECT action, categories, policy_version, created_at'
+                . ' FROM ' . VL_DB_PREFIX . 'consent_log WHERE user_id = ? ORDER BY id DESC',
+                [(int) $userRow['id']]
+            );
+            foreach ($consentRows as $consentRow) {
+                $decoded = json_decode((string) ($consentRow['categories'] ?? ''), true);
+                if (is_array($decoded)) {
+                    $consentRow['categories'] = $decoded;
+                }
+                $data['consents'][] = $consentRow;
+            }
+        }
+
+        // Withdrawal requests, matched by email or by the customer's orders
+        $withdrawalSql    = 'SELECT id, order_id, order_number, customer_name, customer_email, items, items_note, reason,'
+            . ' status, reference, locale, deadline_at, source, ip_address, processed_at, created_at'
+            . ' FROM ' . VL_DB_PREFIX . 'withdrawal_requests WHERE LOWER(customer_email) = LOWER(?)';
+        $withdrawalParams = [$email];
+        if ($userRow) {
+            $withdrawalSql     .= ' OR order_id IN (SELECT id FROM ' . VL_DB_PREFIX . 'orders WHERE user_id = ?)';
+            $withdrawalParams[] = (int) $userRow['id'];
+        }
+        $withdrawalRows = $this->db->fetchAllAssociative($withdrawalSql . ' ORDER BY id DESC', $withdrawalParams);
+        foreach ($withdrawalRows as $withdrawalRow) {
+            $decoded = json_decode((string) ($withdrawalRow['items'] ?? ''), true);
+            if (is_array($decoded)) {
+                $withdrawalRow['items'] = $decoded;
+            }
+            $data['withdrawals'][] = $withdrawalRow;
+        }
 
         // Newsletter
         $subscriber = $this->db->fetchAssociative(

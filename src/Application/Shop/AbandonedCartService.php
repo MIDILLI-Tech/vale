@@ -195,6 +195,23 @@ final class AbandonedCartService
         return "{$name} - You left something in your cart!";
     }
 
+    /**
+     * Delete cart records that have not been touched for the given number of days.
+     */
+    public function purgeOlderThan(int $days): int
+    {
+        if ($days < 1) {
+            return 0;
+        }
+
+        $cutoff = date('Y-m-d H:i:s', time() - ($days * 86400));
+
+        return (int) $this->db->executeStatement(
+            "DELETE FROM {$this->getTable()} WHERE updated_at < ?",
+            [$cutoff],
+        );
+    }
+
     private function getTable(): string
     {
         return VL_DB_PREFIX . 'abandoned_carts';

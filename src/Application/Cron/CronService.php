@@ -15,17 +15,20 @@ use ValeApp\Application\Update\BackupService;
 use ValeApp\Application\Update\UpdateNotificationService;
 use ValeApp\Application\Update\UpdateService;
 use ValeApp\Domain\Analytics\Repository\PageviewRepositoryInterface;
+use ValeApp\Domain\Comment\Repository\CommentRepositoryInterface;
 use ValeApp\Domain\Consent\Repository\ConsentRepositoryInterface;
 use ValeApp\Domain\Content\Entity\Post;
 use ValeApp\Domain\Content\Repository\ContentTypeRepositoryInterface;
 use ValeApp\Domain\Content\Repository\PostRepositoryInterface;
 use ValeApp\Domain\Content\Repository\RevisionRepositoryInterface;
+use ValeApp\Domain\Form\Repository\FormRepositoryInterface;
 use ValeApp\Domain\Newsletter\Repository\CampaignRepositoryInterface;
 use ValeApp\Domain\Shared\Event\EventDispatcherInterface;
 use ValeApp\Domain\Shared\Repository\SettingsRepositoryInterface;
 use ValeApp\Domain\Shared\ValueObject\Slug;
 use ValeApp\Domain\Shop\Entity\Product;
 use ValeApp\Domain\Shop\Repository\ProductRepositoryInterface;
+use ValeApp\Domain\Shop\Repository\WithdrawalRequestRepositoryInterface;
 use ValeApp\Infrastructure\Cache\PageCacheInvalidator;
 use ValeApp\Infrastructure\Content\SlugService;
 use ValeApp\Infrastructure\ExchangeRate\ExchangeRateService;
@@ -71,6 +74,9 @@ final class CronService
         private readonly ?PageCacheInvalidator $pageCache = null,
         private readonly ?ScheduledTaskNotificationService $scheduledTaskNotifier = null,
         private readonly ?ConsentRepositoryInterface $consentLog = null,
+        private readonly ?CommentRepositoryInterface $comments = null,
+        private readonly ?FormRepositoryInterface $forms = null,
+        private readonly ?WithdrawalRequestRepositoryInterface $withdrawals = null,
     ) {
     }
 
@@ -80,7 +86,7 @@ final class CronService
       * @param bool $forceRates Force exchange rate refresh regardless of cache interval
       * @param bool $forceUpdate Force update check regardless of auto-check interval
       *
-      * @return array{campaigns_sent: int, automations_sent: int, posts_published: int, products_published: int, posts_expired: int, products_expired: int, posts_go_public: int, products_go_public: int, swaps_processed: int, rates_updated: bool, update_checked: bool, update_available: bool, update_version: string, plugin_updates_checked: int, plugin_updates_available: int, subscriptions_reconciled: int, trials_expired: int, abandoned_carts_sent: int}
+      * @return array{campaigns_sent: int, automations_sent: int, posts_published: int, products_published: int, posts_expired: int, products_expired: int, posts_go_public: int, products_go_public: int, swaps_processed: int, rates_updated: bool, update_checked: bool, update_available: bool, update_version: string, plugin_updates_checked: int, plugin_updates_available: int, subscriptions_reconciled: int, trials_expired: int, abandoned_carts_sent: int, pageviews_purged?: int, consent_log_purged?: int, comments_anonymized?: int, comments_purged?: int, form_submissions_purged?: int, abandoned_carts_purged?: int, withdrawal_requests_purged?: int}
       */
     public function runDue(bool $forceRates = false, bool $forceUpdate = false): array
     {
@@ -384,34 +390,13 @@ final class CronService
             }
         }
 
-        // ── Consent log retention ────────────────────────────────────
-        if ($this->consentLog !== null && $this->settings->bool('consent_enabled', false)) {
-            try {
-                $retentionDays = max(30, (int) ($this->settings->get('consent_log_retention_days', '365') ?? '365'));
-                $pruned        = $this->consentLog->pruneOlderThan($retentionDays);
-                if ($pruned > 0) {
-                    error_log('[Cron] Consent log: ' . $pruned . ' expired row(s) removed.');
-                }
-            } catch (\Throwable) {
-                // Non-critical
-            }
-        }
+        // ── Data retention ───────────────────────────────────────────
+        $result = array_merge($result, $this->applyRetention());
 
         // ── Abandoned cart recovery ───────────────────────────────────
         if ($this->abandonedCartService !== null && $this->settings->bool('shop_enabled', true)) {
             try {
                 $result['abandoned_carts_sent'] = $this->abandonedCartService->processDue();
-            } catch (\Throwable) {
-                // Non-critical
-            }
-        }
-
-        // ── Analytics: purge old pageviews ────────────────────────────
-        if ($this->pageviews !== null && $this->settings->bool('analytics_enabled', true)) {
-            try {
-                $retentionDays = max(1, (int) ($this->settings->get('analytics_retention_days', '365') ?? 365));
-                $before        = new \DateTimeImmutable("-{$retentionDays} days");
-                $this->pageviews->deleteOlderThan($before);
             } catch (\Throwable) {
                 // Non-critical
             }
@@ -430,6 +415,102 @@ final class CronService
 
         // ── Update last ran timestamp ─────────────────────────────────
         $this->settings->set(self::LAST_RAN_KEY, (string) time(), 'cron');
+
+        return $result;
+    }
+
+    /**
+     * Apply every configured data-retention window.
+     *
+     * Runs even while a feature is switched off: turning analytics, consent or
+     * comments off must not freeze the personal data they already collected.
+     * A zero value means "keep indefinitely" for that data type.
+     *
+     * @return array<string, int>
+     */
+    public function applyRetention(): array
+    {
+        $result = [];
+
+        if ($this->pageviews !== null) {
+            try {
+                $days                       = max(1, (int) ($this->settings->get('analytics_retention_days', '365') ?? 365));
+                $result['pageviews_purged'] = $this->pageviews->deleteOlderThan(new \DateTimeImmutable("-{$days} days"));
+            } catch (\Throwable) {
+                // Non-critical
+            }
+        }
+
+        if ($this->consentLog !== null) {
+            try {
+                $days                         = max(30, (int) ($this->settings->get('consent_log_retention_days', '365') ?? '365'));
+                $pruned                       = $this->consentLog->pruneOlderThan($days);
+                $result['consent_log_purged'] = $pruned;
+                if ($pruned > 0) {
+                    error_log('[Cron] Consent log: ' . $pruned . ' expired row(s) removed.');
+                }
+            } catch (\Throwable) {
+                // Non-critical
+            }
+        }
+
+        if ($this->comments !== null) {
+            try {
+                $commentDays = max(0, (int) ($this->settings->get('comment_retention_days', '0') ?? 0));
+                if ($commentDays > 0) {
+                    $result['comments_anonymized'] = $this->comments->anonymizeOlderThan(
+                        ['approved', 'pending'],
+                        new \DateTimeImmutable("-{$commentDays} days"),
+                    );
+                }
+
+                $spamDays = max(0, (int) ($this->settings->get('comment_spam_retention_days', '0') ?? 0));
+                if ($spamDays > 0) {
+                    $before                    = new \DateTimeImmutable("-{$spamDays} days");
+                    $result['comments_purged'] = $this->comments->deleteOlderThan('spam', $before)
+                        + $this->comments->deleteOlderThan('trash', $before);
+                }
+            } catch (\Throwable) {
+                // Non-critical
+            }
+        }
+
+        if ($this->forms !== null) {
+            try {
+                $days = max(0, (int) ($this->settings->get('form_submission_retention_days', '0') ?? 0));
+                if ($days > 0) {
+                    $result['form_submissions_purged'] = $this->forms->deleteSubmissionsOlderThan(
+                        new \DateTimeImmutable("-{$days} days"),
+                    );
+                }
+            } catch (\Throwable) {
+                // Non-critical
+            }
+        }
+
+        if ($this->abandonedCartService !== null) {
+            try {
+                $days = max(0, (int) ($this->settings->get('abandoned_cart_retention_days', '0') ?? 0));
+                if ($days > 0) {
+                    $result['abandoned_carts_purged'] = $this->abandonedCartService->purgeOlderThan($days);
+                }
+            } catch (\Throwable) {
+                // Non-critical
+            }
+        }
+
+        if ($this->withdrawals !== null) {
+            try {
+                $days = max(0, (int) ($this->settings->get('withdrawal_retention_days', '0') ?? 0));
+                if ($days > 0) {
+                    $result['withdrawal_requests_purged'] = $this->withdrawals->deleteOlderThan(
+                        new \DateTimeImmutable("-{$days} days"),
+                    );
+                }
+            } catch (\Throwable) {
+                // Non-critical
+            }
+        }
 
         return $result;
     }

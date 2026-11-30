@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace ValeApp\Infrastructure\Persistence;
 
+use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\ParameterType;
 use ValeApp\Domain\Comment\Entity\Comment;
@@ -191,6 +192,41 @@ final class DbalCommentRepository implements CommentRepositoryInterface
         return (int) $this->db->executeStatement(
             'DELETE FROM ' . VL_DB_PREFIX . 'comments' . ' WHERE status = ?',
             [$status]
+        );
+    }
+
+    public function anonymizeOlderThan(array $statuses, DateTimeImmutable $before): int
+    {
+        $statuses = array_values(array_filter($statuses, static fn (mixed $status): bool => is_string($status) && $status !== ''));
+        if ($statuses === []) {
+            return 0;
+        }
+
+        $placeholders = implode(', ', array_fill(0, count($statuses), '?'));
+        $params       = array_merge(['Anonymous'], $statuses, [$before->format('Y-m-d H:i:s'), 'Anonymous']);
+        $types        = array_merge(
+            [ParameterType::STRING],
+            array_fill(0, count($statuses), ParameterType::STRING),
+            [ParameterType::STRING, ParameterType::STRING],
+        );
+
+        return (int) $this->db->executeStatement(
+            'UPDATE ' . VL_DB_PREFIX . 'comments'
+            . ' SET author_name = ?, author_email = NULL, author_url = NULL, author_ip = NULL, user_id = NULL'
+            . ' WHERE status IN (' . $placeholders . ') AND created_at < ?'
+            . " AND (COALESCE(author_name, '') <> ? OR author_email IS NOT NULL OR author_url IS NOT NULL"
+            . ' OR author_ip IS NOT NULL OR user_id IS NOT NULL)',
+            $params,
+            $types,
+        );
+    }
+
+    public function deleteOlderThan(string $status, DateTimeImmutable $before): int
+    {
+        return (int) $this->db->executeStatement(
+            'DELETE FROM ' . VL_DB_PREFIX . 'comments' . ' WHERE status = ? AND created_at < ?',
+            [$status, $before->format('Y-m-d H:i:s')],
+            [ParameterType::STRING, ParameterType::STRING],
         );
     }
 
