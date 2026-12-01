@@ -163,11 +163,11 @@ class Comment extends BaseEntity
     public static function fromRow(array $row): self
     {
         $comment = new self(
-            $row['entity_type'] ?? 'post',
+            (string) ($row['entity_type'] ?? 'post'),
             (int) $row['entity_id'],
-            $row['author_name'],
-            $row['author_email'],
-            $row['body'],
+            (string) ($row['author_name'] ?? ''),
+            (string) ($row['author_email'] ?? ''),
+            (string) ($row['body'] ?? ''),
         );
 
         $comment->id            = (int) $row['id'];

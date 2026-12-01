@@ -129,4 +129,20 @@ final class CommentTest extends TestCase
         self::assertFalse($c->isVerified());
         self::assertSame('en', $c->getLocale());
     }
+
+    public function testFromRowToleratesNullAuthorFields(): void
+    {
+        $c = Comment::fromRow([
+            'id'           => '3',
+            'entity_type'  => 'post',
+            'entity_id'    => '9',
+            'author_name'  => null,
+            'author_email' => null,
+            'body'         => null,
+        ]);
+
+        self::assertSame('', $c->getAuthorName());
+        self::assertSame('', $c->getAuthorEmail());
+        self::assertSame('', $c->getBody());
+    }
 }
