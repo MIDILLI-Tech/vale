@@ -77,6 +77,7 @@ use ValeApp\Application\Form\FormAccessService;
 use ValeApp\Application\Form\FormCaptchaService;
 use ValeApp\Application\Mail\MailService;
 use ValeApp\Application\Maintenance\ExportImportService;
+use ValeApp\Application\Membership\SignupOrderLogger;
 use ValeApp\Application\Membership\SubscriptionReconciliationService;
 use ValeApp\Application\Membership\SubscriptionService;
 use ValeApp\Application\Newsletter\AutomationService;
@@ -1843,6 +1844,7 @@ return [
             $c->get(CouponRepositoryInterface::class),
             $c->get(CouponValidator::class),
             $c->get(OrderRepositoryInterface::class),
+            $c->get(SignupOrderLogger::class),
         );
     }),
 

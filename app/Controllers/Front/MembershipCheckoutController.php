@@ -9,6 +9,7 @@ use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 use Slim\Views\Twig;
 use ValeApp\Application\Mail\MailService;
+use ValeApp\Application\Membership\SignupOrderLogger;
 use ValeApp\Application\Membership\SubscriptionService;
 use ValeApp\Application\Shop\CouponValidator;
 use ValeApp\Domain\Membership\Entity\MembershipPlan;
@@ -46,6 +47,7 @@ final class MembershipCheckoutController
         private readonly ?CouponRepositoryInterface $coupons = null,
         private readonly ?CouponValidator $couponValidator = null,
         private readonly ?OrderRepositoryInterface $orders = null,
+        private readonly ?SignupOrderLogger $signupLogger = null,
     ) {
     }
 
@@ -307,6 +309,7 @@ final class MembershipCheckoutController
             // active early. Paid trials / discounted signups still record.
             $isFreeTrialSignup = $plan->getTrialDays() > 0 && $discountAmount <= 0.0;
             $amountCharged     = (int) ($session['amount_total'] ?? 0);
+            $orderId           = null;
 
             if ($amountCharged > 0 || !$isFreeTrialSignup) {
                 $orderId = $this->subscriptionService->recordPayment(
@@ -323,13 +326,11 @@ final class MembershipCheckoutController
                 $this->stampMembershipCoupon((int) $orderId, $planId);
             }
 
-            $this->orderLogs?->add(
+            $this->signupLogger?->log(
                 $orderId,
-                'order_created',
                 __('Subscription created via Stripe Checkout.'),
-                'system',
                 (int) $userId,
-                $user['username'] ?? '',
+                (string) ($user['username'] ?? ''),
             );
 
             $localSub   = $this->subscriptionService->findActiveByUserId((int) $userId);
@@ -448,6 +449,7 @@ final class MembershipCheckoutController
             // Skip the signup record so the trial sweep stays authoritative.
             $isFreeTrialSignup = $plan->getTrialDays() > 0 && $discountAmount <= 0.0;
             $setupFeeCharged   = (float) ($this->session->get('membership_setup_fee_' . $planId, 0.0));
+            $orderId           = null;
 
             if (!$isFreeTrialSignup || $setupFeeCharged > 0.0) {
                 $orderId = $this->subscriptionService->recordPayment(
@@ -464,13 +466,11 @@ final class MembershipCheckoutController
                 $this->stampMembershipCoupon((int) $orderId, $planId);
             }
 
-            $this->orderLogs?->add(
+            $this->signupLogger?->log(
                 $orderId,
-                'order_created',
                 __('Subscription created via PayPal.'),
-                'system',
                 (int) $userId,
-                $user['username'] ?? '',
+                (string) ($user['username'] ?? ''),
             );
 
             $localSub   = $this->subscriptionService->findActiveByUserId((int) $userId);
