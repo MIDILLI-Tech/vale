@@ -1,0 +1,29 @@
+{% extends "mail/layout.twig" %}
+
+{% block title %}{{ __('Your free trial has started — :site', {':site': site_name}) }}{% endblock %}
+
+{% block body %}
+<h2>{{ __('Your :plan trial has started', {':plan': plan_name}) }}</h2>
+<p>{{ __('Hi :name,', {':name': name|default(__('there'))}) }}</p>
+<p>{{ __('Your :plan free trial is active until :date.', {':plan': '<strong>' ~ plan_name ~ '</strong>', ':date': '<strong>' ~ trial_ends_at ~ '</strong>'})|raw }}</p>
+
+<table style="width:100%; border-collapse:collapse; margin:24px 0;">
+  <tr>
+    <td style="padding:10px 14px; background:{{ email_bg }}; font-size:14px; color:{{ email_text_muted }};">{{ __('Plan') }}</td>
+    <td style="padding:10px 14px; font-size:14px; font-weight:600;">{{ plan_name }}</td>
+  </tr>
+  <tr>
+    <td style="padding:10px 14px; background:{{ email_bg }}; font-size:14px; color:{{ email_text_muted }};">{{ __('Trial ends') }}</td>
+    <td style="padding:10px 14px; font-size:14px; font-weight:600;">{{ trial_ends_at }}</td>
+  </tr>
+  {% if amount %}
+  <tr>
+    <td style="padding:10px 14px; background:{{ email_bg }}; font-size:14px; color:{{ email_text_muted }};">{{ __('Price after trial') }}</td>
+    <td style="padding:10px 14px; font-size:14px; font-weight:600;">{{ currency_symbol }}{{ amount }}</td>
+  </tr>
+  {% endif %}
+</table>
+
+<p style="color:{{ email_text_muted }}; font-size:13px;">{{ __('The subscription renews automatically on :date and the first payment is taken then. You can cancel any time before that from your account.', {':date': trial_ends_at}) }}</p>
+<a href="{{ membership_url }}" class="btn" style="display:inline-block; margin:24px 0; padding:12px 28px; background-color:{{ email_primary }}; color:{{ email_primary_text }} !important; border-radius:6px; text-decoration:none; font-weight:600; font-size:15px;">{{ __('Manage Subscription') }}</a>
+{% endblock %}

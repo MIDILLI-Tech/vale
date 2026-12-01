@@ -347,11 +347,12 @@ final class MembershipCheckoutController
             $localSub   = $this->subscriptionService->findActiveByUserId((int) $userId);
             $subExpires = $localSub['expires_at'] ?? null;
             $this->sendSubscriptionMail(
-                'welcome',
+                $isFreeTrialSignup ? 'trial_started' : 'welcome',
                 (int) $userId,
                 $plan->getName(),
                 $subExpires ? (new \DateTimeImmutable($subExpires))->format('Y-m-d') : null,
                 (string) $convertedPrice,
+                $isFreeTrialSignup && $trialEndsAt !== null ? $trialEndsAt->format('Y-m-d') : null,
             );
 
             $this->session->set('stripe_pending_plan_id', null);
@@ -498,11 +499,12 @@ final class MembershipCheckoutController
             $localSub   = $this->subscriptionService->findActiveByUserId((int) $userId);
             $subExpires = $localSub['expires_at'] ?? null;
             $this->sendSubscriptionMail(
-                'welcome',
+                $isFreeTrialSignup ? 'trial_started' : 'welcome',
                 (int) $userId,
                 $plan->getName(),
                 $subExpires ? (new \DateTimeImmutable($subExpires))->format('Y-m-d') : null,
                 (string) $convertedPrice,
+                $isFreeTrialSignup && $trialEndsAt !== null ? $trialEndsAt->format('Y-m-d') : null,
             );
 
             $this->session->set('paypal_pending_plan_id', null);
@@ -895,8 +897,14 @@ final class MembershipCheckoutController
         }
     }
 
-    private function sendSubscriptionMail(string $type, int $userId, string $planName, ?string $expiresAt = null, ?string $amount = null): void
-    {
+    private function sendSubscriptionMail(
+        string $type,
+        int $userId,
+        string $planName,
+        ?string $expiresAt = null,
+        ?string $amount = null,
+        ?string $trialEndsAt = null,
+    ): void {
         $user = $this->fetchUser($userId);
         if ($user === null) {
             return;
@@ -910,16 +918,23 @@ final class MembershipCheckoutController
             'plan_name'       => $planName,
             'name'            => $user['username'] ?? '',
             'expires_at'      => $expiresAt,
+            'trial_ends_at'   => $trialEndsAt,
             'amount'          => $amount,
             'currency_symbol' => $currencySymbol,
             'currency'        => $this->orderCurrency(),
             'membership_url'  => absolute_url('/membership', [], ['lang' => $locale]),
         ];
 
-        $template = $type === 'cancelled' ? 'mail/subscription-cancelled' : 'mail/subscription-welcome';
-        $subject  = $type === 'cancelled'
-            ? 'Your subscription has been cancelled'
-            : 'Your subscription is active!';
+        $template = match ($type) {
+            'cancelled'     => 'mail/subscription-cancelled',
+            'trial_started' => 'mail/subscription-trial',
+            default         => 'mail/subscription-welcome',
+        };
+        $subject = match ($type) {
+            'cancelled'     => 'Your subscription has been cancelled',
+            'trial_started' => __('Your free trial has started'),
+            default         => 'Your subscription is active!',
+        };
 
         try {
             $this->mailer->sendTemplate(

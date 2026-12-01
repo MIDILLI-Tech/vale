@@ -10,8 +10,15 @@ use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
 use Slim\App;
 use Slim\Psr7\Factory\RequestFactory;
+use Slim\Views\Twig;
+use ValeApp\Application\Mail\MailService;
+use ValeApp\Domain\Mail\Port\MailInterface;
+use ValeApp\Domain\Mail\ValueObject\MailMessage;
+use ValeApp\Domain\Shared\Repository\SettingsRepositoryInterface;
 use ValeApp\Infrastructure\Payment\PayPalGateway;
 use ValeApp\Infrastructure\Payment\StripeGateway;
+use ValeApp\Infrastructure\Theme\ThemeManager;
+use ValeApp\Infrastructure\Translation\Translator;
 
 /**
  * Drives the browser return URLs of the membership checkout with fake gateway
@@ -23,6 +30,8 @@ final class MembershipReturnPathsTest extends TestCase
 {
     private const STRIPE_SESSION_ID  = 'cs_return_test';
     private const STRIPE_SUB_ID      = 'sub_return_test';
+    private const TRIAL_SESSION_ID   = 'cs_trial_return';
+    private const TRIAL_SUB_ID       = 'sub_trial_return';
     private const PAYPAL_TOKEN       = 'BA-RETURN-TEST';
     private const PAYPAL_AGREEMENT   = 'I-RETURNTEST';
     private const LIFETIME_PAYMENT   = 'PAYID-RETURNTEST';
@@ -160,6 +169,68 @@ final class MembershipReturnPathsTest extends TestCase
         $order = $this->orderRow(self::PAYPAL_AGREEMENT);
         self::assertSame('completed', $order['status']);
         self::assertEqualsWithDelta(9.99, (float) $order['total'], 0.001);
+    }
+
+    public function testFreeTrialReturnSendsTheTrialEmail(): void
+    {
+        $this->setPlanTrialDays(3);
+
+        $container = $this->app->getContainer();
+        $mailer    = new RecordingMailer();
+        $container->set(MailService::class, new MailService(
+            $mailer,
+            $container->get(Twig::class),
+            $container->get(SettingsRepositoryInterface::class),
+            $container->get(Translator::class),
+            $container->get(ThemeManager::class),
+        ));
+
+        $this->overrideGateways(function (string $method, string $url): array {
+            if ($method === 'GET' && parse_url($url, PHP_URL_PATH) === '/v1/checkout/sessions/' . self::TRIAL_SESSION_ID) {
+                return $this->respond(200, [
+                    'id'             => self::TRIAL_SESSION_ID,
+                    'payment_status' => 'no_payment_required',
+                    'subscription'   => self::TRIAL_SUB_ID,
+                    'amount_total'   => 0,
+                    'currency'       => 'eur',
+                ]);
+            }
+
+            return $this->unexpected($method, $url);
+        });
+
+        $response = $this->returnRequest('/membership/stripe-return?session_id=' . self::TRIAL_SESSION_ID);
+
+        self::assertSame(302, $response->getStatusCode());
+        self::assertSame('/account/subscription', $response->getHeaderLine('Location'));
+
+        $subscription = $this->subscriptionRow(self::TRIAL_SUB_ID);
+        self::assertSame('trialing', $subscription['status']);
+        self::assertNotEmpty($subscription['trial_ends_at']);
+
+        $trialOrders = self::$db->fetchAllAssociative(
+            'SELECT * FROM ' . VL_DB_PREFIX . 'orders WHERE subscription_id = ?',
+            [self::TRIAL_SUB_ID],
+        );
+        self::assertCount(1, $trialOrders);
+        self::assertNull($trialOrders[0]['paid_at'], 'A free trial must not record a payment.');
+
+        self::assertNotEmpty($mailer->messages, 'The customer must be told their trial started.');
+
+        $trialMail = null;
+        foreach ($mailer->messages as $message) {
+            if (str_contains(strtolower($message->subject), 'free trial')) {
+                $trialMail = $message;
+                break;
+            }
+        }
+
+        self::assertNotNull($trialMail, 'No trial-start email was sent.');
+        self::assertStringContainsString(
+            (new \DateTimeImmutable('+3 days'))->format('Y-m-d'),
+            $trialMail->htmlBody,
+            'The trial email must name the trial end date.',
+        );
     }
 
     public function testPayPalLifetimeReturnCapturesThePaymentOnce(): void
@@ -325,13 +396,26 @@ final class MembershipReturnPathsTest extends TestCase
         );
     }
 
+    private function setPlanTrialDays(int $days): void
+    {
+        self::$db->executeStatement(
+            'UPDATE ' . VL_DB_PREFIX . 'membership_plans SET trial_days = ? WHERE id = ?',
+            [$days, $this->planId()],
+        );
+    }
+
     private function resetFixtures(): void
     {
         $prefix = VL_DB_PREFIX;
 
-        $gatewayIds = [self::STRIPE_SUB_ID, self::PAYPAL_AGREEMENT, 'LIFETIME-' . self::LIFETIME_PAYMENT];
+        $gatewayIds = [
+            self::STRIPE_SUB_ID,
+            self::TRIAL_SUB_ID,
+            self::PAYPAL_AGREEMENT,
+            'LIFETIME-' . self::LIFETIME_PAYMENT,
+        ];
         $orderIds   = self::$db->fetchFirstColumn(
-            "SELECT id FROM {$prefix}orders WHERE subscription_id IN (?, ?, ?)",
+            "SELECT id FROM {$prefix}orders WHERE subscription_id IN (?, ?, ?, ?)",
             $gatewayIds,
         );
         foreach ($orderIds as $orderId) {
@@ -339,12 +423,12 @@ final class MembershipReturnPathsTest extends TestCase
             self::$db->executeStatement("DELETE FROM {$prefix}order_logs WHERE order_id = ?", [(int) $orderId]);
         }
         self::$db->executeStatement(
-            "DELETE FROM {$prefix}orders WHERE subscription_id IN (?, ?, ?)",
+            "DELETE FROM {$prefix}orders WHERE subscription_id IN (?, ?, ?, ?)",
             $gatewayIds,
         );
         self::$db->executeStatement(
-            "DELETE FROM {$prefix}user_subscriptions WHERE gateway_subscription_id IN (?, ?, ?)",
-            [self::STRIPE_SUB_ID, self::PAYPAL_AGREEMENT, 'LIFETIME-' . self::LIFETIME_PAYMENT],
+            "DELETE FROM {$prefix}user_subscriptions WHERE gateway_subscription_id IN (?, ?, ?, ?)",
+            $gatewayIds,
         );
         self::$db->executeStatement(
             "DELETE FROM {$prefix}newsletter_subscriber_tags WHERE tag = ?",
@@ -379,5 +463,37 @@ final class MembershipReturnPathsTest extends TestCase
         $_SESSION['paypal_pending_plan_id']                = $planId;
         $_SESSION['membership_discount_amount_' . $planId] = 0.0;
         $_SESSION['membership_setup_fee_' . $planId]       = 0.0;
+    }
+}
+
+/**
+ * Collects the transactional mail the checkout flow sends instead of
+ * delivering it.
+ */
+final class RecordingMailer implements MailInterface
+{
+    /** @var list<MailMessage> */
+    public array $messages = [];
+
+    public function send(MailMessage $message): void
+    {
+        $this->messages[] = $message;
+    }
+
+    public function sendBatch(array $messages): void
+    {
+        foreach ($messages as $message) {
+            $this->send($message);
+        }
+    }
+
+    public function getMaxBatchSize(): int
+    {
+        return 50;
+    }
+
+    public function driverName(): string
+    {
+        return 'log';
     }
 }

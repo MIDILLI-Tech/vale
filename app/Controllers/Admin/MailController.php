@@ -604,6 +604,14 @@ final class MailController
                 'expires_at'      => '2024-12-31',
                 'membership_url'  => 'https://example.com/membership',
             ]),
+            'subscription-trial' => array_merge($base, [
+                'name'            => 'John Doe',
+                'plan_name'       => 'Premium Plan',
+                'amount'          => '9.99',
+                'currency_symbol' => '$',
+                'trial_ends_at'   => '2024-12-12',
+                'membership_url'  => 'https://example.com/membership',
+            ]),
             'subscription-cancelled' => array_merge($base, [
                 'plan_name'      => 'Premium Plan', 'name' => 'John Doe',
                 'expires_at'     => '2024-12-31',
