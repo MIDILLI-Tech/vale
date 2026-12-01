@@ -12,6 +12,8 @@ const packages = [
     '@fontsource/roboto',
     '@fontsource/open-sans',
     '@fontsource/montserrat',
+    '@fontsource/plus-jakarta-sans',
+    '@fontsource/space-grotesk',
 ]
 
 const latinPattern = /-latin-\d+-normal\.woff2$/

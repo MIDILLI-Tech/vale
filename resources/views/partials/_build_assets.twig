@@ -1,4 +1,6 @@
 {% set ff = font_family|default('inter') %}
+{% set _active_theme = active_theme|default('') %}
+{% set _is_nova = _active_theme == 'nova' %}
 {% set preload_map = {
     'roboto': 'roboto-latin-400-normal.woff2',
     'open-sans': 'open-sans-latin-400-normal.woff2',
@@ -6,17 +8,21 @@
 } %}
 {% set _skip_preload = preload_font is defined and preload_font is same as(false) %}
 {% if not _skip_preload %}
-{% set preload_font = preload_map[ff]|default('inter-latin-400-normal.woff2') %}
+{% set preload_font = preload_map[ff]|default(_is_nova ? 'plus-jakarta-sans-latin-400-normal.woff2' : 'inter-latin-400-normal.woff2') %}
 <link rel="preload" href="{{ base_path }}/assets/build/files/{{ preload_font }}" as="font" type="font/woff2" crossorigin>
 {% endif %}
 {% set load_alt = load_alt_fonts|default(ff in ['roboto', 'open-sans', 'montserrat']) %}
-{% set load_display = load_display_fonts|default(active_theme|default('') == 'vivid' or ff == 'playfair-display') %}
+{% set load_display = load_display_fonts|default(_active_theme == 'vivid' or ff == 'playfair-display') %}
+{% set load_nova = load_nova_fonts|default(_is_nova) %}
 <link rel="stylesheet" href="{{ asset('assets/build/fonts.css') }}">
 {% if load_alt %}
 <link rel="stylesheet" href="{{ asset('assets/build/fonts-alt.css') }}">
 {% endif %}
 {% if load_display %}
 <link rel="stylesheet" href="{{ asset('assets/build/fonts-display.css') }}">
+{% endif %}
+{% if load_nova %}
+<link rel="stylesheet" href="{{ asset('assets/build/fonts-nova.css') }}">
 {% endif %}
 <link rel="stylesheet" href="{{ asset('assets/build/app.css') }}">
 {% if include_js|default(true) %}
