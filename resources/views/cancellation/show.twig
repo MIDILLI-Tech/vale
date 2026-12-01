@@ -1,0 +1,101 @@
+{% extends "layout.twig" %}
+
+{% block title %}{{ __('Cancel contracts here') }}{% endblock %}
+{% block meta_description %}{{ __('Cancel your subscription online and receive a confirmation immediately.') }}{% endblock %}
+
+{% block content %}
+<div class="container mx-auto px-4 pt-3 pb-10 max-w-3xl">
+
+    {% if confirmation %}
+    <div class="rounded-xl bg-green-50 dark:bg-green-950/40 border border-green-200 dark:border-green-800 p-8">
+        <div class="text-green-600 dark:text-green-400 text-5xl mb-3 text-center">✓</div>
+        <h1 class="text-xl font-semibold text-green-800 dark:text-green-300 mb-2 text-center">{{ __('Cancellation confirmed') }}</h1>
+        <p class="text-green-700 dark:text-green-400 text-center">
+            {% if confirmation.already %}
+            {{ __('This contract was already cancelled. Your existing confirmation stays valid.') }}
+            {% else %}
+            {{ __('We received your cancellation and sent a confirmation to :email.', {':email': confirmation.email}) }}
+            {% endif %}
+        </p>
+
+        <table class="mt-6 w-full text-sm text-green-900 dark:text-green-200">
+            <tr class="border-b border-green-200 dark:border-green-800">
+                <td class="py-2 text-green-700 dark:text-green-400">{{ __('Contract') }}</td>
+                <td class="py-2 text-right font-medium">{{ confirmation.plan_name }}</td>
+            </tr>
+            <tr class="border-b border-green-200 dark:border-green-800">
+                <td class="py-2 text-green-700 dark:text-green-400">{{ __('Reference') }}</td>
+                <td class="py-2 text-right font-mono font-semibold">#{{ confirmation.order_number }}</td>
+            </tr>
+            <tr class="border-b border-green-200 dark:border-green-800">
+                <td class="py-2 text-green-700 dark:text-green-400">{{ __('Declaration received') }}</td>
+                <td class="py-2 text-right">{{ confirmation.confirmed_at|date('d.m.Y H:i') }}</td>
+            </tr>
+            {% if confirmation.expires_at %}
+            <tr>
+                <td class="py-2 text-green-700 dark:text-green-400">{{ __('Access ends') }}</td>
+                <td class="py-2 text-right">{{ confirmation.expires_at|date('d.m.Y') }}</td>
+            </tr>
+            {% endif %}
+        </table>
+
+        <div class="mt-6 flex flex-wrap items-center gap-3">
+            <button type="button" onclick="window.print()"
+                    class="rounded-lg border border-green-300 dark:border-green-700 px-4 py-2 text-sm font-medium text-green-800 dark:text-green-200 hover:bg-green-100 dark:hover:bg-green-900/40 transition-colors">
+                {{ __('Print or save as PDF') }}
+            </button>
+            <a href="{{ account_url }}/subscription" class="text-sm font-medium text-green-800 dark:text-green-300 underline">{{ __('Open your account') }}</a>
+        </div>
+
+        <p class="mt-4 text-xs text-green-700 dark:text-green-400">{{ __('Keep this confirmation as proof of the date you cancelled. The cancellation takes effect at the end of the current billing period.') }}</p>
+    </div>
+    {% else %}
+    <h1 class="text-2xl font-bold text-gray-900 dark:text-gray-100 mb-2">{{ __('Cancel contracts here') }}</h1>
+    <p class="text-gray-600 dark:text-gray-400 mb-6">
+        {{ __('You can cancel a subscription with ongoing obligations at any time here, without giving a reason. Enter the order number of your subscription and the email address you used for it.') }}
+    </p>
+
+    {% if errors is not empty %}
+    <div class="mb-6 rounded-lg border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/40 p-4">
+        <ul class="list-disc list-inside text-sm text-red-700 dark:text-red-300 space-y-1">
+            {% for error in errors %}
+            <li>{{ error }}</li>
+            {% endfor %}
+        </ul>
+    </div>
+    {% endif %}
+
+    <form method="POST" action="{{ url('/cancel-contract') }}" class="space-y-5 rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-6">
+        {{ csrf_field() }}
+
+        <div>
+            <label for="cancellation-order" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ __('Subscription order number') }} *</label>
+            <input id="cancellation-order" type="text" name="order_number" required maxlength="64"
+                   value="{{ old.order_number|default('') }}"
+                   placeholder="SUB-00000000"
+                   class="w-full rounded-lg border-gray-300 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100 text-sm">
+            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ __('You can find it in the order confirmation email or under Account → Subscription.') }}</p>
+        </div>
+
+        <div>
+            <label for="cancellation-email" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ __('Email address') }} *</label>
+            <input id="cancellation-email" type="email" name="email" required maxlength="191"
+                   value="{{ old.email|default('') }}"
+                   class="w-full rounded-lg border-gray-300 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100 text-sm">
+        </div>
+
+        <div class="flex items-center justify-between gap-3 pt-2">
+            <a href="{{ membership_url }}" class="text-sm text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200">{{ __('Back to the plans') }}</a>
+            <button type="submit" class="btn-primary rounded-lg px-5 py-2.5 text-sm font-medium text-white">
+                {{ __('Cancel the contract now') }}
+            </button>
+        </div>
+    </form>
+
+    <p class="mt-6 text-xs text-gray-500 dark:text-gray-400">
+        {{ __('Signed in? You can also cancel from your subscription page:') }}
+        <a href="{{ account_url }}/subscription" class="underline">{{ __('Account → Subscription') }}</a>.
+    </p>
+    {% endif %}
+</div>
+{% endblock %}

@@ -79,8 +79,11 @@
         {% endif %}
     </div>
 
-    <div class="mt-6">
+    <div class="mt-6 flex flex-wrap items-center gap-4">
         <a href="{{ url(routing_membership_prefix) }}" class="account-link text-sm">{{ __('View all plans') }}</a>
+        {% if settings.compliance_cancellation_function|default('0') == '1' %}
+        <a href="{{ url('/cancel-contract') }}" class="account-link text-sm">{{ __('Cancel contracts here') }}</a>
+        {% endif %}
     </div>
     {% else %}
     <div class="account-card account-empty-card mx-auto w-full max-w-3xl rounded-lg border px-12 py-20 text-center">

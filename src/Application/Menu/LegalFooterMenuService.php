@@ -134,6 +134,17 @@ final class LegalFooterMenuService
             $added++;
         }
 
+        if (($settings['compliance_cancellation_function'] ?? '0') === '1' && !isset($existingUrls['/cancel-contract'])) {
+            $item = new MenuItem((int) $menu->getId(), 'Cancel contracts here');
+            $item->setType('custom');
+            $item->setUrl('/cancel-contract');
+            $item->setParentId($heading->getId());
+            $item->setCssClass(self::MANAGED_CLASS);
+            $item->setSortOrder($this->nextSortOrder($items));
+            $this->menus->saveItem($item);
+            $added++;
+        }
+
         return [
             'menu_id'   => (int) $menu->getId(),
             'menu_name' => $menu->getName(),

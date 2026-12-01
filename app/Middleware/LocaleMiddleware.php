@@ -621,6 +621,13 @@ final class LocaleMiddleware implements MiddlewareInterface
             }
         }
 
+        if (($this->settings->get('compliance_cancellation_function', '0') ?? '0') === '1') {
+            $cancellationUrl = site_url('/cancel-contract');
+            if (!in_array(rtrim($cancellationUrl, '/'), $known, true)) {
+                $links[] = ['label' => __('Cancel contracts here'), 'url' => $cancellationUrl];
+            }
+        }
+
         $this->setGlobalSafe($this->twig->getEnvironment(), 'legal_footer_links', $links);
     }
 

@@ -20,6 +20,7 @@ use ValeApp\App\Controllers\CronController;
 use ValeApp\App\Controllers\Front\AccountController;
 use ValeApp\App\Controllers\Front\AuthController;
 use ValeApp\App\Controllers\Front\AuthorController;
+use ValeApp\App\Controllers\Front\CancellationController;
 use ValeApp\App\Controllers\Front\CheckoutController;
 use ValeApp\App\Controllers\Front\CommentController;
 use ValeApp\App\Controllers\Front\ConsentController;
@@ -238,6 +239,11 @@ return function (App $app): void {
     $app->get($membershipPrefix . '/paypal-return', [MembershipCheckoutController::class, 'paypalReturn'])->setName('membership.paypal.return');
     $app->get($membershipPrefix . '/cancel', [MembershipCheckoutController::class, 'cancel'])->setName('membership.cancel');
     $app->post($membershipPrefix . '/cancel', [MembershipCheckoutController::class, 'cancel'])->setName('membership.cancel.post');
+
+    // Public cancellation button for contracts with ongoing obligations (§312k BGB).
+    // The controller 404s unless the operator enabled it and subscriptions are on.
+    $app->get('/cancel-contract', [CancellationController::class, 'show'])->setName('cancellation.show');
+    $app->post('/cancel-contract', [CancellationController::class, 'submit'])->setName('cancellation.submit');
 
     // Account routes (dynamic prefix from routing_account_prefix setting)
     $accountPrefix = $c->get(DbalSettingsRepository::class)->get('routing_account_prefix', '/account');

@@ -1,0 +1,33 @@
+{% extends "mail/layout.twig" %}
+
+{% block title %}{{ __('Cancellation confirmed') }}{% endblock %}
+
+{% block body %}
+<h2>{{ __('Cancellation confirmed') }}</h2>
+<p>{{ __('We received your cancellation declaration on :date.', {':date': confirmation.confirmed_at ? confirmation.confirmed_at|date('d.m.Y H:i') : ''}) }}</p>
+
+<table style="width:100%; border-collapse:collapse; margin:20px 0;">
+  <tr style="border-bottom:1px solid {{ email_border }};">
+    <td style="padding:8px 0; color:{{ email_text_muted }}; font-size:14px;">{{ __('Contract') }}</td>
+    <td style="padding:8px 0; font-weight:600;">{{ confirmation.plan_name }}</td>
+  </tr>
+  <tr style="border-bottom:1px solid {{ email_border }};">
+    <td style="padding:8px 0; color:{{ email_text_muted }}; font-size:14px;">{{ __('Reference') }}</td>
+    <td style="padding:8px 0; font-weight:600; font-family:monospace;">#{{ confirmation.order_number }}</td>
+  </tr>
+  <tr style="border-bottom:1px solid {{ email_border }};">
+    <td style="padding:8px 0; color:{{ email_text_muted }}; font-size:14px;">{{ __('Email') }}</td>
+    <td style="padding:8px 0;">{{ confirmation.email }}</td>
+  </tr>
+  {% if confirmation.expires_at %}
+  <tr>
+    <td style="padding:8px 0; color:{{ email_text_muted }}; font-size:14px;">{{ __('Access ends') }}</td>
+    <td style="padding:8px 0;">{{ confirmation.expires_at|date('d.m.Y') }}</td>
+  </tr>
+  {% endif %}
+</table>
+
+<p style="margin-top:18px; font-size:14px;">{{ __('Keep this email as proof of the date you cancelled. The cancellation takes effect at the end of the current billing period, so access continues until then.') }}</p>
+<p style="margin-top:14px; font-size:14px;">{{ __('No further payments will be collected after that date.') }}</p>
+<p style="margin-top:20px;">{{ __('Thank you.') }}</p>
+{% endblock %}

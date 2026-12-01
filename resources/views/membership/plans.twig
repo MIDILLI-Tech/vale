@@ -94,5 +94,15 @@
         <a href="{{ url(routing_account_prefix ~ '/orders') }}" class="account-link text-sm">{{ __('View full order history') }}</a>
     </div>
     {% endif %}
+
+    {% if settings.compliance_cancellation_function|default('0') == '1' %}
+    <div class="mt-8 rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-5 text-center">
+        <p class="text-sm text-gray-600 dark:text-gray-400">{{ __('You can cancel a running subscription at any time without giving a reason.') }}</p>
+        <a href="{{ url('/cancel-contract') }}"
+           class="mt-3 inline-block rounded-lg border border-gray-300 dark:border-gray-700 px-5 py-2.5 text-sm font-medium text-gray-900 dark:text-gray-100 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors">
+            {{ __('Cancel contracts here') }}
+        </a>
+    </div>
+    {% endif %}
 </div>
 {% endblock %}

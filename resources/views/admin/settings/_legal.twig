@@ -52,14 +52,16 @@
     </div>
 
     <div id="legal-tab-retention" class="legal-tab-panel hidden">
-    {% set retention_input = 'w-24 rounded-lg border border-gray-300 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100 px-3 py-2 text-sm' %}
+    {% set retention_input = 'w-28 rounded-lg border border-gray-300 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100 px-3 py-2 pr-11 text-sm' %}
+    {% set retention_unit = 'pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs text-gray-500 dark:text-gray-400' %}
     <div class="rounded-xl border dark:border-gray-800 bg-white dark:bg-gray-900 p-6 shadow-xs space-y-5">
         <div class="flex flex-col gap-4 border-b dark:border-gray-800 pb-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
                 <h3 class="text-base font-semibold text-gray-900 dark:text-gray-100">{{ __('Data Retention') }}</h3>
                 <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ __('Choose how long each type of data is kept. The cleanup runs with the scheduled cron; 0 keeps records indefinitely.') }}</p>
             </div>
-            <form method="post" action="{{ url('/admin/settings/run-retention') }}" class="shrink-0"
+            <div class="shrink-0">
+            <form method="post" action="{{ url('/admin/settings/run-retention') }}"
                   x-data="{ running: false }" @submit="running = true">
                 {{ csrf_field() }}
                 <button type="submit" :disabled="running"
@@ -70,6 +72,13 @@
                     <span x-text="running ? '{{ __('Running…')|e('js') }}' : '{{ __('Run Retention Now')|e('js') }}'">{{ __('Run Retention Now') }}</span>
                 </button>
             </form>
+            {% if cronConfig.cron_mode|default('none') == 'none' %}
+            <p class="mt-1.5 max-w-64 text-[11px] leading-snug text-amber-600 dark:text-amber-400">
+                {{ __('Cron is off, so the cleanup only runs when you start it here. Enable a cron mode in') }}
+                <a href="#tab-maintenance:cron" class="underline font-medium">{{ __('Maintenance → Scheduled Tasks') }}</a>.
+            </p>
+            {% endif %}
+            </div>
         </div>
 
         <form method="post" action="{{ url('/admin/settings') }}" class="space-y-1">
@@ -79,93 +88,93 @@
             <input type="hidden" name="_subtab" value="retention">
 
             {% if settings.analytics_enabled|default('1') == '1' %}
-            <div class="flex flex-wrap items-start justify-between gap-3 border-b border-gray-100 dark:border-gray-800 py-3">
+            <div {{ vl.attrs('legal', __('Pageviews'), 'analytics_retention_days', 'retention', __('Data Retention'), 'retention pageview analytics log purge') }} class="flex flex-wrap items-start justify-between gap-3 border-b border-gray-100 dark:border-gray-800 py-3">
                 <div class="max-w-xl">
                     <label for="analytics_retention_days" class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ __('Pageviews') }}</label>
                     <p class="text-xs text-gray-500 dark:text-gray-400">{{ __('Visitor pageview logs. Minimum 1 day.') }}</p>
                 </div>
-                <div class="flex items-center gap-2">
+                <div class="relative">
                     <input id="analytics_retention_days" type="number" name="analytics_retention_days" min="1" max="3650"
                            value="{{ settings.analytics_retention_days|default('90') }}" class="{{ retention_input }}">
-                    <span class="text-xs text-gray-500">{{ __('days') }}</span>
+                    <span class="{{ retention_unit }}">{{ __('days') }}</span>
                 </div>
             </div>
             {% endif %}
 
             {% if settings.consent_enabled|default('0') == '1' %}
-            <div class="flex flex-wrap items-start justify-between gap-3 border-b border-gray-100 dark:border-gray-800 py-3">
+            <div {{ vl.attrs('legal', __('Consent log'), 'consent_log_retention_days', 'retention', __('Data Retention'), 'retention consent log cookie decisions purge') }} class="flex flex-wrap items-start justify-between gap-3 border-b border-gray-100 dark:border-gray-800 py-3">
                 <div class="max-w-xl">
                     <label for="consent_log_retention_days" class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ __('Consent log') }}</label>
                     <p class="text-xs text-gray-500 dark:text-gray-400">{{ __('Recorded consent decisions. Minimum 30 days.') }}</p>
                 </div>
-                <div class="flex items-center gap-2">
+                <div class="relative">
                     <input id="consent_log_retention_days" type="number" name="consent_log_retention_days" min="30" max="3650"
                            value="{{ settings.consent_log_retention_days|default('365') }}" class="{{ retention_input }}">
-                    <span class="text-xs text-gray-500">{{ __('days') }}</span>
+                    <span class="{{ retention_unit }}">{{ __('days') }}</span>
                 </div>
             </div>
             {% endif %}
 
             {% if blog_enabled or shop_enabled %}
-            <div class="flex flex-wrap items-start justify-between gap-3 border-b border-gray-100 dark:border-gray-800 py-3">
+            <div {{ vl.attrs('legal', __('Approved comments'), 'comment_retention_days', 'retention', __('Data Retention'), 'retention comment comments anonymise author ip purge') }} class="flex flex-wrap items-start justify-between gap-3 border-b border-gray-100 dark:border-gray-800 py-3">
                 <div class="max-w-xl">
                     <label for="comment_retention_days" class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ __('Approved comments') }}</label>
                     <p class="text-xs text-gray-500 dark:text-gray-400">{{ __('Author name, email, IP and website are removed; the comment text stays in the thread.') }}</p>
                 </div>
-                <div class="flex items-center gap-2">
+                <div class="relative">
                     <input id="comment_retention_days" type="number" name="comment_retention_days" min="0" max="3650"
                            value="{{ settings.comment_retention_days|default('0') }}" class="{{ retention_input }}">
-                    <span class="text-xs text-gray-500">{{ __('days') }}</span>
+                    <span class="{{ retention_unit }}">{{ __('days') }}</span>
                 </div>
             </div>
-            <div class="flex flex-wrap items-start justify-between gap-3 border-b border-gray-100 dark:border-gray-800 py-3">
+            <div {{ vl.attrs('legal', __('Spam and trashed comments'), 'comment_spam_retention_days', 'retention', __('Data Retention'), 'retention spam trash comments delete purge') }} class="flex flex-wrap items-start justify-between gap-3 border-b border-gray-100 dark:border-gray-800 py-3">
                 <div class="max-w-xl">
                     <label for="comment_spam_retention_days" class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ __('Spam and trashed comments') }}</label>
                     <p class="text-xs text-gray-500 dark:text-gray-400">{{ __('Rows are permanently deleted after this period.') }}</p>
                 </div>
-                <div class="flex items-center gap-2">
+                <div class="relative">
                     <input id="comment_spam_retention_days" type="number" name="comment_spam_retention_days" min="0" max="3650"
                            value="{{ settings.comment_spam_retention_days|default('0') }}" class="{{ retention_input }}">
-                    <span class="text-xs text-gray-500">{{ __('days') }}</span>
+                    <span class="{{ retention_unit }}">{{ __('days') }}</span>
                 </div>
             </div>
             {% endif %}
 
             {% if form_builder_enabled %}
-            <div class="flex flex-wrap items-start justify-between gap-3 border-b border-gray-100 dark:border-gray-800 py-3">
+            <div {{ vl.attrs('legal', __('Form submissions'), 'form_submission_retention_days', 'retention', __('Data Retention'), 'retention form submissions answers purge') }} class="flex flex-wrap items-start justify-between gap-3 border-b border-gray-100 dark:border-gray-800 py-3">
                 <div class="max-w-xl">
                     <label for="form_submission_retention_days" class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ __('Form submissions') }}</label>
                     <p class="text-xs text-gray-500 dark:text-gray-400">{{ __('Submitted answers, including any personal data they contain.') }}</p>
                 </div>
-                <div class="flex items-center gap-2">
+                <div class="relative">
                     <input id="form_submission_retention_days" type="number" name="form_submission_retention_days" min="0" max="3650"
                            value="{{ settings.form_submission_retention_days|default('0') }}" class="{{ retention_input }}">
-                    <span class="text-xs text-gray-500">{{ __('days') }}</span>
+                    <span class="{{ retention_unit }}">{{ __('days') }}</span>
                 </div>
             </div>
             {% endif %}
 
             {% if shop_enabled %}
-            <div class="flex flex-wrap items-start justify-between gap-3 border-b border-gray-100 dark:border-gray-800 py-3">
+            <div {{ vl.attrs('legal', __('Abandoned carts'), 'abandoned_cart_retention_days', 'retention', __('Data Retention'), 'retention abandoned cart carts purge') }} class="flex flex-wrap items-start justify-between gap-3 border-b border-gray-100 dark:border-gray-800 py-3">
                 <div class="max-w-xl">
                     <label for="abandoned_cart_retention_days" class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ __('Abandoned carts') }}</label>
                     <p class="text-xs text-gray-500 dark:text-gray-400">{{ __('Cart records not touched for this many days, after the reminders are done.') }}</p>
                 </div>
-                <div class="flex items-center gap-2">
+                <div class="relative">
                     <input id="abandoned_cart_retention_days" type="number" name="abandoned_cart_retention_days" min="0" max="3650"
                            value="{{ settings.abandoned_cart_retention_days|default('0') }}" class="{{ retention_input }}">
-                    <span class="text-xs text-gray-500">{{ __('days') }}</span>
+                    <span class="{{ retention_unit }}">{{ __('days') }}</span>
                 </div>
             </div>
-            <div class="flex flex-wrap items-start justify-between gap-3 border-b border-gray-100 dark:border-gray-800 py-3">
+            <div {{ vl.attrs('legal', __('Withdrawal requests'), 'withdrawal_retention_days', 'retention', __('Data Retention'), 'retention withdrawal requests declarations purge') }} class="flex flex-wrap items-start justify-between gap-3 border-b border-gray-100 dark:border-gray-800 py-3">
                 <div class="max-w-xl">
                     <label for="withdrawal_retention_days" class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ __('Withdrawal requests') }}</label>
                     <p class="text-xs text-gray-500 dark:text-gray-400">{{ __('Keep at least the limitation period for consumer claims in your country; these records can be evidence.') }}</p>
                 </div>
-                <div class="flex items-center gap-2">
+                <div class="relative">
                     <input id="withdrawal_retention_days" type="number" name="withdrawal_retention_days" min="0" max="3650"
                            value="{{ settings.withdrawal_retention_days|default('0') }}" class="{{ retention_input }}">
-                    <span class="text-xs text-gray-500">{{ __('days') }}</span>
+                    <span class="{{ retention_unit }}">{{ __('days') }}</span>
                 </div>
             </div>
             {% endif %}
@@ -177,14 +186,6 @@
                 <p><strong class="text-gray-700 dark:text-gray-300">{{ __('Backups and logs') }}</strong> — {{ __('Backups follow your update and backup policy; application log files are not pruned by Vale.') }}</p>
             </div>
 
-            {% if cronConfig.cron_mode|default('none') == 'none' %}
-            <div class="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-900/20 dark:text-amber-300">
-                <svg class="mt-0.5 h-4 w-4 shrink-0 text-amber-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/>
-                </svg>
-                <span>{{ __('Cron is currently disabled. Retention is only applied when the scheduled tasks run. Enable a cron mode in') }} <a href="#tab-maintenance" class="underline font-medium">{{ __('Maintenance → Scheduled Tasks') }}</a>.</span>
-            </div>
-            {% endif %}
 
         </form>
     </div>
@@ -294,7 +295,7 @@
                            class="mt-0.5 rounded border-gray-300 dark:border-gray-600">
                     <span>
                         <span class="block text-sm font-medium text-gray-700 dark:text-gray-300">{{ __('Digital withdrawal waiver') }}</span>
-                        <span class="block text-xs text-gray-500 dark:text-gray-400">{{ __('Adds a per-product switch for digital content whose purchase waives the withdrawal right. The period comes from Cancellation & Refund Settings.') }}</span>
+                        <span class="block text-xs text-gray-500 dark:text-gray-400">{{ __('Adds a per-product switch for digital content whose purchase waives the withdrawal right. The period comes from') }} <a href="#tab-ecommerce:product" class="underline font-medium">{{ __('Cancellation & Refund Settings') }}</a>.</span>
                     </span>
                 </label>
             </div>
@@ -356,6 +357,24 @@
                         </span>
                     </label>
                 </div>
+            </div>
+            {% endif %}
+
+            {% if settings.subscriptions_enabled|default('0') == '1' %}
+            <div class="rounded-lg border border-gray-200 dark:border-gray-700 p-3">
+                <label class="flex items-start gap-3">
+                    <input type="hidden" name="compliance_cancellation_function" value="0">
+                    <input type="checkbox" name="compliance_cancellation_function" value="1"
+                           {{ settings.compliance_cancellation_function|default('0') == '1' ? 'checked' }}
+                           class="mt-0.5 rounded border-gray-300 dark:border-gray-600">
+                    <span>
+                        <span class="block text-sm font-medium text-gray-700 dark:text-gray-300">{{ __('Online cancellation button') }}</span>
+                        <span class="block text-xs text-gray-500 dark:text-gray-400">{{ __('Adds a page where customers cancel a subscription without signing in and receive a dated confirmation, plus a "Cancel contracts here" link in the footer. Required in Germany for consumer contracts with ongoing obligations (§312k BGB).') }}</span>
+                    </span>
+                </label>
+                <p class="mt-2 pl-7 text-xs text-gray-500 dark:text-gray-400">
+                    <a href="{{ url('/cancel-contract') }}" target="_blank" rel="noopener" class="underline">{{ __('Open the cancellation page') }}</a>
+                </p>
             </div>
             {% endif %}
 

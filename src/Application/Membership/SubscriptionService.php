@@ -361,6 +361,32 @@ final class SubscriptionService
         return $this->plans->findById($planId);
     }
 
+    /**
+     * Cancels one subscription found by its gateway reference. Used by the
+     * public cancellation page, which resolves the subscription from an order
+     * number and the customer email instead of a session. Already cancelled
+     * agreements are left untouched so a repeated declaration stays harmless.
+     */
+    public function cancelByGatewayId(string $gatewaySubscriptionId): bool
+    {
+        if ($gatewaySubscriptionId === '') {
+            return false;
+        }
+
+        $row = $this->findByGatewayId($gatewaySubscriptionId);
+        if ($row === null) {
+            return false;
+        }
+
+        if (in_array((string) ($row['status'] ?? ''), ['cancelling', 'cancelled'], true)) {
+            return true;
+        }
+
+        $this->cancelSubscriptionRow($row);
+
+        return true;
+    }
+
     public function cancelByUserId(int $userId): void
     {
         $rows = $this->db->fetchAllAssociative(

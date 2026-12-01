@@ -1097,6 +1097,7 @@ final class OrderController
             'order_status_url'       => absolute_url('/checkout/success', [], ['lang' => $order->getLocale(), 'order' => $order->getOrderNumber()]),
             'has_shippable_items'    => $hasShippableItems,
             'return_shipping_payer'  => (string) ($this->settings->get('return_shipping_payer', 'customer') ?? 'customer'),
+            'refund_period_days'     => max(1, (int) ($this->settings->get('refund_period_days', '14') ?? 14)),
         ];
 
         try {
@@ -1121,12 +1122,13 @@ final class OrderController
     private function resendPaymentReceived(Order $order, string $email, Response $response, array $args): Response
     {
         $templateData = [
-            'order'             => $order,
-            'policy_links'      => $this->policyLinks(),
-            'downloads'         => $this->downloadRepo?->findGrantsByOrderId($order->getId()) ?? [],
-            'refund_request'    => $this->buildRefundRequestPayload($order),
-            'shipping_estimate' => $this->orderShippingEstimate($order),
-            'order_status_url'  => absolute_url('/checkout/success', [], ['lang' => $order->getLocale(), 'order' => $order->getOrderNumber()]),
+            'order'              => $order,
+            'policy_links'       => $this->policyLinks(),
+            'downloads'          => $this->downloadRepo?->findGrantsByOrderId($order->getId()) ?? [],
+            'refund_request'     => $this->buildRefundRequestPayload($order),
+            'shipping_estimate'  => $this->orderShippingEstimate($order),
+            'order_status_url'   => absolute_url('/checkout/success', [], ['lang' => $order->getLocale(), 'order' => $order->getOrderNumber()]),
+            'refund_period_days' => max(1, (int) ($this->settings->get('refund_period_days', '14') ?? 14)),
         ];
 
         try {

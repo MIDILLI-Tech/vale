@@ -800,19 +800,38 @@ document.addEventListener('DOMContentLoaded',function(){
     activateContentTab(firstVisibleContentTab());
     refreshFloatingSaveBar();
 
+    // A hash may name a sub-tab too ("#tab-legal:retention") so notices can
+    // deep-link to the exact panel instead of landing on the first sub-tab.
+    function activateSubTabByName(tabName, subName) {
+        if (!subName) return;
+        if (tabName === 'general') activateGeneralTab(subName);
+        else if (tabName === 'content') activateContentTab(subName);
+        else if (tabName === 'ecommerce') activateEcTab(subName);
+        else if (tabName === 'mail') activateMailTab(subName);
+        else if (tabName === 'seo') activateSeoTab(subName);
+        else if (tabName === 'privacy') activatePrivacyTab(subName);
+        else if (tabName === 'legal') activateLegalTab(subName);
+        else if (tabName === 'advanced') activateAdvancedTab(subName);
+        else if (tabName === 'maintenance') activateMaintenanceTab(subName);
+    }
+
+    function applyTabHash() {
+        var raw = location.hash.replace('#', '');
+        if (!raw || raw.indexOf('tab-') !== 0) return false;
+        var parts = raw.slice(4).split(':');
+        activateTab(parts[0]);
+        activateSubTabByName(parts[0], parts[1] || '');
+        return true;
+    }
+
     // Restore tab from hash first, then from query param
-    var hash = location.hash.replace('#', '');
-    if (hash && hash.indexOf('tab-') === 0) {
-        activateTab(hash.replace('tab-', ''));
-    } else {
+    if (!applyTabHash()) {
         var urlTab = new URLSearchParams(window.location.search).get('tab');
         if (urlTab) { activateTab(urlTab); }
     }
 
     window.addEventListener('hashchange', function () {
-        var currentHash = location.hash.replace('#', '');
-        if (currentHash && currentHash.indexOf('tab-') === 0) {
-            activateTab(currentHash.replace('tab-', ''));
+        if (applyTabHash()) {
             refreshFloatingSaveBar();
         }
     });
