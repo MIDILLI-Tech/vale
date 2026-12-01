@@ -104,10 +104,33 @@ final class SecurityHeadersMiddlewareTest extends TestCase
         self::assertStringContainsString("form-action 'self'", $csp);
         self::assertStringContainsString('https://www.paypal.com', $csp);
         self::assertStringContainsString('https://www.sandbox.paypal.com', $csp);
+        self::assertStringContainsString('https://www.mollie.com', $csp);
         self::assertStringContainsString('https://checkout.mollie.com', $csp);
         self::assertStringContainsString('https://pay.checkout.com', $csp);
+        self::assertStringContainsString('https://pay.sandbox.checkout.com', $csp);
         self::assertStringContainsString('https://secure.2checkout.com', $csp);
         self::assertStringContainsString('https://checkout.stripe.com', $csp);
+    }
+
+    public function testEveryPaymentProviderDeclaresItsFormActionOrigins(): void
+    {
+        $csp     = $this->processRequest()->getHeaderLine('Content-Security-Policy');
+        $catalog = require dirname(__DIR__, 4) . '/config/reference-data.php';
+
+        self::assertNotEmpty($catalog['payment_api'] ?? []);
+
+        foreach ($catalog['payment_api'] as $provider => $config) {
+            $value = trim((string) ($config['checkout_src'] ?? ''));
+            self::assertNotSame(
+                '',
+                $value,
+                "payment_api.{$provider}.checkout_src must list the hosted checkout origin(s).",
+            );
+
+            foreach (preg_split('/\s+/', $value) ?: [] as $origin) {
+                self::assertStringContainsString($origin, $csp);
+            }
+        }
     }
 
     public function testScriptElementsRequireANonceInsteadOfInlineCode(): void

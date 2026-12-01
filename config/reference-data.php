@@ -646,7 +646,9 @@ return [
         'checkoutcom' => [
             'api_base_sandbox' => 'https://api.sandbox.checkout.com',
             'api_base_live'    => 'https://api.checkout.com',
-            'checkout_src'     => 'https://pay.checkout.com',
+            // The Payment Links API returns the hosted page URL: live links open
+            // on pay.checkout.com, sandbox links on pay.sandbox.checkout.com.
+            'checkout_src'     => 'https://pay.checkout.com https://pay.sandbox.checkout.com',
         ],
         'twocheckout' => [
             'api_base'     => 'https://api.2checkout.com/rest/6.0',
