@@ -1,4 +1,5 @@
 {% extends "admin/layout.twig" %}
+{% import "admin/partials/_table.twig" as table %}
 
 {% block title %}{{ __('Withdrawals') }}{% endblock %}
 
@@ -15,70 +16,74 @@
     rejected:  'bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300',
     completed: 'bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-300'
 } %}
+{% set all_count = counts|reduce((carry, v) => carry + v, 0) %}
+{% set search_query = filters.search ? 'search=' ~ filters.search|url_encode : '' %}
+{% set base_url = url('/admin/withdrawals') ~ (filters.status ? '?status=' ~ filters.status : '') %}
 
-<div class="mb-6 flex flex-wrap items-center justify-between gap-3">
+<div x-data="dataTable({perPage: {{ pagination.per_page }}, serverSide: true, page: {{ pagination.page }}, totalItems: {{ total }}, baseUrl: '{{ base_url|e('js') }}', search: '{{ filters.search|e('js') }}'})">
+
+<div class="mb-6 flex items-center justify-between">
     <div>
         <h1 class="text-2xl font-bold text-gray-900 dark:text-gray-100">{{ __('Withdrawals') }}</h1>
-        <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ __('Online withdrawal declarations submitted by customers.') }}</p>
+        <p class="mt-1 text-sm text-gray-500 dark:text-gray-400"><span x-text="visibleCount"></span> {{ __('total') }}</p>
     </div>
-    <a href="{{ url('/admin/settings?tab=legal') }}" class="text-sm text-gray-600 dark:text-gray-300 underline">{{ __('Legal & Compliance settings') }}</a>
+    <a href="{{ url('/admin/settings?tab=legal') }}" class="text-sm text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 underline">{{ __('Legal & Compliance settings') }}</a>
 </div>
 
-<div class="mb-5 flex flex-wrap gap-2">
-    <a href="{{ url('/admin/withdrawals') }}"
-       class="rounded-full px-3 py-1.5 text-xs font-medium ring-1 {{ filters.status == '' ? 'bg-gray-900 text-white ring-gray-900 dark:bg-gray-100 dark:text-gray-900 dark:ring-gray-100' : 'bg-white text-gray-700 ring-gray-200 dark:bg-gray-900 dark:text-gray-300 dark:ring-gray-700' }}">
-        {{ __('All') }} ({{ counts|reduce((carry, v) => carry + v, 0) }})
-    </a>
+{# Status tabs #}
+<div class="mb-4 flex items-center gap-4 overflow-x-auto border-b border-gray-200 dark:border-gray-700 pb-2">
+    {% set tabs = [['', __('All'), all_count]] %}
     {% for key, label in status_labels %}
-    <a href="{{ url('/admin/withdrawals') }}?status={{ key }}"
-       class="rounded-full px-3 py-1.5 text-xs font-medium ring-1 {{ filters.status == key ? 'bg-gray-900 text-white ring-gray-900 dark:bg-gray-100 dark:text-gray-900 dark:ring-gray-100' : 'bg-white text-gray-700 ring-gray-200 dark:bg-gray-900 dark:text-gray-300 dark:ring-gray-700' }}">
-        {{ label }} ({{ counts[key]|default(0) }})
+        {% set tabs = tabs|merge([[key, label, counts[key]|default(0)]]) %}
+    {% endfor %}
+    {% for tab in tabs %}
+    {% set tab_query = filters.status == tab[0] ? '' : tab[0] %}
+    {% set tab_url = url('/admin/withdrawals') ~ (tab_query ? '?status=' ~ tab_query : '') ~ (search_query ? (tab_query ? '&' : '?') ~ search_query : '') %}
+    <a href="{{ tab_url }}"
+       class="shrink-0 text-sm font-medium pb-2 -mb-2 border-b-2 {{ filters.status == tab[0] ? 'border-gray-900 text-gray-900 dark:text-gray-100' : 'border-transparent text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200' }}">
+        {{ tab[1] }} <span class="ml-1 rounded-full bg-gray-100 dark:bg-gray-700 px-2 py-0.5 text-xs dark:text-gray-300">{{ tab[2] }}</span>
     </a>
     {% endfor %}
 </div>
 
-<form method="get" action="{{ url('/admin/withdrawals') }}" class="mb-5 flex flex-wrap items-center gap-2">
-    {% if filters.status %}<input type="hidden" name="status" value="{{ filters.status }}">{% endif %}
-    <input type="text" name="search" value="{{ filters.search }}" placeholder="{{ __('Search reference, order, name or email…') }}"
-           class="w-full max-w-sm rounded-lg border-gray-300 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100 text-sm">
-    <button type="submit" class="rounded-lg bg-gray-900 px-4 py-2 text-sm font-medium text-white dark:bg-gray-100 dark:text-gray-900">{{ __('Search') }}</button>
-    {% if filters.search %}
-    <a href="{{ url('/admin/withdrawals') }}{{ filters.status ? '?status=' ~ filters.status : '' }}" class="text-sm text-gray-500 dark:text-gray-400 underline">{{ __('Clear') }}</a>
-    {% endif %}
-</form>
+{# Search #}
+<div class="mb-4 flex flex-wrap items-center gap-3">
+    {{ table.search(__('Search reference, order, name or email') ~ '…') }}
+    {{ table.columnsToggle() }}
+</div>
 
-<div class="overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900">
-    <table class="min-w-full divide-y divide-gray-200 dark:divide-gray-800 text-sm">
-        <thead class="bg-gray-50 dark:bg-gray-800/60">
-            <tr class="text-left text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
-                <th class="px-4 py-3">{{ __('Reference') }}</th>
-                <th class="px-4 py-3">{{ __('Submitted') }}</th>
-                <th class="px-4 py-3">{{ __('Order') }}</th>
-                <th class="px-4 py-3">{{ __('Customer') }}</th>
-                <th class="px-4 py-3">{{ __('Withdrawal period') }}</th>
-                <th class="px-4 py-3">{{ __('Status') }}</th>
-                <th class="px-4 py-3 text-right">{{ __('Actions') }}</th>
+<div class="overflow-x-auto rounded-xl border dark:border-gray-800 bg-white dark:bg-gray-900 shadow-xs">
+    <table class="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
+        <thead class="bg-gray-50 dark:bg-gray-800/50">
+            <tr>
+                {{ table.th_static(__('Reference')) }}
+                {{ table.th_static(__('Submitted')) }}
+                {{ table.th_static(__('Order')) }}
+                {{ table.th_static(__('Customer')) }}
+                {{ table.th_static(__('Withdrawal period')) }}
+                {{ table.th_static(__('Status')) }}
+                {{ table.th_static(__('Actions'), 'right') }}
             </tr>
         </thead>
-        <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+        <tbody class="divide-y divide-gray-200 dark:divide-gray-700">
             {% for item in requests %}
             <tr class="hover:bg-gray-50 dark:hover:bg-gray-800/50">
-                <td class="px-4 py-3 font-mono text-xs text-gray-900 dark:text-gray-100">{{ item.reference }}</td>
-                <td class="px-4 py-3 text-gray-600 dark:text-gray-400">{{ item.createdAt ? item.createdAt|date('Y-m-d H:i') : '—' }}</td>
-                <td class="px-4 py-3">
+                <td class="px-6 py-4 font-mono text-xs text-gray-900 dark:text-gray-100">{{ item.reference }}</td>
+                <td class="px-6 py-4 text-sm text-gray-600 dark:text-gray-400">{{ item.createdAt ? item.createdAt|date('Y-m-d H:i') : '—' }}</td>
+                <td class="px-6 py-4">
                     {% if item.orderId %}
                     <a href="{{ url('/admin/orders/' ~ item.orderId) }}" class="font-mono text-xs underline text-gray-900 dark:text-gray-100">#{{ item.orderNumber }}</a>
                     {% else %}
                     <span class="font-mono text-xs text-gray-700 dark:text-gray-300">#{{ item.orderNumber }}</span>
                     {% endif %}
                 </td>
-                <td class="px-4 py-3">
-                    <span class="block text-gray-900 dark:text-gray-100">{{ item.customerName ?: '—' }}</span>
+                <td class="px-6 py-4">
+                    <span class="block text-sm text-gray-900 dark:text-gray-100">{{ item.customerName ?: '—' }}</span>
                     <span class="block text-xs text-gray-500 dark:text-gray-400">{{ item.customerEmail }}</span>
                 </td>
-                <td class="px-4 py-3 whitespace-nowrap">
+                <td class="px-6 py-4 whitespace-nowrap">
                     {% if item.deadlineAt %}
-                    <span class="block text-gray-700 dark:text-gray-300">{{ item.deadlineAt|date('Y-m-d') }}</span>
+                    <span class="block text-sm text-gray-700 dark:text-gray-300">{{ item.deadlineAt|date('Y-m-d') }}</span>
                     {% if item.late %}
                     <span class="mt-1 inline-flex rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">{{ __('Late') }}</span>
                     {% elseif item.deadlineEstimated %}
@@ -88,35 +93,24 @@
                     <span class="text-gray-400">—</span>
                     {% endif %}
                 </td>
-                <td class="px-4 py-3">
+                <td class="px-6 py-4">
                     <span class="inline-flex rounded-full px-2.5 py-1 text-xs font-semibold {{ status_colors[item.status]|default('bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300') }}">
                         {{ status_labels[item.status]|default(item.status|capitalize) }}
                     </span>
                 </td>
-                <td class="px-4 py-3 text-right">
+                <td class="px-6 py-4 text-right">
                     <a href="{{ url('/admin/withdrawals/' ~ item.id) }}" class="text-sm font-medium underline text-gray-900 dark:text-gray-100">{{ __('Open') }}</a>
                 </td>
             </tr>
             {% else %}
             <tr>
-                <td colspan="7" class="px-4 py-10 text-center text-gray-500 dark:text-gray-400">{{ __('No withdrawal requests yet.') }}</td>
+                <td colspan="7" class="px-6 py-10 text-center text-sm text-gray-500 dark:text-gray-400">{{ __('No withdrawal requests yet.') }}</td>
             </tr>
             {% endfor %}
         </tbody>
     </table>
 </div>
 
-{% if pagination.total_pages > 1 %}
-<div class="mt-4 flex items-center justify-between text-sm text-gray-600 dark:text-gray-400">
-    <span>{{ __('Page :page of :pages', {':page': pagination.page, ':pages': pagination.total_pages}) }} · {{ __(':total total', {':total': pagination.total}) }}</span>
-    <div class="flex items-center gap-2">
-        {% if pagination.page > 1 %}
-        <a class="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5" href="{{ pagination.base_url }}{{ '?' in pagination.base_url ? '&' : '?' }}page={{ pagination.page - 1 }}">← {{ __('Previous') }}</a>
-        {% endif %}
-        {% if pagination.page < pagination.total_pages %}
-        <a class="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5" href="{{ pagination.base_url }}{{ '?' in pagination.base_url ? '&' : '?' }}page={{ pagination.page + 1 }}">{{ __('Next') }} →</a>
-        {% endif %}
-    </div>
+{{ table.pagination([10, 25, 50, 100]) }}
 </div>
-{% endif %}
 {% endblock %}
