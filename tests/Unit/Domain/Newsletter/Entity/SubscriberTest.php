@@ -122,4 +122,23 @@ final class SubscriberTest extends TestCase
         self::assertNull($sub->getSubscriptionPlanName());
         self::assertNull($sub->getSubscriptionStatus());
     }
+
+    public function testFromRowToleratesNullEmailAndToken(): void
+    {
+        // Legacy and CLI-created rows can carry NULL in these columns.
+        $sub = Subscriber::fromRow([
+            'id'     => '9',
+            'email'  => null,
+            'name'   => null,
+            'token'  => null,
+            'status' => null,
+            'tier'   => null,
+        ]);
+
+        self::assertSame('', $sub->getEmail());
+        self::assertSame('', $sub->getToken());
+        self::assertSame('pending', $sub->getStatus());
+        self::assertSame('free', $sub->getTier());
+        self::assertNull($sub->getName());
+    }
 }

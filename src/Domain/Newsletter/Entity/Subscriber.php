@@ -150,7 +150,12 @@ class Subscriber extends BaseEntity
     /** @param array<string, mixed> $row */
     public static function fromRow(array $row, array $tags = []): self
     {
-        $sub               = new self($row['email'], $row['token']);
+        // email/token are nullable in existing databases (legacy and
+        // CLI-created rows), so hydrate them as strings instead of crashing.
+        $sub               = new self(
+            (string) ($row['email'] ?? ''),
+            (string) ($row['token'] ?? ''),
+        );
         $sub->id           = (int) $row['id'];
         $sub->name         = $row['name']       ?? null;
         $sub->status       = $row['status']     ?? 'pending';
