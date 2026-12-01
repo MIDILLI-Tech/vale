@@ -654,6 +654,8 @@ final class AccountController
                 $all        = implode(', ', $names);
                 $itemsLabel = mb_strlen($all) > 40 ? mb_substr($all, 0, 40) . '...' : $all;
             }
+            $isTrialStart = str_starts_with((string) $o->getTransactionId(), 'trial:');
+
             $ordersJson[] = [
                 'orderNumber' => $o->getOrderNumber(),
                 'createdAt'   => $o->getCreatedAt()->format('Y-m-d'),
@@ -661,6 +663,7 @@ final class AccountController
                 'itemsLabel'  => $itemsLabel,
                 'total'       => number_format((float) $o->getTotal(), 2, '.', ''),
                 'status'      => $o->getStatus(),
+                'statusLabel' => $isTrialStart ? __('Trial started') : null,
             ];
         }
 

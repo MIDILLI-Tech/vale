@@ -170,6 +170,7 @@ final class SubscriptionService
             $payment = $this->db->fetchOne(
                 "SELECT id FROM {$prefix}orders
                  WHERE subscription_id = ? AND order_type = 'subscription' AND status = 'completed'
+                   AND paid_at IS NOT NULL
                  LIMIT 1",
                 [$row['gateway_subscription_id']],
                 [ParameterType::STRING],
@@ -246,8 +247,7 @@ final class SubscriptionService
      */
     public function recordPayment(int $userId, MembershipPlan $plan, string $gateway, string $gatewaySubscriptionId, string $amount, string $currency = 'USD', array $customerData = [], ?string $transactionReference = null): int
     {
-        $now             = new \DateTimeImmutable();
-        $transactionId   = $transactionReference ?? $gatewaySubscriptionId;
+        $transactionId = $transactionReference ?? $gatewaySubscriptionId;
 
         $existing = $this->db->fetchOne(
             "SELECT id FROM " . VL_DB_PREFIX . "orders WHERE order_type = 'subscription' AND transaction_id = ? LIMIT 1",
@@ -258,12 +258,74 @@ final class SubscriptionService
             return (int) $existing;
         }
 
+        return $this->insertSubscriptionOrder(
+            $userId,
+            $plan,
+            $gateway,
+            $gatewaySubscriptionId,
+            $transactionId,
+            $amount,
+            $currency,
+            $customerData,
+            new \DateTimeImmutable(),
+        );
+    }
+
+    /**
+     * Record the zero-amount order that marks the start of a free trial.
+     *
+     * `paid_at` stays NULL: processExpiredTrials() converts a trialing
+     * subscription to "active" only when a paid order exists, and a trial that
+     * was never charged must expire instead.
+     *
+     * @param array<string, mixed> $customerData
+     */
+    public function recordTrialStart(int $userId, MembershipPlan $plan, string $gateway, string $gatewaySubscriptionId, string $currency = 'USD', array $customerData = []): int
+    {
+        $transactionId = 'trial:' . $gatewaySubscriptionId;
+
+        $existing = $this->db->fetchOne(
+            "SELECT id FROM " . VL_DB_PREFIX . "orders WHERE order_type = 'subscription' AND transaction_id = ? LIMIT 1",
+            [$transactionId],
+            [ParameterType::STRING],
+        );
+        if ($existing !== false) {
+            return (int) $existing;
+        }
+
+        return $this->insertSubscriptionOrder(
+            $userId,
+            $plan,
+            $gateway,
+            $gatewaySubscriptionId,
+            $transactionId,
+            '0.00',
+            $currency,
+            $customerData,
+            null,
+        );
+    }
+
+    /** @param array<string, mixed> $customerData */
+    private function insertSubscriptionOrder(
+        int $userId,
+        MembershipPlan $plan,
+        string $gateway,
+        string $gatewaySubscriptionId,
+        string $transactionId,
+        string $amount,
+        string $currency,
+        array $customerData,
+        ?\DateTimeImmutable $paidAt,
+    ): int {
+        $now = new \DateTimeImmutable();
+
         $billing = [
             'name'  => $customerData['name']  ?? '',
             'email' => $customerData['email'] ?? '',
         ];
         if (!empty($customerData['name'])) {
-            $parts                 = explode(' ', $customerData['name'], 2);
+            $parts                 = explode(' ', (string) $customerData['name'], 2);
             $billing['first_name'] = $parts[0] ?? '';
             $billing['last_name']  = $parts[1] ?? '';
         }
@@ -280,7 +342,7 @@ final class SubscriptionService
             'total'            => (float) $amount,
             'payment_method'   => $gateway,
             'transaction_id'   => $transactionId,
-            'paid_at'          => $now->format('Y-m-d H:i:s'),
+            'paid_at'          => $paidAt?->format('Y-m-d H:i:s'),
             'billing'          => json_encode($billing),
             'created_at'       => $now->format('Y-m-d H:i:s'),
             'updated_at'       => $now->format('Y-m-d H:i:s'),

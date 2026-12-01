@@ -9,8 +9,9 @@ use ValeApp\Domain\Shop\Repository\OrderLogRepositoryInterface;
 /**
  * Writes the "order created" log entry for a membership signup.
  *
- * A free trial charges nothing, so no order row exists for it — the log entry
- * must be skipped instead of being written against a missing order id.
+ * A free trial charges nothing, so a signup can still end up without an order
+ * id — the log entry must be skipped instead of being written against a
+ * missing order.
  */
 final class SignupOrderLogger
 {

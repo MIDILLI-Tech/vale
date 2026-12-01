@@ -324,11 +324,22 @@ final class MembershipCheckoutController
                 );
 
                 $this->stampMembershipCoupon((int) $orderId, $planId);
+            } else {
+                $orderId = $this->subscriptionService->recordTrialStart(
+                    (int) $userId,
+                    $plan,
+                    'stripe',
+                    $stripeSubId,
+                    $currency,
+                    $customerData,
+                );
             }
 
             $this->signupLogger?->log(
                 $orderId,
-                __('Subscription created via Stripe Checkout.'),
+                $isFreeTrialSignup && $amountCharged <= 0
+                    ? __('Free trial started.')
+                    : __('Subscription created via Stripe Checkout.'),
                 (int) $userId,
                 (string) ($user['username'] ?? ''),
             );
@@ -464,11 +475,22 @@ final class MembershipCheckoutController
                 );
 
                 $this->stampMembershipCoupon((int) $orderId, $planId);
+            } else {
+                $orderId = $this->subscriptionService->recordTrialStart(
+                    (int) $userId,
+                    $plan,
+                    'paypal',
+                    $agreement['id'],
+                    $currency,
+                    $customerData,
+                );
             }
 
             $this->signupLogger?->log(
                 $orderId,
-                __('Subscription created via PayPal.'),
+                $isFreeTrialSignup && $setupFeeCharged <= 0.0
+                    ? __('Free trial started.')
+                    : __('Subscription created via PayPal.'),
                 (int) $userId,
                 (string) ($user['username'] ?? ''),
             );
