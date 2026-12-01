@@ -169,6 +169,58 @@ final class SubscriptionPlanChangeTest extends TestCase
         self::assertSame([], $calls, 'Scheduling must not call PayPal.');
     }
 
+    public function testAScheduledChangeUsesTheTrialEndDate(): void
+    {
+        [$userId, $planA, $planB] = $this->fixture();
+
+        $service  = $this->serviceStub($calls);
+        $trialEnd = new \DateTimeImmutable('+7 days');
+        $service->createSubscription($userId, $planA, 'paypal', self::PAYPAL_ID, 'trialing', $trialEnd);
+
+        $service->requestPlanChange($userId, $planB, 1999, 'EUR');
+
+        self::assertSame(
+            $trialEnd->format('Y-m-d H:i:s'),
+            $this->subscriptionFieldFor(self::PAYPAL_ID, 'pending_plan_effective_at'),
+        );
+    }
+
+    public function testAScheduledChangeIsNotAppliedBeforeItsDate(): void
+    {
+        [$userId, $planA, $planB] = $this->fixture();
+
+        $service = $this->serviceStub($calls);
+        $service->createSubscription($userId, $planA, 'paypal', self::PAYPAL_ID, 'active');
+        $service->requestPlanChange($userId, $planB, 1999, 'EUR');
+
+        self::assertSame(0, $service->processScheduledPlanChanges());
+        self::assertSame('active', (string) $this->subscriptionFieldFor(self::PAYPAL_ID, 'status'));
+        self::assertSame($planB->getId(), (int) $this->subscriptionFieldFor(self::PAYPAL_ID, 'pending_plan_id'));
+    }
+
+    public function testSchedulingWithoutAnUpcomingPeriodFails(): void
+    {
+        [$userId, $planA, $planB] = $this->fixture();
+
+        self::$db->insert(VL_DB_PREFIX . 'user_subscriptions', [
+            'user_id'                 => $userId,
+            'plan_id'                 => $planA->getId(),
+            'gateway'                 => 'paypal',
+            'gateway_subscription_id' => self::PAYPAL_ID,
+            'status'                  => 'active',
+            'expires_at'              => '2020-01-01 00:00:00',
+            'created_at'              => date('Y-m-d H:i:s'),
+            'updated_at'              => date('Y-m-d H:i:s'),
+        ]);
+
+        $service = $this->serviceStub($calls);
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('no upcoming renewal');
+
+        $service->requestPlanChange($userId, $planB, 1999, 'EUR');
+    }
+
     public function testScheduledPayPalChangeClosesTheAgreementWhenThePeriodEnds(): void
     {
         [$userId, $planA, $planB] = $this->fixture();
