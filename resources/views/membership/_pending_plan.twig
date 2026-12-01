@@ -1,5 +1,5 @@
 {% if pending_plan is defined and pending_plan %}
-<div class="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-900/30 dark:text-amber-200">
+<div class="account-card-warning account-card-warning-text mt-5 mb-4 rounded-lg border p-3 text-sm">
     {% if pending_effective_at %}
     <p class="font-medium">
         {{ __('Plan change scheduled: :plan on :date.', {
