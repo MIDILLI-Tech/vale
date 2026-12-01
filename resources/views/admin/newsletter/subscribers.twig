@@ -262,13 +262,13 @@
                     {% set status_labels = {active: __('Active'), pending: __('Pending'), unsubscribed: __('Unsubscribed')} %}
                     <span class="inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium {{ sc[s.status]|default('bg-gray-100') }}">{{ status_labels[s.status]|default(s.status|capitalize) }}</span>
                 </td>
-                <td class="px-6 py-4 text-sm text-gray-500 dark:text-gray-400">
+                <td class="px-6 py-4 text-sm text-gray-700 dark:text-gray-200">
                     {% for tag in s.tags %}
                     <span class="inline-flex rounded-full bg-gray-100 text-gray-800 px-2 py-0.5 text-xs mr-1 dark:bg-gray-700 dark:text-gray-300">{{ tag }}</span>
                     {% else %}—{% endfor %}
                 </td>
                 {% if subscriptions_enabled %}
-                <td class="whitespace-nowrap px-6 py-4 text-sm text-gray-500 dark:text-gray-400">
+                <td class="whitespace-nowrap px-6 py-4 text-sm text-gray-700 dark:text-gray-200">
                     {%- if s.subscriptionPlanName is defined and s.subscriptionPlanName -%}
                         <span class="font-medium">{{ s.subscriptionPlanName }}</span>
                         {%- if s.subscriptionStatus == 'active' -%}
@@ -289,7 +289,7 @@
                     {%- endif -%}
                 </td>
                 {% endif %}
-                <td class="whitespace-nowrap px-6 py-4 text-sm text-gray-500 dark:text-gray-400">{{ s.createdAt|date('Y-m-d') }}</td>
+                <td class="whitespace-nowrap px-6 py-4 text-sm text-gray-700 dark:text-gray-200">{{ s.createdAt|date('Y-m-d') }}</td>
                 <td class="whitespace-nowrap px-6 py-4 text-right">
                     <div class="inline-flex items-center justify-end gap-1.5">
                         <button type="button"
