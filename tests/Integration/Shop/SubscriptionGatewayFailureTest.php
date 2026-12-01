@@ -11,6 +11,7 @@ use Slim\App;
 use ValeApp\Application\Membership\SubscriptionService;
 use ValeApp\Domain\Membership\Repository\PlanRepositoryInterface;
 use ValeApp\Domain\Newsletter\Repository\SubscriberRepositoryInterface;
+use ValeApp\Infrastructure\Payment\PayPalGateway;
 use ValeApp\Infrastructure\Payment\StripeGateway;
 
 /**
@@ -141,6 +142,34 @@ final class SubscriptionGatewayFailureTest extends TestCase
             ['DELETE /v1/subscriptions/' . self::GATEWAY_ID],
             $calls,
             'Stripe must be asked to delete the subscription, not to cancel at period end.',
+        );
+    }
+
+    public function testAFailedPayPalTerminationStaysCancelling(): void
+    {
+        self::$db->update(
+            VL_DB_PREFIX . 'user_subscriptions',
+            ['gateway' => 'paypal'],
+            ['gateway_subscription_id' => self::GATEWAY_ID],
+        );
+
+        $container = $this->app->getContainer();
+        $service   = new SubscriptionService(
+            $container->get(DbalConnection::class),
+            $container->get(SubscriberRepositoryInterface::class),
+            $container->get(PlanRepositoryInterface::class),
+            null,
+            new PayPalGateway('id', 'secret', true, '', '', '', static function (): array {
+                throw new \RuntimeException('PayPal unavailable');
+            }),
+        );
+
+        $service->terminateByUserId($this->userId());
+
+        self::assertSame(
+            'cancelling',
+            $this->subscriptionStatus(),
+            'A failed PayPal cancellation must not be reported as terminated.',
         );
     }
 

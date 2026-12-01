@@ -998,8 +998,10 @@ final class SubscriptionService
             }
         }
 
+        // Only claim a hard termination when the gateway confirmed it; a failed
+        // PayPal cancellation that still bills must stay visible as cancelling.
         $now    = new \DateTimeImmutable();
-        $status = ($immediateCancel || $isLifetime || $gateway === 'paypal') ? 'cancelled' : 'cancelling';
+        $status = ($immediateCancel || $isLifetime) ? 'cancelled' : 'cancelling';
         $this->db->update(
             VL_DB_PREFIX . 'user_subscriptions',
             [
