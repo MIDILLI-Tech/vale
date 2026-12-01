@@ -27,7 +27,7 @@
             {{ __('Export CSV') }}
         </button>
         <button type="button" @click="addOpen = true"
-                class="rounded-lg bg-gray-900 px-4 py-2 text-sm font-medium text-white hover:bg-gray-800">+ {{ __('Add Subscriber') }}</button>
+                class="rounded-lg bg-gray-900 px-4 py-2 text-sm font-medium text-white hover:bg-gray-800 dark:bg-gray-100 dark:text-gray-900 dark:hover:bg-gray-200">+ {{ __('Add Subscriber') }}</button>
         <a href="{{ url('/admin/newsletter/campaigns') }}" class="rounded-lg border px-4 py-2 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:bg-gray-800/50">{{ __('Campaigns') }} →</a>
     </div>
 </div>
@@ -71,7 +71,7 @@
             </div>
             <div class="mt-6 flex items-center gap-3 justify-end">
                 <button type="button" @click="importOpen = false" class="rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 px-4 py-2 text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800/50">{{ __('Cancel') }}</button>
-                <button type="submit" class="rounded-lg bg-gray-900 px-4 py-2 text-sm font-medium text-white hover:bg-gray-800">{{ __('Start Import') }}</button>
+                <button type="submit" class="rounded-lg bg-gray-900 px-4 py-2 text-sm font-medium text-white hover:bg-gray-800 dark:bg-gray-100 dark:text-gray-900 dark:hover:bg-gray-200">{{ __('Start Import') }}</button>
             </div>
         </form>
     </div>
@@ -121,7 +121,7 @@
 
             <div class="mt-6 flex items-center gap-3 justify-end">
                 <button type="button" @click="exportOpen = false" class="rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 px-4 py-2 text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800/50">{{ __('Cancel') }}</button>
-                <button type="submit" @click="setTimeout(() => exportOpen = false, 500)" class="rounded-lg bg-gray-900 px-4 py-2 text-sm font-medium text-white hover:bg-gray-800">{{ __('Download CSV') }}</button>
+                <button type="submit" @click="setTimeout(() => exportOpen = false, 500)" class="rounded-lg bg-gray-900 px-4 py-2 text-sm font-medium text-white hover:bg-gray-800 dark:bg-gray-100 dark:text-gray-900 dark:hover:bg-gray-200">{{ __('Download CSV') }}</button>
             </div>
         </form>
     </div>
@@ -142,24 +142,24 @@
             {{ csrf_field() }}
             <div class="grid grid-cols-2 gap-4">
                 <div class="col-span-2">
-                    <label class="block text-sm font-medium text-gray-700 mb-1">{{ __('Email') }} <span class="text-red-500">*</span></label>
+                    <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ __('Email') }} <span class="text-red-500">*</span></label>
                     <input type="email" name="email" required placeholder="subscriber@example.com"
                            class="w-full rounded-lg border-gray-300 dark:border-gray-700 shadow-xs text-sm focus:border-gray-600 focus:ring-gray-500">
                 </div>
                 <div class="col-span-2">
-                    <label class="block text-sm font-medium text-gray-700 mb-1">{{ __('Name') }}</label>
+                    <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ __('Name') }}</label>
                     <input type="text" name="name" placeholder="{{ __('Optional display name') }}"
                            class="w-full rounded-lg border-gray-300 dark:border-gray-700 shadow-xs text-sm focus:border-gray-600 focus:ring-gray-500">
                 </div>
                 <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-1">{{ __('Status') }}</label>
+                    <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ __('Status') }}</label>
                     <select name="status" class="w-full rounded-lg border-gray-300 dark:border-gray-700 shadow-xs text-sm focus:border-gray-600 focus:ring-gray-500">
                         <option value="active">{{ __('Active (confirmed — no email sent)') }}</option>
                         <option value="pending">{{ __('Pending (send confirmation email)') }}</option>
                     </select>
                 </div>
                 <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-1">{{ __('Source Form') }}</label>
+                    <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ __('Source Form') }}</label>
                     <select name="source_form_id" class="w-full rounded-lg border-gray-300 dark:border-gray-700 shadow-xs text-sm focus:border-gray-600 focus:ring-gray-500">
                         <option value="">{{ __('— None —') }}</option>
                         {% for f in forms|default([]) %}
@@ -168,7 +168,7 @@
                     </select>
                 </div>
                 <div class="col-span-2">
-                    <label class="block text-sm font-medium text-gray-700 mb-1">{{ __('Tags') }}</label>
+                    <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ __('Tags') }}</label>
                     <div x-data="tagInput({ allTags: {{ allTags|default([])|json_encode|e('html_attr') }}, initial: '' })">
                         <div class="flex flex-wrap gap-2 mb-2" x-show="items.length > 0" x-cloak>
                             <template x-for="(item, i) in items" :key="i">
@@ -186,8 +186,8 @@
                                  class="absolute z-10 mt-1 w-full rounded-lg border border-gray-200 bg-white dark:bg-gray-900 shadow-lg max-h-48 overflow-y-auto">
                                 <template x-for="(s, i) in filteredSuggestions" :key="s">
                                     <div @click="selectSuggestion(s)" @mouseenter="focusedIndex = i"
-                                         :class="i === focusedIndex ? 'bg-gray-100' : ''"
-                                         class="cursor-pointer px-3 py-2 text-sm text-gray-700 hover:bg-gray-100"
+                                             :class="i === focusedIndex ? 'bg-gray-100 dark:bg-gray-800' : ''"
+                                             class="cursor-pointer px-3 py-2 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800"
                                          x-text="s"></div>
                                 </template>
                             </div>
@@ -197,7 +197,7 @@
                 </div>
             </div>
             <div class="mt-4 flex items-center gap-4">
-                <label class="flex items-center gap-2 text-sm text-gray-700 cursor-pointer">
+                <label class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300 cursor-pointer">
                     <input type="checkbox" name="enroll_automations" value="1" checked
                            class="rounded-sm border-gray-300 dark:border-gray-700 text-gray-900 dark:text-gray-100 focus:ring-gray-500">
                     {{ __('Enroll in automations') }}
@@ -205,8 +205,8 @@
             </div>
             </div>
             <div class="vl-modal-actions">
-                <button type="button" @click="addOpen = false" class="rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800/50">{{ __('Cancel') }}</button>
-                <button type="submit" class="rounded-lg bg-gray-900 px-4 py-2 text-sm font-medium text-white hover:bg-gray-800">{{ __('Add Subscriber') }}</button>
+                <button type="button" @click="addOpen = false" class="rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 px-4 py-2 text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800/50">{{ __('Cancel') }}</button>
+                <button type="submit" class="rounded-lg bg-gray-900 px-4 py-2 text-sm font-medium text-white hover:bg-gray-800 dark:bg-gray-100 dark:text-gray-900 dark:hover:bg-gray-200">{{ __('Add Subscriber') }}</button>
             </div>
         </form>
     </div>
@@ -226,9 +226,9 @@
 <div class="mb-4 flex flex-wrap items-center gap-3">
     {{ table.search(__('Search…')) }}
     {% if filters.search is defined and filters.search %}
-    <div class="inline-flex items-center gap-2 rounded-full bg-blue-50 px-3 py-1 text-sm font-medium text-blue-700">
+    <div class="inline-flex items-center gap-2 rounded-full bg-blue-50 px-3 py-1 text-sm font-medium text-blue-700 dark:bg-blue-900/30 dark:text-blue-300">
         <span>{{ __('Filtered') }}: {{ filters.search }}</span>
-        <a href="{{ url('/admin/newsletter/subscribers') }}{{ filters.status is defined and filters.status ? '?status=' ~ filters.status : '' }}" class="text-blue-500 hover:text-blue-700">&times;</a>
+        <a href="{{ url('/admin/newsletter/subscribers') }}{{ filters.status is defined and filters.status ? '?status=' ~ filters.status : '' }}" class="text-blue-500 hover:text-blue-700 dark:text-blue-300 dark:hover:text-blue-200">&times;</a>
     </div>
     {% endif %}
     {{ table.columnsToggle() }}
@@ -354,12 +354,12 @@
             <input type="hidden" name="_METHOD" value="PUT">
             <div class="grid grid-cols-2 gap-4">
                 <div class="col-span-2">
-                    <label class="block text-sm font-medium text-gray-700 mb-1">{{ __('Name') }}</label>
+                    <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ __('Name') }}</label>
                     <input type="text" name="name" :value="editSub.name" placeholder="{{ __('Display name') }}"
                            class="w-full rounded-lg border-gray-300 dark:border-gray-700 shadow-xs text-sm focus:border-gray-600 focus:ring-gray-500">
                 </div>
                 <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-1">{{ __('Status') }}</label>
+                    <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ __('Status') }}</label>
                     <select name="status" class="w-full rounded-lg border-gray-300 dark:border-gray-700 shadow-xs text-sm focus:border-gray-600 focus:ring-gray-500">
                         <option value="active"  :selected="editSub.status === 'active'">{{ __('Active') }}</option>
                         <option value="pending" :selected="editSub.status === 'pending'">{{ __('Pending') }}</option>
@@ -367,7 +367,7 @@
                     </select>
                 </div>
                 <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-1">{{ __('Source Form') }}</label>
+                    <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ __('Source Form') }}</label>
                     <select name="source_form_id" class="w-full rounded-lg border-gray-300 dark:border-gray-700 shadow-xs text-sm focus:border-gray-600 focus:ring-gray-500">
                         <option value="">{{ __('— None —') }}</option>
                         {% for f in forms|default([]) %}
@@ -376,7 +376,7 @@
                     </select>
                 </div>
                 <div class="col-span-2">
-                    <label class="block text-sm font-medium text-gray-700 mb-1">{{ __('Tags') }}</label>
+                    <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ __('Tags') }}</label>
                     <template x-if="editOpen">
                         <div x-data="tagInput({ allTags: {{ allTags|default([])|json_encode|e('html_attr') }}, initial: editSub.tags })">
                             <div class="flex flex-wrap gap-2 mb-2" x-show="items.length > 0" x-cloak>
@@ -407,15 +407,15 @@
                 </div>
             </div>
             <div class="mt-4 flex items-center gap-2">
-                <label class="flex items-center gap-2 text-sm text-gray-700 cursor-pointer">
+                <label class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300 cursor-pointer">
                     <input type="checkbox" name="enroll_automations" value="1" checked
                            class="rounded-sm border-gray-300 dark:border-gray-700 text-gray-900 dark:text-gray-100 focus:ring-gray-500">
                     {{ __('Enroll in automations') }}
                 </label>
             </div>
             <div class="mt-3 flex items-center gap-3 justify-end">
-                <button type="button" @click="editOpen = false" class="rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800/50">{{ __('Cancel') }}</button>
-                <button type="submit" class="rounded-lg bg-gray-900 px-4 py-2 text-sm font-medium text-white hover:bg-gray-800">{{ __('Save') }}</button>
+                <button type="button" @click="editOpen = false" class="rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 px-4 py-2 text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800/50">{{ __('Cancel') }}</button>
+                <button type="submit" class="rounded-lg bg-gray-900 px-4 py-2 text-sm font-medium text-white hover:bg-gray-800 dark:bg-gray-100 dark:text-gray-900 dark:hover:bg-gray-200">{{ __('Save') }}</button>
             </div>
 
             {# ── Campaign Stats ──────────────────────────────────── #}
@@ -457,7 +457,7 @@
                 </div>
             </div>
             <div class="mt-5 border-t pt-4" x-show="editSub.campaigns_count === 0" x-cloak>
-                <p class="text-center text-sm text-gray-400 py-2">{{ __('No statistics yet.') }}</p>
+                <p class="text-center text-sm text-gray-400 dark:text-gray-500 py-2">{{ __('No statistics yet.') }}</p>
             </div>
         </form>
     </div>
