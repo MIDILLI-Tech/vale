@@ -1686,3 +1686,177 @@ html.vl-density-minimal input[type="radio"] {
   width: var(--vl-check-size);
   height: var(--vl-check-size);
 }
+
+/* ── Admin sidebar (drag to resize + icon rail) ────────────────────────
+   --vl-sidebar-default is the width when nobody dragged the handle; it
+   follows the admin density (Settings → General → Site). A dragged width
+   (--vl-sidebar-w, layout.twig + localStorage) overrides it, and only from
+   the lg breakpoint up. Truncation is handled by `truncate` on
+   .vl-nav-label; layout.twig adds a `title` to clipped or hidden labels. */
+:root {
+  --vl-sidebar-default: 224px;
+}
+
+/* Compact densities tighten spacing and text, so the default width follows
+   them. An explicitly dragged width (--vl-sidebar-w) still wins. */
+html.vl-density-compact {
+  --vl-sidebar-default: 208px;
+}
+
+html.vl-density-minimal {
+  --vl-sidebar-default: 192px;
+}
+
+.vl-admin-sidebar {
+  width: var(--vl-sidebar-default, 224px);
+}
+
+@media (min-width: 1024px) {
+  .vl-admin-sidebar {
+    width: var(--vl-sidebar-w, var(--vl-sidebar-default, 224px));
+  }
+
+  /* Icon rail — every row centres on its icon, labels/chevrons/actions go away */
+  .vl-nav-icons .vl-nav-label,
+  .vl-nav-icons .vl-nav-group-label,
+  .vl-nav-icons .vl-nav-chevron,
+  .vl-nav-icons .vl-nav-brand,
+  .vl-nav-icons .vl-nav-actions,
+  .vl-nav-icons .drag-handle,
+  .vl-nav-icons .child-drag-handle {
+    display: none;
+  }
+
+  .vl-nav-icons .vl-nav-link,
+  .vl-nav-icons .vl-nav-toggle {
+    justify-content: center;
+    padding-left: 0;
+    padding-right: 0;
+  }
+
+  .vl-nav-icons .vl-nav-children {
+    margin-left: 0;
+    padding-left: 0;
+    border-left: 0;
+  }
+
+  /* Group header collapses to a divider */
+  .vl-nav-icons .vl-nav-group-head {
+    justify-content: center;
+    padding-left: 0;
+    padding-right: 0;
+  }
+
+  .vl-nav-icons .vl-nav-group-head::after {
+    content: "";
+    width: 100%;
+    border-top: 1px solid rgba(255, 255, 255, 0.12);
+  }
+}
+
+/* Drag handle: a 14px strip just outside the sidebar edge, so the nav
+   scrollbar under it stays grabbable. A visible edge line plus a grip pill
+   make it findable, and the line lights up whenever the sidebar is hovered. */
+.vl-sidebar-resizer {
+  display: none;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  z-index: 40;
+  width: 14px;
+  transform: translateX(100%);
+  cursor: col-resize;
+  touch-action: none;
+}
+
+@media (min-width: 1024px) {
+  .vl-sidebar-resizer {
+    display: block;
+  }
+}
+
+/* Nothing is drawn until the sidebar (or the strip itself) is hovered, so an
+   idle admin panel stays clean. */
+.vl-sidebar-resizer::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 2px;
+  background: transparent;
+  transition: background-color 0.15s ease, width 0.15s ease;
+}
+
+/* Grip pill: reads as a handle at any screen height */
+.vl-sidebar-resizer::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 6px;
+  height: 48px;
+  margin-top: -24px;
+  border-radius: 0 4px 4px 0;
+  background: transparent;
+  transition: background-color 0.15s ease;
+}
+
+/* Hint: hovering anywhere in the sidebar reveals the handle */
+.vl-admin-sidebar:hover .vl-sidebar-resizer::before {
+  background: rgba(148, 163, 184, 0.45);
+}
+
+.vl-admin-sidebar:hover .vl-sidebar-resizer::after {
+  background: rgba(148, 163, 184, 0.55);
+}
+
+.dark .vl-admin-sidebar:hover .vl-sidebar-resizer::before {
+  background: rgba(148, 163, 184, 0.4);
+}
+
+.dark .vl-admin-sidebar:hover .vl-sidebar-resizer::after {
+  background: rgba(148, 163, 184, 0.5);
+}
+
+.vl-sidebar-resizer:hover::before,
+.vl-sidebar-resizing .vl-sidebar-resizer::before {
+  width: 3px;
+  background: #6b7280;
+}
+
+.dark .vl-sidebar-resizer:hover::before,
+.dark .vl-sidebar-resizing .vl-sidebar-resizer::before {
+  background: #e5e7eb;
+}
+
+.vl-sidebar-resizer:hover::after,
+.vl-sidebar-resizing .vl-sidebar-resizer::after {
+  background: #6b7280;
+}
+
+.dark .vl-sidebar-resizer:hover::after,
+.dark .vl-sidebar-resizing .vl-sidebar-resizer::after {
+  background: #e5e7eb;
+}
+
+.vl-sidebar-resizing,
+.vl-sidebar-resizing * {
+  cursor: col-resize !important;
+  user-select: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vl-sidebar-resizer::before {
+    transition: none;
+  }
+}
+
+@media (min-width: 1024px) {
+  .vl-nav-icons .vl-sidebar-head {
+    justify-content: center;
+    padding-left: 0;
+    padding-right: 0;
+  }
+}

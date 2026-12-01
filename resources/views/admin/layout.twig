@@ -32,6 +32,14 @@
             if (theme === 'dark') document.documentElement.classList.add('dark');
             const rail = document.cookie.match(/vl_admin_right_rail=([^;]+)/)?.[1];
             if (rail === '0') document.documentElement.classList.add('rail-collapsed');
+            // Paint the saved sidebar width before Alpine boots (no width jump).
+            try {
+                const storedWidth = parseInt(localStorage.getItem('vl_admin_sidebar_width') || '', 10);
+                if (!isNaN(storedWidth)) {
+                    const width = Math.min(480, Math.max(56, storedWidth));
+                    document.documentElement.style.setProperty('--vl-sidebar-w', width + 'px');
+                }
+            } catch (e) {}
         })();
     </script>
     <script nonce="{{ csp_nonce }}">window._VL_COUPONS = {{ _VL_COUPONS|default([])|json_encode|raw }};</script>
@@ -2088,27 +2096,81 @@
         })(),
         toggleSidebar() { this.sidebarOpen = !this.sidebarOpen; this.saveSidebar(); },
         closeSidebar() { this.sidebarOpen = false; this.saveSidebar(); },
-        saveSidebar() { try { localStorage.setItem('vl_admin_sidebar', this.sidebarOpen ? '1' : '0'); } catch (e) {} }
+        saveSidebar() { try { localStorage.setItem('vl_admin_sidebar', this.sidebarOpen ? '1' : '0'); } catch (e) {} },
+        sidebarWidth: (() => {
+            try {
+                const stored = parseInt(localStorage.getItem('vl_admin_sidebar_width') || '', 10);
+                if (!isNaN(stored)) return Math.min(480, Math.max(56, stored));
+            } catch (e) {}
+            return null;
+        })(),
+        sidebarResizing: false,
+        // Without a dragged width the density default decides (admin-style.css):
+        // compact and minimal start narrower, so the rail never looks padded out.
+        sidebarDefaultWidth() {
+            const raw = getComputedStyle(document.documentElement).getPropertyValue('--vl-sidebar-default');
+            const parsed = parseInt(raw, 10);
+            return isNaN(parsed) ? 224 : parsed;
+        },
+        get sidebarIcons() { return (this.sidebarWidth || this.sidebarDefaultWidth()) < 128; },
+        saveSidebarWidth() { try { localStorage.setItem('vl_admin_sidebar_width', String(this.sidebarWidth)); } catch (e) {} },
+        // Double-click forgets the dragged width, so the density default applies again.
+        resetSidebarWidth() {
+            this.sidebarWidth = null;
+            try { localStorage.removeItem('vl_admin_sidebar_width'); } catch (e) {}
+            document.documentElement.style.removeProperty('--vl-sidebar-w');
+            document.dispatchEvent(new CustomEvent('vl:sidebar-resize'));
+        },
+        startSidebarResize(event) {
+            if (window.innerWidth < 1024) return;
+            const startX = event.clientX;
+            const startWidth = this.sidebarWidth || this.sidebarDefaultWidth();
+            let moved = false;
+            this.sidebarResizing = true;
+            document.documentElement.classList.add('vl-sidebar-resizing');
+            const move = (e) => {
+                const delta = e.clientX - startX;
+                // A click on the handle is not a resize: it must not pin the
+                // current width as a custom one.
+                if (!moved && Math.abs(delta) < 2) return;
+                moved = true;
+                this.sidebarWidth = Math.round(Math.min(480, Math.max(56, startWidth + delta)));
+                document.dispatchEvent(new CustomEvent('vl:sidebar-resize'));
+            };
+            const stop = () => {
+                this.sidebarResizing = false;
+                document.documentElement.classList.remove('vl-sidebar-resizing');
+                window.removeEventListener('pointermove', move);
+                window.removeEventListener('pointerup', stop);
+                window.removeEventListener('pointercancel', stop);
+                if (moved) this.saveSidebarWidth();
+                document.dispatchEvent(new CustomEvent('vl:sidebar-resize'));
+            };
+            window.addEventListener('pointermove', move);
+            window.addEventListener('pointerup', stop);
+            window.addEventListener('pointercancel', stop);
+        }
     }">
 
     <div class="flex">
         {# ── Sidebar ──────────────────────────────────────── #}
-        <aside class="fixed inset-y-0 left-0 z-30 w-56 bg-gray-900 dark:bg-black text-white lg:sticky lg:top-0 lg:h-screen"
-               :class="sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:hidden'"
+        <aside class="vl-admin-sidebar fixed inset-y-0 left-0 z-30 bg-gray-900 dark:bg-black text-white lg:sticky lg:top-0 lg:h-screen"
+               :style="sidebarWidth ? '--vl-sidebar-w: ' + sidebarWidth + 'px' : ''"
+               :class="[(sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:hidden'), sidebarIcons ? 'vl-nav-icons' : '']"
              @keydown.escape.window="if (window.innerWidth < 1024 && (!window.lpHasModal || !window.lpHasModal())) sidebarOpen = false">
-            <div class="flex h-12 items-center justify-between px-4">
-                <a href="{{ url('/admin') }}" class="flex items-center gap-2">
-                    <img src="{{ url('/assets/img/vale-gray.png') }}" alt="Vale" class="h-5 w-auto">
-                    <span class="text-base font-bold text-gray-500 min-w-0 max-w-[9rem] truncate" title="{{ site_name }}">{{ site_name }}</span>
+            <div class="vl-sidebar-head flex h-12 items-center justify-between gap-2 px-4">
+                <a href="{{ url('/admin') }}" class="flex min-w-0 items-center gap-2">
+                    <img src="{{ url('/assets/img/vale-gray.png') }}" alt="Vale" class="h-5 w-auto shrink-0">
+                    <span class="vl-nav-brand min-w-0 truncate text-base font-bold text-gray-500" title="{{ site_name }}">{{ site_name }}</span>
                 </a>
-                <button @click="closeSidebar()" class="rounded-sm p-1 text-gray-400 hover:text-white lg:hidden">
+                <button @click="closeSidebar()" class="shrink-0 rounded-sm p-1 text-gray-400 hover:text-white lg:hidden">
                     <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
                     </svg>
                 </button>
             </div>
 
-            <nav class="space-y-1 px-3 overflow-y-auto" style="height: calc(100vh - 3rem)"
+            <nav id="vl-admin-nav" class="space-y-1 px-3 overflow-y-auto" style="height: calc(100vh - 3rem)"
                  x-data="lpNavReorder()" x-init="init()">
                 {% block sidebar %}
                 {# ── Nav items (data-driven, drag-reorderable) ── #}
@@ -2121,37 +2183,37 @@
                         {% if item.type == 'link' %}
                         <div class="vl-nav-block" data-id="{{ item.id }}">
                             <a href="{{ item.href }}"
-                               class="group flex flex-wrap items-center rounded-lg px-3 py-1.5 text-sm font-medium text-gray-300 hover:bg-gray-800 hover:text-white vl-nav-link">
-                                 <span x-show="reordering" class="drag-handle mr-2 cursor-move text-gray-600 hover:text-gray-300 dark:text-gray-500 dark:hover:text-gray-300 select-none" title="{{ __('Hold to drag') }}">⠿</span>
-                                <svg class="mr-3 h-5 w-5 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                               class="group flex items-center rounded-lg px-3 py-1.5 text-sm font-medium text-gray-300 hover:bg-gray-800 hover:text-white vl-nav-link">
+                                 <span x-show="reordering" class="drag-handle mr-2 shrink-0 cursor-move text-gray-600 hover:text-gray-300 dark:text-gray-500 dark:hover:text-gray-300 select-none" title="{{ __('Hold to drag') }}">⠿</span>
+                                <svg class="h-5 w-5 shrink-0 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="{{ item.icon }}"/>
                                 </svg>
-                                {{ __(item.label) }}
+                                <span class="vl-nav-label ml-3 min-w-0 flex-1 truncate">{{ __(item.label) }}</span>
                             </a>
                         </div>
 
                         {# ── group (section header + children) ── #}
                         {% elseif item.type == 'group' %}
                         <div class="vl-nav-block mt-4" data-id="{{ item.id }}">
-                            <div class="flex items-center mb-2 px-3">
-                                <span x-show="reordering" class="drag-handle mr-2 cursor-move text-gray-600 hover:text-gray-300 dark:text-gray-500 dark:hover:text-gray-300 select-none" title="{{ __('Hold to drag') }}">⠿</span>
-                                <span class="text-xs font-semibold uppercase tracking-wider text-gray-500">{{ __(item.label) }}</span>
+                            <div class="vl-nav-group-head flex items-center mb-2 px-3">
+                                <span x-show="reordering" class="drag-handle mr-2 shrink-0 cursor-move text-gray-600 hover:text-gray-300 dark:text-gray-500 dark:hover:text-gray-300 select-none" title="{{ __('Hold to drag') }}">⠿</span>
+                                <span class="vl-nav-group-label truncate text-xs font-semibold uppercase tracking-wider text-gray-500">{{ __(item.label) }}</span>
                             </div>
                             <div class="space-y-0.5" data-nav-group-children="{{ item.id }}">
                                 {% for child in item.children %}
                                 {% set is_plugin_child = child.id starts with 'plugin-' %}
                                 <a href="{{ child.href }}"
                                    data-nav-child="{{ child.id }}"{% if is_plugin_child %} data-plugin-child="1"{% endif %}
-                                   class="flex flex-wrap items-center rounded-lg px-3 py-1.5 text-sm font-medium text-gray-300 hover:bg-gray-800 hover:text-white vl-nav-link">
-                                    <span x-show="reordering" class="child-drag-handle mr-2 cursor-move select-none text-gray-600 hover:text-gray-300 dark:text-gray-500 dark:hover:text-gray-300" title="{{ __('Hold to drag') }}">⠿</span>
-                                    <svg class="mr-3 h-5 w-5 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                   class="flex items-center rounded-lg px-3 py-1.5 text-sm font-medium text-gray-300 hover:bg-gray-800 hover:text-white vl-nav-link">
+                                    <span x-show="reordering" class="child-drag-handle mr-2 shrink-0 cursor-move select-none text-gray-600 hover:text-gray-300 dark:text-gray-500 dark:hover:text-gray-300" title="{{ __('Hold to drag') }}">⠿</span>
+                                    <svg class="h-5 w-5 shrink-0 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="{{ child.icon }}"/>
                                     </svg>
-                                    {% if child.label_cpt is defined %}
+                                    <span class="vl-nav-label ml-3 min-w-0 flex-1 truncate">{% if child.label_cpt is defined %}
                                         {{ __(child.label, {':cpt': child.label_cpt}) }}
                                     {% else %}
                                         {{ __(child.label) }}
-                                    {% endif %}
+                                    {% endif %}</span>
                                     {% if child.id == 'update' and update_available_version is defined and update_available_version %}
                                     <span class="ml-auto rounded-full bg-green-500 w-2 h-2 shrink-0"></span>
                                     {% endif %}
@@ -2167,31 +2229,31 @@
                             <div class="flex items-center">
                                 <span x-show="reordering" class="drag-handle cursor-move text-gray-600 hover:text-gray-300 dark:text-gray-500 dark:hover:text-gray-300 select-none px-2" title="{{ __('Hold to drag') }}">⠿</span>
                                 <button @click="open = !open" type="button"
-                                        class="flex w-full flex-wrap items-center rounded-lg px-3 py-1.5 text-sm font-medium text-gray-400 hover:bg-gray-800 hover:text-white">
-                                    <svg class="mr-3 h-5 w-5 text-gray-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                        class="vl-nav-toggle flex w-full items-center rounded-lg px-3 py-1.5 text-sm font-medium text-gray-400 hover:bg-gray-800 hover:text-white">
+                                    <svg class="h-5 w-5 shrink-0 text-gray-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="{{ item.icon }}"/>
                                     </svg>
-                                    {{ __(item.label) }}
-                                    <svg class="ml-auto h-4 w-4 transition-transform" :class="open && 'rotate-90'" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <span class="vl-nav-label ml-3 min-w-0 flex-1 truncate text-left">{{ __(item.label) }}</span>
+                                    <svg class="vl-nav-chevron ml-auto h-4 w-4 shrink-0 transition-transform" :class="open && 'rotate-90'" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/>
                                     </svg>
                                 </button>
                             </div>
-                            <div x-show="open" x-cloak class="ml-4 mt-1 space-y-0.5 border-l border-gray-700 pl-3" data-nav-group-children="{{ item.id }}">
+                            <div x-show="open" x-cloak class="vl-nav-children ml-4 mt-1 space-y-0.5 border-l border-gray-700 pl-3" data-nav-group-children="{{ item.id }}">
                                 {% for child in item.children %}
                                 {% set is_plugin_child = child.id starts with 'plugin-' %}
                                 <a href="{{ child.href }}"
                                    data-nav-child="{{ child.id }}"{% if is_plugin_child %} data-plugin-child="1"{% endif %}
-                                   class="flex flex-wrap items-center rounded-lg px-3 py-1.5 text-sm font-medium text-gray-300 hover:bg-gray-800 hover:text-white vl-nav-link">
-                                    <span x-show="reordering" class="child-drag-handle mr-2 cursor-move select-none text-gray-600 hover:text-gray-300 dark:text-gray-500 dark:hover:text-gray-300" title="{{ __('Hold to drag') }}">⠿</span>
-                                    <svg class="mr-3 h-4 w-4 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                   class="flex items-center rounded-lg px-3 py-1.5 text-sm font-medium text-gray-300 hover:bg-gray-800 hover:text-white vl-nav-link">
+                                    <span x-show="reordering" class="child-drag-handle mr-2 shrink-0 cursor-move select-none text-gray-600 hover:text-gray-300 dark:text-gray-500 dark:hover:text-gray-300" title="{{ __('Hold to drag') }}">⠿</span>
+                                    <svg class="h-4 w-4 shrink-0 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="{{ child.icon }}"/>
                                     </svg>
-                                    {% if child.label_cpt is defined %}
+                                    <span class="vl-nav-label ml-3 min-w-0 flex-1 truncate">{% if child.label_cpt is defined %}
                                         {{ __(child.label, {':cpt': child.label_cpt}) }}
                                     {% else %}
                                         {{ __(child.label) }}
-                                    {% endif %}
+                                    {% endif %}</span>
                                     {% if child.id == 'update' and update_available_version is defined and update_available_version %}
                                     <span class="ml-auto rounded-full bg-green-500 w-2 h-2 shrink-0"></span>
                                     {% endif %}
@@ -2205,7 +2267,7 @@
                 </div>
 
                 {# ── Reorder / Save button ── #}
-                <div class="mt-6 px-3 pb-2 space-y-2">
+                <div class="vl-nav-actions mt-6 px-3 pb-2 space-y-2">
                     <button x-show="!reordering" @click="start()"
                             class="w-full flex items-center justify-center gap-1.5 rounded-lg border border-gray-700 px-3 py-1.5 text-xs font-medium text-gray-400 hover:bg-gray-800 hover:text-white transition-colors">
                         <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -2224,6 +2286,14 @@
                 </div>
                 {% endblock %}
             </nav>
+
+            {# ── Resize handle: sits just outside the sidebar edge so the nav
+                 scrollbar under it stays grabbable ── #}
+            <div class="vl-sidebar-resizer"
+                 @pointerdown.prevent="startSidebarResize($event)"
+                 @dblclick.prevent="resetSidebarWidth()"
+                 role="separator" aria-orientation="vertical"
+                 title="{{ __('Drag to resize the sidebar. Double-click to reset the width.') }}"></div>
         </aside>
 
         {# ── Main area (overflow-x: clip keeps sticky inside working; min-w-0 guards the flex child) ── #}
@@ -2769,6 +2839,54 @@
             targetEl.dispatchEvent(new Event('input', { bubbles: true }));
             targetEl.dispatchEvent(new Event('change', { bubbles: true }));
         };
+    </script>
+    <script nonce="{{ csp_nonce }}">
+    // ── Sidebar label tooltips ──────────────────────────────────────
+    // The sidebar truncates its labels to fit a resized width. Only the rows
+    // whose text is actually clipped (or hidden in the icon-only rail) get a
+    // `title`, so hovering a fully visible label shows no redundant bubble.
+    (function () {
+        var timer = null;
+
+        function syncRow(row, label, allowHidden) {
+            if (!label) return;
+            var text = (label.textContent || '').replace(/\s+/g, ' ').trim();
+            var hidden = label.getClientRects().length === 0;
+            var clipped = label.scrollWidth - label.clientWidth > 1;
+            if (text && (clipped || (allowHidden && hidden))) {
+                if (row.getAttribute('title') !== text) row.setAttribute('title', text);
+            } else if (row.hasAttribute('title')) {
+                row.removeAttribute('title');
+                row.removeAttribute('data-vl-tooltip');
+            }
+        }
+
+        function syncTitles() {
+            var nav = document.getElementById('vl-admin-nav');
+            if (!nav || !nav.getClientRects().length) return;
+
+            // Entries keep their name as a tooltip when truncated or while the
+            // sidebar is an icon rail.
+            nav.querySelectorAll('.vl-nav-link, .vl-nav-toggle').forEach(function (row) {
+                syncRow(row, row.querySelector('.vl-nav-label'), true);
+            });
+
+            // Section headings (Comments & Reviews, Shop, …) only get one when
+            // they are really cut off — the icon rail hides them on purpose.
+            nav.querySelectorAll('.vl-nav-group-head').forEach(function (head) {
+                syncRow(head, head.querySelector('.vl-nav-group-label'), false);
+            });
+        }
+
+        function schedule() {
+            window.clearTimeout(timer);
+            timer = window.setTimeout(syncTitles, 60);
+        }
+
+        document.addEventListener('DOMContentLoaded', schedule);
+        document.addEventListener('vl:sidebar-resize', schedule);
+        window.addEventListener('resize', schedule);
+    })();
     </script>
 </body>
 </html>

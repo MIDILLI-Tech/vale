@@ -1274,6 +1274,7 @@
     "Drag to move": "Drag to move",
     "Drag to reorder": "Drag to reorder",
     "Drag to resize height": "Drag to resize height",
+    "Drag to resize the sidebar. Double-click to reset the width.": "Drag to resize the sidebar. Double-click to reset the width.",
     "Dragging a column handle sets per-column widths; an explicit width here wins over them.": "Dragging a column handle sets per-column widths; an explicit width here wins over them.",
     "Driver": "Driver",
     "Driver guide": "Driver guide",
