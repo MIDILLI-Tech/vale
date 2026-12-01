@@ -109,6 +109,39 @@ final class DbalSubscriberRepositorySubscriptionsTest extends TestCase
         self::assertSame(1, $repository->count());
     }
 
+    public function testATrialSubscriptionOutranksAnOlderCancelledOne(): void
+    {
+        $userId  = 907;
+        $oldPlan = $this->insertPlan('Old Plan', 'old-plan');
+        $newPlan = $this->insertPlan('E2E Stripe Test', 'e2e-plan');
+
+        $this->insertSubscriber('trial-switch@example.com', $userId);
+
+        self::$db->insert(VL_DB_PREFIX . 'user_subscriptions', [
+            'user_id'                 => $userId,
+            'plan_id'                 => $oldPlan,
+            'status'                  => 'cancelled',
+            'gateway'                 => 'stripe',
+            'gateway_subscription_id' => 'sub_trial_old',
+        ]);
+        self::$db->insert(VL_DB_PREFIX . 'user_subscriptions', [
+            'user_id'                 => $userId,
+            'plan_id'                 => $oldPlan,
+            'status'                  => 'trialing',
+            'gateway'                 => 'stripe',
+            'gateway_subscription_id' => 'sub_trial_current',
+        ]);
+        $currentId = (int) self::$db->lastInsertId();
+
+        // A Stripe plan change rewrites the running row in place.
+        self::$db->update(VL_DB_PREFIX . 'user_subscriptions', ['plan_id' => $newPlan], ['id' => $currentId]);
+
+        $subscriber = (new DbalSubscriberRepository(self::$db))->findAll(new Pagination(1, 20))[0];
+
+        self::assertSame('trialing', $subscriber->getSubscriptionStatus());
+        self::assertSame('E2E Stripe Test', $subscriber->getSubscriptionPlanName());
+    }
+
     public function testPaginationAndTotalsStayCorrectWithTheSubscriptionJoin(): void
     {
         $planId = $this->insertPlan();
@@ -179,15 +212,15 @@ final class DbalSubscriberRepositorySubscriptionsTest extends TestCase
         ]);
     }
 
-    private function insertPlan(): int
+    private function insertPlan(string $name = 'Multi Plan', string $slug = 'multi-plan'): int
     {
         self::$db->insert(VL_DB_PREFIX . 'membership_plans', [
-            'name'          => 'Multi Plan',
-            'slug'          => 'multi-plan',
+            'name'          => $name,
+            'slug'          => $slug,
             'price'         => '9.99',
             'plan_interval' => 'monthly',
             'gateway'       => 'stripe',
-            'tag'           => 'multi-plan',
+            'tag'           => $slug,
         ]);
 
         return (int) self::$db->lastInsertId();

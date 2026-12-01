@@ -299,12 +299,19 @@ final class SubscriptionService
 
     public function updateSubscriptionStatus(string $gatewaySubscriptionId, string $status): void
     {
+        $data = [
+            'status'     => $status,
+            'updated_at' => (new \DateTimeImmutable())->format('Y-m-d H:i:s'),
+        ];
+
+        if (in_array($status, ['cancelled', 'expired'], true)) {
+            $data['pending_plan_id']           = null;
+            $data['pending_plan_effective_at'] = null;
+        }
+
         $this->db->update(
             VL_DB_PREFIX . 'user_subscriptions',
-            [
-                'status'     => $status,
-                'updated_at' => (new \DateTimeImmutable())->format('Y-m-d H:i:s'),
-            ],
+            $data,
             ['gateway_subscription_id' => $gatewaySubscriptionId],
         );
     }
@@ -905,10 +912,12 @@ final class SubscriptionService
         $this->db->update(
             VL_DB_PREFIX . 'user_subscriptions',
             [
-                'status'               => $status,
-                'cancel_at_period_end' => ($immediateCancel || $isLifetime) ? 0 : 1,
-                'cancelled_at'         => $now->format('Y-m-d H:i:s'),
-                'updated_at'           => $now->format('Y-m-d H:i:s'),
+                'status'                    => $status,
+                'cancel_at_period_end'      => ($immediateCancel || $isLifetime) ? 0 : 1,
+                'cancelled_at'              => $now->format('Y-m-d H:i:s'),
+                'pending_plan_id'           => null,
+                'pending_plan_effective_at' => null,
+                'updated_at'                => $now->format('Y-m-d H:i:s'),
             ],
             ['id' => $subscriptionId],
         );
@@ -994,9 +1003,11 @@ final class SubscriptionService
         $this->db->update(
             VL_DB_PREFIX . 'user_subscriptions',
             [
-                'status'       => $status,
-                'cancelled_at' => $now->format('Y-m-d H:i:s'),
-                'updated_at'   => $now->format('Y-m-d H:i:s'),
+                'status'                    => $status,
+                'cancelled_at'              => $now->format('Y-m-d H:i:s'),
+                'pending_plan_id'           => null,
+                'pending_plan_effective_at' => null,
+                'updated_at'                => $now->format('Y-m-d H:i:s'),
             ],
             ['id' => $subscriptionId],
         );

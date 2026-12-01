@@ -60,15 +60,19 @@ final class DbalSubscriberRepository implements SubscriberRepositoryInterface
         // Exactly one subscription per subscriber: a LEFT JOIN on every
         // matching row duplicates the subscriber (and breaks the paging) as
         // soon as the customer has more than one subscription record.
+        // Trial rows used to be filtered out, so a customer who had switched
+        // plans during a trial kept showing an older cancelled subscription.
+        // The live statuses win over historical ones, then the newest row.
         $sql                      = 'SELECT s.*, us.expires_at AS subscription_expires_at, mp.name AS subscription_plan_name, us.status AS subscription_status FROM ' . VL_DB_PREFIX . 'newsletter_subscribers' . ' s'
             . ' LEFT JOIN ' . VL_DB_PREFIX . 'user_subscriptions' . ' us ON us.id = ('
             . 'SELECT us2.id FROM ' . VL_DB_PREFIX . 'user_subscriptions' . ' us2'
-            . ' WHERE us2.user_id = s.user_id AND us2.status IN (?, ?, ?)'
-            . ' ORDER BY us2.id DESC LIMIT 1)'
+            . ' WHERE us2.user_id = s.user_id AND us2.status IN (?, ?, ?, ?, ?, ?)'
+            . ' ORDER BY CASE WHEN us2.status IN (?, ?, ?) THEN 0 ELSE 1 END, us2.id DESC LIMIT 1)'
             . ' LEFT JOIN ' . VL_DB_PREFIX . 'membership_plans' . ' mp ON mp.id = us.plan_id'
             . $where . $orderBy . ' LIMIT ? OFFSET ?';
-        array_unshift($params, 'active', 'cancelling', 'cancelled');
-        array_unshift($types, ParameterType::STRING, ParameterType::STRING, ParameterType::STRING);
+        $statuses = ['active', 'trialing', 'past_due', 'cancelling', 'cancelled', 'expired'];
+        array_unshift($params, ...array_merge($statuses, ['active', 'trialing', 'past_due']));
+        array_unshift($types, ...array_fill(0, 9, ParameterType::STRING));
         $params[] = $pagination->perPage;
         $params[] = $pagination->offset;
         $types[]  = ParameterType::INTEGER;
