@@ -1,0 +1,24 @@
+{% if pending_plan is defined and pending_plan %}
+<div class="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-900/30 dark:text-amber-200">
+    {% if pending_effective_at %}
+    <p class="font-medium">
+        {{ __('Plan change scheduled: :plan on :date.', {
+            ':plan': pending_plan.name,
+            ':date': pending_effective_at|date('d.m.Y')
+        }) }}
+    </p>
+    <form method="POST" action="{{ url(routing_membership_prefix ~ '/change-plan/cancel') }}" class="mt-2">
+        {{ csrf_field() }}
+        <button type="submit" class="text-sm font-medium underline">
+            {{ __('Cancel scheduled change') }}
+        </button>
+    </form>
+    {% elseif not active_subscription|default(null) %}
+    <p class="font-medium">{{ __('Approve your new plan: :plan', {':plan': pending_plan.name}) }}</p>
+    <a href="{{ url(routing_membership_prefix ~ '/checkout/' ~ pending_plan.id) }}"
+       class="account-secondary-button mt-2 inline-flex rounded-lg border px-4 py-2 text-sm font-medium transition-colors">
+        {{ __('Approve plan') }}
+    </a>
+    {% endif %}
+</div>
+{% endif %}

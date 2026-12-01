@@ -382,8 +382,16 @@ final class CronService
             try {
                 $trialsExpired            = $this->subscriptionService->processExpiredTrials();
                 $result['trials_expired'] = $trialsExpired;
+
+                $planChanges                    = $this->subscriptionService->processScheduledPlanChanges();
+                $result['plan_changes_applied'] = $planChanges;
+
                 if ($trialsExpired > 0) {
                     error_log('[Cron] Trial expiration: ' . $trialsExpired . ' trials processed.');
+                }
+
+                if ($planChanges > 0) {
+                    error_log('[Cron] Scheduled plan changes: ' . $planChanges . ' subscription(s) awaiting approval.');
                 }
             } catch (\Throwable) {
                 // Non-critical

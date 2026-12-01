@@ -91,9 +91,7 @@
         </div>
         {% endif %}
 
-        {% if change_plans|default([]) is not empty %}
         {% include 'membership/_plan_change.twig' %}
-        {% endif %}
     </div>
 
     <div class="mt-6 flex flex-wrap items-center gap-4">
@@ -103,6 +101,7 @@
         {% endif %}
     </div>
     {% else %}
+    {% include 'membership/_pending_plan.twig' %}
     <div class="account-card account-empty-card mx-auto w-full max-w-3xl rounded-lg border px-12 py-20 text-center">
         <p class="account-table-muted">{{ __('You do not have an active subscription.') }}</p>
         <a href="{{ url(routing_membership_prefix) }}" class="mt-6 inline-block rounded-lg btn-primary px-6 py-2 text-sm font-bold transition-colors">

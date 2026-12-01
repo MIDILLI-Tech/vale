@@ -10,6 +10,7 @@ use PHPUnit\Framework\TestCase;
 use Slim\App;
 use ValeApp\Application\Membership\SubscriptionService;
 use ValeApp\Domain\Membership\Repository\PlanRepositoryInterface;
+use ValeApp\Infrastructure\Payment\PayPalGateway;
 use ValeApp\Infrastructure\Payment\StripeGateway;
 
 /**
@@ -19,7 +20,9 @@ use ValeApp\Infrastructure\Payment\StripeGateway;
 #[CoversNothing]
 final class SubscriptionPlanChangeTest extends TestCase
 {
-    private const GATEWAY_ID = 'sub_plan_change_test';
+    private const GATEWAY_ID  = 'sub_plan_change_test';
+    private const PAYPAL_ID   = 'I-PLANCHANGE-TEST';
+    private const APPROVED_ID = 'I-PLANCHANGE-APPROVED';
 
     private App $app;
     private static string $testDbPath;
@@ -139,27 +142,78 @@ final class SubscriptionPlanChangeTest extends TestCase
             array_map(static fn ($plan): string => $plan->getInterval(), $options),
         );
 
-        self::assertSame([], $service->changePlanOptions(['gateway' => 'paypal', 'status' => 'active']));
+        self::assertNotEmpty(
+            $service->changePlanOptions(['gateway' => 'paypal', 'status' => 'active', 'plan_id' => $planA->getId()]),
+            'PayPal subscribers can schedule a change for the next period.',
+        );
         self::assertSame([], $service->changePlanOptions(['gateway' => 'stripe', 'status' => 'cancelling']));
     }
 
-    public function testPayPalSubscriptionsCannotChangePlan(): void
+    public function testPayPalPlanChangeIsScheduledForTheEndOfThePeriod(): void
     {
         [$userId, $planA, $planB] = $this->fixture();
 
         $service = $this->serviceStub($calls);
-        $service->createSubscription($userId, $planA, 'paypal', self::GATEWAY_ID, 'active');
+        $service->createSubscription($userId, $planA, 'paypal', self::PAYPAL_ID, 'active');
 
-        $this->expectException(\RuntimeException::class);
-        $this->expectExceptionMessage('only available for Stripe');
+        self::assertSame('scheduled', $service->requestPlanChange($userId, $planB, 1999, 'EUR'));
 
-        $service->changePlan($userId, $planB, 1999, 'EUR');
+        self::assertSame($planA->getId(), (int) $this->subscriptionFieldFor(self::PAYPAL_ID, 'plan_id'), 'Billing stays on the current plan.');
+        self::assertSame($planB->getId(), (int) $this->subscriptionFieldFor(self::PAYPAL_ID, 'pending_plan_id'));
+        self::assertNotNull($this->subscriptionFieldFor(self::PAYPAL_ID, 'pending_plan_effective_at'));
+        self::assertSame($planB->getId(), (int) $service->findPendingPlanByUserId($userId)?->getId());
+
+        self::assertTrue($service->cancelScheduledPlanChange($userId));
+        self::assertNull($this->subscriptionFieldFor(self::PAYPAL_ID, 'pending_plan_id'));
+        self::assertNull($service->findPendingPlanByUserId($userId));
+        self::assertSame([], $calls, 'Scheduling must not call PayPal.');
+    }
+
+    public function testScheduledPayPalChangeClosesTheAgreementWhenThePeriodEnds(): void
+    {
+        [$userId, $planA, $planB] = $this->fixture();
+
+        $paypalCalls = [];
+        $paypal      = new PayPalGateway('client', 'secret', true, '', '', '', function (string $method, string $url) use (&$paypalCalls): array {
+            $paypalCalls[] = parse_url($url, PHP_URL_PATH);
+
+            if (str_contains($url, '/oauth2/token')) {
+                return $this->respond(['access_token' => 'fake', 'expires_in' => 3600]);
+            }
+
+            return $this->respond([]);
+        });
+
+        $service = $this->serviceStub($calls, $paypal);
+        $service->createSubscription($userId, $planA, 'paypal', self::PAYPAL_ID, 'active');
+        $service->assignPlanTag($this->subscriber($userId), $planA);
+
+        $service->requestPlanChange($userId, $planB, 1999, 'EUR');
+
+        self::$db->update(
+            VL_DB_PREFIX . 'user_subscriptions',
+            ['pending_plan_effective_at' => '2020-01-01 00:00:00'],
+            ['gateway_subscription_id' => self::PAYPAL_ID],
+        );
+
+        self::assertSame(1, $service->processScheduledPlanChanges());
+
+        self::assertSame('expired', (string) $this->subscriptionFieldFor(self::PAYPAL_ID, 'status'));
+        self::assertNull($this->subscriptionFieldFor(self::PAYPAL_ID, 'pending_plan_effective_at'));
+        self::assertSame($planB->getId(), (int) $this->subscriptionFieldFor(self::PAYPAL_ID, 'pending_plan_id'), 'The intended plan is kept until it is approved.');
+        self::assertNotContains('plan-a-tag', $this->subscriberTags($userId));
+        self::assertContains('/v1/payments/billing-agreements/' . self::PAYPAL_ID . '/cancel', $paypalCalls);
+
+        self::assertSame($planB->getId(), (int) $service->findPendingPlanByUserId($userId)?->getId());
+
+        $service->createSubscription($userId, $planB, 'paypal', self::APPROVED_ID, 'active');
+        self::assertNull($service->findPendingPlanByUserId($userId), 'Approving the plan clears the pending change.');
     }
 
     /**
      * @param list<string>|null $calls
      */
-    private function serviceStub(?array &$calls): SubscriptionService
+    private function serviceStub(?array &$calls, ?PayPalGateway $paypal = null): SubscriptionService
     {
         $container = $this->app->getContainer();
         $calls     = [];
@@ -185,7 +239,7 @@ final class SubscriptionPlanChangeTest extends TestCase
             $container->get(\ValeApp\Domain\Newsletter\Repository\SubscriberRepositoryInterface::class),
             $container->get(PlanRepositoryInterface::class),
             $stripe,
-            null,
+            $paypal,
         );
     }
 
@@ -279,10 +333,17 @@ final class SubscriptionPlanChangeTest extends TestCase
 
     private function subscriptionField(string $column): mixed
     {
-        return self::$db->fetchOne(
-            'SELECT ' . $column . ' FROM ' . VL_DB_PREFIX . 'user_subscriptions WHERE gateway_subscription_id = ?',
-            [self::GATEWAY_ID],
+        return $this->subscriptionFieldFor(self::GATEWAY_ID, $column);
+    }
+
+    private function subscriptionFieldFor(string $gatewayId, string $column): mixed
+    {
+        $value = self::$db->fetchOne(
+            'SELECT ' . $column . ' FROM ' . VL_DB_PREFIX . 'user_subscriptions WHERE gateway_subscription_id = ? ORDER BY id DESC LIMIT 1',
+            [$gatewayId],
         );
+
+        return $value === false ? null : $value;
     }
 
     private function cleanup(): void
@@ -299,7 +360,10 @@ final class SubscriptionPlanChangeTest extends TestCase
         }
 
         self::$db->executeStatement('DELETE FROM ' . $prefix . 'orders WHERE subscription_id = ?', [self::GATEWAY_ID]);
-        self::$db->executeStatement('DELETE FROM ' . $prefix . 'user_subscriptions WHERE gateway_subscription_id = ?', [self::GATEWAY_ID]);
+        self::$db->executeStatement(
+            'DELETE FROM ' . $prefix . 'user_subscriptions WHERE gateway_subscription_id IN (?, ?, ?)',
+            [self::GATEWAY_ID, self::PAYPAL_ID, self::APPROVED_ID],
+        );
         self::$db->executeStatement('DELETE FROM ' . $prefix . 'newsletter_subscriber_tags WHERE tag IN (?, ?)', ['plan-a-tag', 'plan-b-tag']);
         self::$db->executeStatement("DELETE FROM {$prefix}membership_plans WHERE slug LIKE 'plan-b-%' OR slug LIKE 'lifetime-%'");
     }

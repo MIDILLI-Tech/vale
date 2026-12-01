@@ -69,10 +69,13 @@ final class MembershipCheckoutController
         $stripeKey = $this->settings->get('stripe_publishable_key', '');
 
         return $this->twig->render($response, 'membership/plans.twig', [
-            'plans'               => $plans,
-            'active_subscription' => $activeSubscription,
-            'change_plans'        => $this->subscriptionService->changePlanOptions($activeSubscription),
-            'stripe_key'          => $stripeKey,
+            'plans'                => $plans,
+            'active_subscription'  => $activeSubscription,
+            'change_plans'         => $this->subscriptionService->changePlanOptions($activeSubscription),
+            'change_plan_later'    => ($activeSubscription['gateway'] ?? '') === 'paypal',
+            'pending_plan'         => $userId !== null ? $this->subscriptionService->findPendingPlanByUserId((int) $userId) : null,
+            'pending_effective_at' => $activeSubscription['pending_plan_effective_at'] ?? null,
+            'stripe_key'           => $stripeKey,
         ]);
     }
 
@@ -627,16 +630,48 @@ final class MembershipCheckoutController
 
         try {
             $amountCents = (int) round((float) $plan->getPrice() * $this->orderFxRate() * 100);
-            $this->subscriptionService->changePlan((int) $userId, $plan, $amountCents, $this->orderCurrency());
+            $result      = $this->subscriptionService->requestPlanChange((int) $userId, $plan, $amountCents, $this->orderCurrency());
         } catch (\Throwable $e) {
             $this->session->flash('error', __('Plan change failed: :message', [
                 ':message' => htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8'),
             ]));
-            return $response->withHeader('Location', $this->accountPrefix() . '/subscription')->withStatus(302);
+            return $response->withHeader('Location', $this->redirectTarget($request))->withStatus(302);
         }
 
-        $this->session->flash('success', __('Your plan has been changed to :plan.', [':plan' => $plan->getName()]));
-        return $response->withHeader('Location', $this->accountPrefix() . '/subscription')->withStatus(302);
+        if ($result === 'scheduled') {
+            $this->session->flash('success', __('Your plan will change to :plan at the end of the current billing period.', [
+                ':plan' => $plan->getName(),
+            ]));
+        } else {
+            $this->session->flash('success', __('Your plan has been changed to :plan.', [':plan' => $plan->getName()]));
+        }
+
+        return $response->withHeader('Location', $this->redirectTarget($request))->withStatus(302);
+    }
+
+    public function cancelPlanChange(Request $request, Response $response): Response
+    {
+        $userId = $this->session->get('user_id');
+        if ($userId === null) {
+            return $response->withHeader('Location', site_url('/login'))->withStatus(302);
+        }
+
+        if ($this->subscriptionService->cancelScheduledPlanChange((int) $userId)) {
+            $this->session->flash('success', __('Scheduled plan change cancelled.'));
+        }
+
+        return $response->withHeader('Location', $this->redirectTarget($request))->withStatus(302);
+    }
+
+    private function redirectTarget(Request $request): string
+    {
+        $referer = (string) $request->getHeaderLine('Referer');
+
+        if ($referer !== '' && str_contains($referer, $this->membershipPrefix())) {
+            return $this->membershipPrefix();
+        }
+
+        return $this->accountPrefix() . '/subscription';
     }
 
     public function cancel(Request $request, Response $response): Response

@@ -686,8 +686,11 @@ final class AccountController
         }
 
         return $this->twig->render($response, 'account/subscription.twig', [
-            'active_subscription' => $activeSubscription,
-            'change_plans'        => $this->subscriptionService->changePlanOptions($activeSubscription),
+            'active_subscription'  => $activeSubscription,
+            'change_plans'         => $this->subscriptionService->changePlanOptions($activeSubscription),
+            'change_plan_later'    => ($activeSubscription['gateway'] ?? '') === 'paypal',
+            'pending_plan'         => $this->subscriptionService->findPendingPlanByUserId((int) $userId),
+            'pending_effective_at' => $activeSubscription['pending_plan_effective_at'] ?? null,
         ]);
     }
 

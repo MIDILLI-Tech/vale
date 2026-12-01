@@ -53,6 +53,11 @@ final class SubscriptionService
             'updated_at'              => $now->format('Y-m-d H:i:s'),
         ]);
 
+        $this->db->executeStatement(
+            'UPDATE ' . VL_DB_PREFIX . 'user_subscriptions SET pending_plan_id = NULL, pending_plan_effective_at = NULL WHERE user_id = ? AND pending_plan_id IS NOT NULL',
+            [$userId],
+        );
+
         return (int) $this->db->lastInsertId();
     }
 
@@ -484,11 +489,11 @@ final class SubscriptionService
             return [];
         }
 
-        if ((string) ($row['gateway'] ?? '') !== 'stripe') {
+        if (!in_array((string) ($row['status'] ?? ''), ['active', 'trialing'], true)) {
             return [];
         }
 
-        if (!in_array((string) ($row['status'] ?? ''), ['active', 'trialing'], true)) {
+        if (!in_array((string) ($row['gateway'] ?? ''), ['stripe', 'paypal'], true)) {
             return [];
         }
 
@@ -568,6 +573,182 @@ final class SubscriptionService
         } else {
             $this->assignPlanTag($subscriber, $newPlan);
         }
+    }
+
+    /**
+     * Switch plans: Stripe applies it now with proration, PayPal schedules it
+     * for the end of the current period (the agreement cannot change amount).
+     *
+     * @return 'changed'|'scheduled'
+     */
+    public function requestPlanChange(int $userId, MembershipPlan $newPlan, int $amountCents, string $currency): string
+    {
+        $row = $this->findActiveByUserId($userId);
+        if ($row === null) {
+            throw new \RuntimeException('No active subscription found.');
+        }
+
+        $gateway = (string) ($row['gateway'] ?? '');
+
+        if ($gateway === 'stripe') {
+            $this->changePlan($userId, $newPlan, $amountCents, $currency);
+
+            return 'changed';
+        }
+
+        if ($gateway !== 'paypal') {
+            throw new \RuntimeException('This subscription cannot change its plan.');
+        }
+
+        $this->schedulePlanChange($row, $newPlan);
+
+        return 'scheduled';
+    }
+
+    /**
+     * @param array<string,mixed> $row
+     */
+    private function schedulePlanChange(array $row, MembershipPlan $newPlan): void
+    {
+        if (!in_array((string) ($row['status'] ?? ''), ['active', 'trialing'], true)) {
+            throw new \RuntimeException('This subscription can no longer change its plan.');
+        }
+
+        $currentPlan = $this->plans->findById((int) ($row['plan_id'] ?? 0));
+        if ($currentPlan !== null && $currentPlan->getId() === $newPlan->getId()) {
+            throw new \RuntimeException('This is already your current plan.');
+        }
+
+        if ($newPlan->getInterval() === 'one_time') {
+            throw new \RuntimeException('One-time plans cannot be selected as a plan change.');
+        }
+
+        $effectiveAt = $this->planChangeEffectiveAt($row);
+        if ($effectiveAt === null) {
+            throw new \RuntimeException('This subscription has no upcoming renewal to move the change to.');
+        }
+
+        $this->db->update(
+            VL_DB_PREFIX . 'user_subscriptions',
+            [
+                'pending_plan_id'           => $newPlan->getId(),
+                'pending_plan_effective_at' => $effectiveAt->format('Y-m-d H:i:s'),
+                'updated_at'                => (new \DateTimeImmutable())->format('Y-m-d H:i:s'),
+            ],
+            ['id' => (int) $row['id']],
+        );
+    }
+
+    /**
+     * @param array<string,mixed> $row
+     */
+    private function planChangeEffectiveAt(array $row): ?\DateTimeImmutable
+    {
+        $now = new \DateTimeImmutable();
+
+        foreach (['trial_ends_at', 'expires_at'] as $column) {
+            $raw = $row[$column] ?? null;
+            if (!is_string($raw) || $raw === '') {
+                continue;
+            }
+
+            try {
+                $date = new \DateTimeImmutable($raw);
+            } catch (\Throwable) {
+                continue;
+            }
+
+            if ($date > $now) {
+                return $date;
+            }
+        }
+
+        return null;
+    }
+
+    public function cancelScheduledPlanChange(int $userId): bool
+    {
+        $affected = $this->db->executeStatement(
+            'UPDATE ' . VL_DB_PREFIX . 'user_subscriptions SET pending_plan_id = NULL, pending_plan_effective_at = NULL, updated_at = ?'
+            . ' WHERE user_id = ? AND pending_plan_id IS NOT NULL',
+            [(new \DateTimeImmutable())->format('Y-m-d H:i:s'), $userId],
+        );
+
+        return $affected > 0;
+    }
+
+    public function findPendingPlanByUserId(int $userId): ?MembershipPlan
+    {
+        $planId = $this->db->fetchOne(
+            'SELECT pending_plan_id FROM ' . VL_DB_PREFIX . 'user_subscriptions'
+            . ' WHERE user_id = ? AND pending_plan_id IS NOT NULL ORDER BY id DESC LIMIT 1',
+            [$userId],
+        );
+
+        return $planId === false ? null : $this->plans->findById((int) $planId);
+    }
+
+    /**
+     * Applies scheduled plan changes whose period has ended. PayPal agreements
+     * cannot change their amount, so the old agreement is closed and the
+     * customer has to approve the new plan through checkout.
+     */
+    public function processScheduledPlanChanges(): int
+    {
+        $now  = new \DateTimeImmutable();
+        $rows = $this->db->fetchAllAssociative(
+            'SELECT * FROM ' . VL_DB_PREFIX . 'user_subscriptions'
+            . ' WHERE pending_plan_id IS NOT NULL AND pending_plan_effective_at IS NOT NULL'
+            . ' AND pending_plan_effective_at <= ? AND status IN (?, ?)',
+            [$now->format('Y-m-d H:i:s'), 'active', 'trialing'],
+        );
+
+        $applied = 0;
+
+        foreach ($rows as $row) {
+            $newPlan   = $this->plans->findById((int) $row['pending_plan_id']);
+            $gatewayId = (string) ($row['gateway_subscription_id'] ?? '');
+
+            if ($newPlan === null) {
+                $this->db->update(
+                    VL_DB_PREFIX . 'user_subscriptions',
+                    ['pending_plan_id' => null, 'pending_plan_effective_at' => null],
+                    ['id' => (int) $row['id']],
+                );
+                continue;
+            }
+
+            if ((string) ($row['gateway'] ?? '') === 'paypal' && $this->paypal !== null && $gatewayId !== '') {
+                try {
+                    $this->paypal->cancelBillingAgreement($gatewayId);
+                } catch (\Throwable $e) {
+                    error_log('Scheduled plan change: PayPal cancellation failed: ' . $e->getMessage());
+                    continue;
+                }
+            }
+
+            $currentPlan = $this->plans->findById((int) ($row['plan_id'] ?? 0));
+            $subscriber  = $this->subscribers->findByUserId((int) ($row['user_id'] ?? 0));
+
+            $this->db->update(
+                VL_DB_PREFIX . 'user_subscriptions',
+                [
+                    'status'                    => 'expired',
+                    'pending_plan_effective_at' => null,
+                    'expires_at'                => $now->format('Y-m-d H:i:s'),
+                    'updated_at'                => $now->format('Y-m-d H:i:s'),
+                ],
+                ['id' => (int) $row['id']],
+            );
+
+            if ($subscriber !== null && $currentPlan !== null) {
+                $this->removePlanTag($subscriber, $currentPlan);
+            }
+
+            $applied++;
+        }
+
+        return $applied;
     }
 
     public function findActiveByUserId(int $userId): ?array
