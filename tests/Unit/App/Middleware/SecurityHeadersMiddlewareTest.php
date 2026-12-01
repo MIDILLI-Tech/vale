@@ -107,6 +107,7 @@ final class SecurityHeadersMiddlewareTest extends TestCase
         self::assertStringContainsString('https://checkout.mollie.com', $csp);
         self::assertStringContainsString('https://pay.checkout.com', $csp);
         self::assertStringContainsString('https://secure.2checkout.com', $csp);
+        self::assertStringContainsString('https://checkout.stripe.com', $csp);
     }
 
     public function testScriptElementsRequireANonceInsteadOfInlineCode(): void

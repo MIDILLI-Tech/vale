@@ -625,6 +625,11 @@ return [
             'api_base'   => 'https://api.stripe.com',
             // Stripe.js is loaded from this host and bootstraps Elements from it.
             'script_src' => 'https://js.stripe.com',
+            // Stripe Checkout handoff target: POST /checkout and
+            // POST /membership/checkout/subscribe answer with a 302 to
+            // checkout.stripe.com, and the browser applies form-action to that
+            // redirect hop — without this the shopper's submit is blocked.
+            'checkout_src' => 'https://checkout.stripe.com',
         ],
         'paypal'      => [
             'api_base_sandbox' => 'https://api-m.sandbox.paypal.com',
