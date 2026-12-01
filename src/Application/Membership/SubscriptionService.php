@@ -68,6 +68,62 @@ final class SubscriptionService
         };
     }
 
+    /**
+     * Move a recurring subscription to its next billing period.
+     *
+     * A trialing subscription stores the trial end in expires_at, so a trial
+     * that converts to a paid period must roll that date forward — otherwise
+     * the customer keeps seeing the trial end as if the membership ended.
+     * Calls made while the paid period is still running do nothing.
+     */
+    public function extendRenewal(string $gatewaySubscriptionId, ?\DateTimeImmutable $periodStart = null): void
+    {
+        $row = $this->db->fetchAssociative(
+            'SELECT id, plan_id, status, expires_at FROM ' . VL_DB_PREFIX . 'user_subscriptions'
+            . ' WHERE gateway_subscription_id = ? ORDER BY id DESC LIMIT 1',
+            [$gatewaySubscriptionId],
+            [ParameterType::STRING],
+        );
+        if ($row === false) {
+            return;
+        }
+        if (!in_array((string) $row['status'], ['active', 'trialing', 'cancelling'], true)) {
+            return;
+        }
+
+        $plan = $this->plans->findById((int) $row['plan_id']);
+        if ($plan === null) {
+            return;
+        }
+
+        $now     = new \DateTimeImmutable();
+        $current = !empty($row['expires_at']) ? new \DateTimeImmutable((string) $row['expires_at']) : null;
+
+        if ($periodStart === null) {
+            if ($current !== null && $current > $now) {
+                return;
+            }
+            $periodStart = $now;
+        } elseif ($current !== null && $current > $periodStart) {
+            $periodStart = $current;
+        }
+
+        $expiresAt = $this->calculateExpiresAt($plan, $periodStart);
+        if ($expiresAt === null) {
+            return;
+        }
+
+        $this->db->update(
+            VL_DB_PREFIX . 'user_subscriptions',
+            [
+                'status'     => (string) $row['status'] === 'cancelling' ? 'cancelling' : 'active',
+                'expires_at' => $expiresAt->format('Y-m-d H:i:s'),
+                'updated_at' => $now->format('Y-m-d H:i:s'),
+            ],
+            ['id' => (int) $row['id']],
+        );
+    }
+
     public function assignPlanTag(Subscriber $subscriber, MembershipPlan $plan, bool $removeTrialTag = true): void
     {
         $tags    = $subscriber->getTags();
@@ -185,6 +241,12 @@ final class SubscriptionService
                     ],
                     ['id' => $subscriptionId],
                 );
+
+                $this->extendRenewal(
+                    (string) $row['gateway_subscription_id'],
+                    !empty($row['trial_ends_at']) ? new \DateTimeImmutable((string) $row['trial_ends_at']) : null,
+                );
+
                 $this->assignPlanTag($subscriber, $plan);
             } else {
                 $this->db->update(

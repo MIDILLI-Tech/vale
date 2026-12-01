@@ -54,11 +54,17 @@
                 <span class="{{ is_cancelling ? 'account-card-warning-text' : 'account-card-muted-text' }}">{{ __('Trial ends') }}</span>
                 <span class="{{ is_cancelling ? 'account-card-warning-text' : 'account-card-muted-text' }}">{% include 'partials/_vtime.twig' with {value: sub.trial_ends_at, style: 'short'} %}</span>
             </div>
+            {% if sub.status == 'trialing' %}
+            <p class="text-xs {{ is_cancelling ? 'account-card-warning-text' : 'account-card-muted-text' }}">
+                {{ __('The subscription renews automatically when the trial ends.') }}
+            </p>
+            {% endif %}
             {% endif %}
 
-            {% if sub.expires_at %}
+            {% if sub.expires_at and sub.status != 'trialing' %}
+            {% set expires_label = is_cancelling ? __('Access until') : ((sub.plan and sub.plan.interval != 'one_time') ? __('Next renewal') : __('Expires')) %}
             <div class="flex justify-between">
-                <span class="{{ is_cancelling ? 'account-card-warning-text' : 'account-card-muted-text' }}">{{ __('Expires') }}</span>
+                <span class="{{ is_cancelling ? 'account-card-warning-text' : 'account-card-muted-text' }}">{{ expires_label }}</span>
                 <span class="font-medium {{ is_cancelling ? 'account-card-warning-text' : 'account-card-muted-text' }}">{% include 'partials/_vtime.twig' with {value: sub.expires_at, style: 'short'} %}</span>
             </div>
             {% endif %}

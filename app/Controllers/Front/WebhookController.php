@@ -290,6 +290,12 @@ final class WebhookController
                 $this->subscriptionService->updateSubscriptionStatus($subId, $subscriptionStatus);
             }
 
+            // A trial that converted at the gateway now bills for a new
+            // period; roll expires_at forward instead of keeping the trial end.
+            if (in_array($status, ['active', 'trialing'], true) && !$cancelAtPeriodEnd) {
+                $this->subscriptionService->extendRenewal($subId);
+            }
+
             $planId = (int) ($subRow['plan_id'] ?? 0);
             $userId = (int) ($subRow['user_id'] ?? 0);
 
@@ -345,6 +351,8 @@ final class WebhookController
                         [],
                         $reference !== '' ? 'charge:' . $reference : null,
                     );
+
+                    $this->subscriptionService->extendRenewal($subId);
                 }
             }
         }

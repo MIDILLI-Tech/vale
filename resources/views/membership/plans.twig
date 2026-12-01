@@ -33,8 +33,9 @@
                     {% if active_subscription.trial_ends_at %}
                     &mdash; {{ __('Trial ends') }}: {% include 'partials/_vtime.twig' with {value: active_subscription.trial_ends_at, style: 'short'} %}
                     {% endif %}
-                    {% if active_subscription.expires_at %}
-                    &mdash; {{ __('Expires') }}: {% include 'partials/_vtime.twig' with {value: active_subscription.expires_at, style: 'short'} %}
+                    {% if active_subscription.expires_at and active_subscription.status != 'trialing' %}
+                    {% set expires_label = is_cancelling ? __('Access until') : ((active_subscription.plan and active_subscription.plan.interval != 'one_time') ? __('Next renewal') : __('Expires')) %}
+                    &mdash; {{ expires_label }}: {% include 'partials/_vtime.twig' with {value: active_subscription.expires_at, style: 'short'} %}
                     {% endif %}
                 </p>
                 {% endif %}

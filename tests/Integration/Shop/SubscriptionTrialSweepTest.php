@@ -161,6 +161,41 @@ final class SubscriptionTrialSweepTest extends TestCase
         $service->processExpiredTrials();
 
         self::assertSame('active', $this->subscriptionStatus(self::PAID_GATEWAY_ID));
+        // The trial end must not stay as the membership expiry once the
+        // subscription actually bills for a period.
+        self::assertGreaterThan(
+            new \DateTimeImmutable(),
+            new \DateTimeImmutable($this->subscriptionExpiresAt(self::PAID_GATEWAY_ID)),
+        );
+    }
+
+    public function testARenewalChargeRollsThePeriodForwardOnlyOnce(): void
+    {
+        [$userId, $plan] = $this->fixture();
+        $service         = $this->service();
+        $gatewayId       = 'sub_renewal_test';
+
+        $service->createSubscription($userId, $plan, 'stripe', $gatewayId, 'active');
+        // Simulate a period that has just run out.
+        self::$db->update(
+            VL_DB_PREFIX . 'user_subscriptions',
+            ['expires_at' => (new \DateTimeImmutable('-1 day'))->format('Y-m-d H:i:s')],
+            ['gateway_subscription_id' => $gatewayId],
+        );
+
+        $service->extendRenewal($gatewayId);
+        $firstExpiry = $this->subscriptionExpiresAt($gatewayId);
+        self::assertGreaterThan(new \DateTimeImmutable(), new \DateTimeImmutable($firstExpiry));
+
+        // A duplicate webhook inside the same paid period must not add
+        // another interval on top.
+        $service->extendRenewal($gatewayId);
+        self::assertSame($firstExpiry, $this->subscriptionExpiresAt($gatewayId));
+
+        self::$db->executeStatement(
+            'DELETE FROM ' . VL_DB_PREFIX . 'user_subscriptions WHERE gateway_subscription_id = ?',
+            [$gatewayId],
+        );
     }
 
     private function service(): SubscriptionService
@@ -200,6 +235,14 @@ final class SubscriptionTrialSweepTest extends TestCase
         }
 
         return [$userId, $plan];
+    }
+
+    private function subscriptionExpiresAt(string $gatewayId): string
+    {
+        return (string) self::$db->fetchOne(
+            'SELECT expires_at FROM ' . VL_DB_PREFIX . 'user_subscriptions WHERE gateway_subscription_id = ?',
+            [$gatewayId],
+        );
     }
 
     private function subscriptionStatus(string $gatewayId): string
