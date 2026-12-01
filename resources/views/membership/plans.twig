@@ -58,6 +58,10 @@
             </form>
             {% endif %}
         </div>
+
+        {% if change_plans|default([]) is not empty %}
+        {% include 'membership/_plan_change.twig' %}
+        {% endif %}
     </div>
     {% else %}
     <div class="flex flex-wrap justify-center gap-8">

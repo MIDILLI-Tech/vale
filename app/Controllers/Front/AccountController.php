@@ -685,26 +685,9 @@ final class AccountController
             $activeSubscription = $sub;
         }
 
-        $changePlans = [];
-        if (
-            $activeSubscription !== null
-            && (string) ($activeSubscription['gateway'] ?? '') === 'stripe'
-            && in_array((string) ($activeSubscription['status'] ?? ''), ['active', 'trialing'], true)
-        ) {
-            foreach ($this->plans->findAllActive() as $candidate) {
-                if ($candidate->getId() === (int) $activeSubscription['plan_id']) {
-                    continue;
-                }
-                if ($candidate->getInterval() === 'one_time') {
-                    continue;
-                }
-                $changePlans[] = $candidate;
-            }
-        }
-
         return $this->twig->render($response, 'account/subscription.twig', [
             'active_subscription' => $activeSubscription,
-            'change_plans'        => $changePlans,
+            'change_plans'        => $this->subscriptionService->changePlanOptions($activeSubscription),
         ]);
     }
 

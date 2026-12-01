@@ -71,6 +71,7 @@ final class MembershipCheckoutController
         return $this->twig->render($response, 'membership/plans.twig', [
             'plans'               => $plans,
             'active_subscription' => $activeSubscription,
+            'change_plans'        => $this->subscriptionService->changePlanOptions($activeSubscription),
             'stripe_key'          => $stripeKey,
         ]);
     }

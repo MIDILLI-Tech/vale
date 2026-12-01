@@ -107,6 +107,42 @@ final class SubscriptionPlanChangeTest extends TestCase
         self::assertSame('POST /v1/subscriptions/' . self::GATEWAY_ID, $calls[1] ?? null);
     }
 
+    public function testChangePlanOptionsListOnlyReachablePlans(): void
+    {
+        [$userId, $planA, $planB] = $this->fixture();
+
+        self::$db->insert(VL_DB_PREFIX . 'membership_plans', [
+            'name'          => 'Lifetime',
+            'slug'          => 'lifetime-' . $userId,
+            'price'         => '99.00',
+            'plan_interval' => 'one_time',
+            'gateway'       => 'stripe',
+            'tag'           => 'lifetime-tag',
+            'is_active'     => 1,
+        ]);
+        $lifetimeId = (int) self::$db->lastInsertId();
+
+        $service = $this->serviceStub($calls);
+
+        $options = $service->changePlanOptions([
+            'gateway' => 'stripe',
+            'status'  => 'active',
+            'plan_id' => $planA->getId(),
+        ]);
+        $ids = array_map(static fn ($plan): int => (int) $plan->getId(), $options);
+
+        self::assertContains($planB->getId(), $ids);
+        self::assertNotContains($planA->getId(), $ids, 'The current plan is not offered again.');
+        self::assertNotContains($lifetimeId, $ids, 'One-time plans cannot be switched to.');
+        self::assertNotContains(
+            'one_time',
+            array_map(static fn ($plan): string => $plan->getInterval(), $options),
+        );
+
+        self::assertSame([], $service->changePlanOptions(['gateway' => 'paypal', 'status' => 'active']));
+        self::assertSame([], $service->changePlanOptions(['gateway' => 'stripe', 'status' => 'cancelling']));
+    }
+
     public function testPayPalSubscriptionsCannotChangePlan(): void
     {
         [$userId, $planA, $planB] = $this->fixture();
@@ -265,6 +301,6 @@ final class SubscriptionPlanChangeTest extends TestCase
         self::$db->executeStatement('DELETE FROM ' . $prefix . 'orders WHERE subscription_id = ?', [self::GATEWAY_ID]);
         self::$db->executeStatement('DELETE FROM ' . $prefix . 'user_subscriptions WHERE gateway_subscription_id = ?', [self::GATEWAY_ID]);
         self::$db->executeStatement('DELETE FROM ' . $prefix . 'newsletter_subscriber_tags WHERE tag IN (?, ?)', ['plan-a-tag', 'plan-b-tag']);
-        self::$db->executeStatement("DELETE FROM {$prefix}membership_plans WHERE slug LIKE 'plan-b-%'");
+        self::$db->executeStatement("DELETE FROM {$prefix}membership_plans WHERE slug LIKE 'plan-b-%' OR slug LIKE 'lifetime-%'");
     }
 }

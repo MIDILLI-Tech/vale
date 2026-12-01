@@ -471,6 +471,41 @@ final class SubscriptionService
     }
 
     /**
+     * Plans the subscription can switch to right now. Empty when the
+     * subscription cannot change plan (not Stripe, scheduled for cancellation,
+     * or no alternative recurring plan exists).
+     *
+     * @param array<string,mixed>|null $row
+     * @return MembershipPlan[]
+     */
+    public function changePlanOptions(?array $row): array
+    {
+        if ($row === null) {
+            return [];
+        }
+
+        if ((string) ($row['gateway'] ?? '') !== 'stripe') {
+            return [];
+        }
+
+        if (!in_array((string) ($row['status'] ?? ''), ['active', 'trialing'], true)) {
+            return [];
+        }
+
+        $currentPlanId = (int) ($row['plan_id'] ?? 0);
+        $options       = [];
+
+        foreach ($this->plans->findAllActive() as $plan) {
+            if ($plan->getId() === $currentPlanId || $plan->getInterval() === 'one_time') {
+                continue;
+            }
+            $options[] = $plan;
+        }
+
+        return $options;
+    }
+
+    /**
      * Switch a running Stripe subscription to another recurring plan.
      *
      * The change applies immediately; Stripe prorates the unused time of the
