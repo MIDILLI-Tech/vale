@@ -277,6 +277,12 @@
                             {%- else -%}
                                 <span class="text-xs text-green-500"> — {{ __('Never') }}</span>
                             {%- endif -%}
+                        {%- elseif s.subscriptionStatus == 'trialing' -%}
+                            <span class="text-xs text-blue-400"> — {{ __('Trial ends') }}
+                                {%- if s.subscriptionExpiresAt %} {{ s.subscriptionExpiresAt|local_date('medium') }}{% endif -%}
+                            </span>
+                        {%- elseif s.subscriptionStatus == 'past_due' -%}
+                            <span class="text-xs text-yellow-500"> — {{ __('Past due') }}</span>
                         {%- elseif s.subscriptionStatus == 'cancelling' -%}
                             <span class="text-xs text-yellow-500"> — {{ __('Cancelling') }}</span>
                         {%- elseif s.subscriptionStatus == 'cancelled' -%}
