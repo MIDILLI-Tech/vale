@@ -289,6 +289,11 @@ final class ProductApiControllerTest extends TestCase
         $this->productRepo->method('findDownloadFileIds')->willReturn([]);
         $this->productRepo->method('findVariationsByProductId')->willReturn([]);
 
+        // A sale that starts in the future stays "not on sale" whenever the
+        // test runs, so the expectation cannot rot with the calendar.
+        $saleStart = (new \DateTimeImmutable('+2 days'))->setTime(0, 0);
+        $saleEnd   = (new \DateTimeImmutable('+30 days'))->setTime(23, 59, 59);
+
         $data = [
             'name'             => 'Woo Device',
             'sku'              => 'device-abc',
@@ -297,8 +302,8 @@ final class ProductApiControllerTest extends TestCase
             'upsell_ids'       => [9, 10, 10],
             'cross_sell_ids'   => [11],
             'sale_price'       => 99.99,
-            'sale_price_start' => '2026-12-01T00:00:00+00:00',
-            'sale_price_end'   => '2026-12-31T23:59:59+00:00',
+            'sale_price_start' => $saleStart->format(\DateTimeInterface::ATOM),
+            'sale_price_end'   => $saleEnd->format(\DateTimeInterface::ATOM),
         ];
         $request = (new RequestFactory())->createRequest('POST', '/api/v1/products')
             ->withParsedBody($data)
@@ -314,8 +319,8 @@ final class ProductApiControllerTest extends TestCase
         self::assertSame('20 x 10 x 6', $saved->getDimensions());
         self::assertSame([9, 10], $saved->getUpsellIds());
         self::assertSame([11], $saved->getCrossSellIds());
-        self::assertSame('2026-12-01', $saved->getSalePriceStart()?->format('Y-m-d'));
-        self::assertSame('2026-12-31', $saved->getSalePriceEnd()?->format('Y-m-d'));
+        self::assertSame($saleStart->format('Y-m-d'), $saved->getSalePriceStart()?->format('Y-m-d'));
+        self::assertSame($saleEnd->format('Y-m-d'), $saved->getSalePriceEnd()?->format('Y-m-d'));
 
         $body = json_decode((string) $response->getBody(), true);
         self::assertFalse($body['data']['on_sale']); // sale starts in the future

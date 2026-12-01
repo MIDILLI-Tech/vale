@@ -243,16 +243,17 @@ final class OrderApiController
                     continue;
                 }
 
-                $qty           = max(1, (int) ($row['qty'] ?? 1));
-                $priceRaw      = $row['price'] ?? null;
-                $price         = ($priceRaw !== null && $priceRaw !== '') ? round((float) $priceRaw, 2) : 0.0;
-                $name          = trim((string) ($row['name'] ?? ''));
-                $pid           = null;
-                $vid           = null;
-                $sku           = trim((string) ($row['sku'] ?? '')) ?: null;
-                $variationData = null;
-                $variationRow  = null;
-                $batchNumber   = null;
+                $qty            = max(1, (int) ($row['qty'] ?? 1));
+                $priceRaw       = $row['price'] ?? null;
+                $price          = ($priceRaw !== null && $priceRaw !== '') ? round((float) $priceRaw, 2) : 0.0;
+                $name           = trim((string) ($row['name'] ?? ''));
+                $pid            = null;
+                $vid            = null;
+                $sku            = trim((string) ($row['sku'] ?? '')) ?: null;
+                $variationData  = null;
+                $variationRow   = null;
+                $batchNumber    = null;
+                $warrantyMonths = null;
 
                 if (empty($row['product_id']) && !empty($row['sku'])) {
                     $bySku = $this->products->findBySku(trim((string) $row['sku']));

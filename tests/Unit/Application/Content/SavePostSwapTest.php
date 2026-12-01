@@ -58,12 +58,19 @@ final class SavePostSwapTest extends TestCase
 
     public function testCreateStoresExpiry(): void
     {
+        // The expiry must stay in the future, otherwise the use case rejects it
+        // (a past expiry would make the item vanish on the next cron run).
+        $expiresAt = (new \DateTimeImmutable('+7 days'))->format('Y-m-d\TH:i');
+
         $posts = $this->createMock(PostRepositoryInterface::class);
         $posts->method('findById')->willReturn(null);
         $posts->expects(self::once())->method('save')->willReturnCallback(
-            static function (Post $post): Post {
+            static function (Post $post) use ($expiresAt): Post {
                 $post->setId(11);
-                self::assertSame('2026-11-28 00:00', $post->getExpiresAt()?->format('Y-m-d H:i'));
+                self::assertSame(
+                    (new \DateTimeImmutable($expiresAt))->format('Y-m-d H:i'),
+                    $post->getExpiresAt()?->format('Y-m-d H:i'),
+                );
                 self::assertNull($post->getSwapPostId());
                 return $post;
             }
@@ -75,7 +82,7 @@ final class SavePostSwapTest extends TestCase
             'content_type' => 'page',
             'author_id'    => 1,
             'status'       => 'published',
-            'expires_at'   => '2026-11-28T00:00',
+            'expires_at'   => $expiresAt,
         ]);
 
         self::assertSame(11, $result->getId());
