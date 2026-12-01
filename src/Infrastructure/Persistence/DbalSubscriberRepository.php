@@ -57,8 +57,14 @@ final class DbalSubscriberRepository implements SubscriberRepositoryInterface
     {
         [$where, $params, $types] = $this->buildWhere($filters, 's');
         $orderBy                  = $this->buildOrderBy($pagination);
+        // Exactly one subscription per subscriber: a LEFT JOIN on every
+        // matching row duplicates the subscriber (and breaks the paging) as
+        // soon as the customer has more than one subscription record.
         $sql                      = 'SELECT s.*, us.expires_at AS subscription_expires_at, mp.name AS subscription_plan_name, us.status AS subscription_status FROM ' . VL_DB_PREFIX . 'newsletter_subscribers' . ' s'
-            . ' LEFT JOIN ' . VL_DB_PREFIX . 'user_subscriptions' . ' us ON us.user_id = s.user_id AND us.status IN (?, ?, ?)'
+            . ' LEFT JOIN ' . VL_DB_PREFIX . 'user_subscriptions' . ' us ON us.id = ('
+            . 'SELECT us2.id FROM ' . VL_DB_PREFIX . 'user_subscriptions' . ' us2'
+            . ' WHERE us2.user_id = s.user_id AND us2.status IN (?, ?, ?)'
+            . ' ORDER BY us2.id DESC LIMIT 1)'
             . ' LEFT JOIN ' . VL_DB_PREFIX . 'membership_plans' . ' mp ON mp.id = us.plan_id'
             . $where . $orderBy . ' LIMIT ? OFFSET ?';
         array_unshift($params, 'active', 'cancelling', 'cancelled');
