@@ -1823,6 +1823,7 @@ return [
             $c->get(PlanRepositoryInterface::class),
             $c->get(StripeGateway::class),
             $c->get(PayPalGateway::class),
+            $c->get(MailService::class),
         );
     }),
 

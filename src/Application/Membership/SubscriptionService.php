@@ -6,6 +6,7 @@ namespace ValeApp\Application\Membership;
 
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\ParameterType;
+use ValeApp\Application\Mail\MailService;
 use ValeApp\Domain\Membership\Entity\MembershipPlan;
 use ValeApp\Domain\Membership\Repository\PlanRepositoryInterface;
 use ValeApp\Domain\Newsletter\Entity\Subscriber;
@@ -21,6 +22,7 @@ final class SubscriptionService
         private readonly PlanRepositoryInterface $plans,
         private readonly ?StripeGateway $stripe = null,
         private readonly ?PayPalGateway $paypal = null,
+        private readonly ?MailService $mail = null,
     ) {
     }
 
@@ -760,10 +762,54 @@ final class SubscriptionService
                 $this->removePlanTag($subscriber, $currentPlan);
             }
 
+            $this->sendPlanChangeDueMail((int) ($row['user_id'] ?? 0), $newPlan, $currentPlan?->getName());
+
             $applied++;
         }
 
         return $applied;
+    }
+
+    private function sendPlanChangeDueMail(int $userId, MembershipPlan $newPlan, ?string $previousPlanName): void
+    {
+        if ($this->mail === null || $userId <= 0) {
+            return;
+        }
+
+        $user = $this->db->fetchAssociative(
+            'SELECT email, name AS username, locale FROM ' . VL_DB_PREFIX . 'users WHERE id = ?',
+            [$userId],
+        );
+
+        if ($user === false || (string) ($user['email'] ?? '') === '') {
+            return;
+        }
+
+        $locale = (string) ($user['locale'] ?? '') !== '' ? (string) $user['locale'] : 'en';
+        $symbol = $this->db->fetchOne(
+            'SELECT ' . $this->db->quoteIdentifier('value') . ' FROM ' . VL_DB_PREFIX . 'settings'
+            . ' WHERE ' . $this->db->quoteIdentifier('key') . ' = ? ORDER BY id DESC',
+            ['shop_currency_symbol'],
+        );
+
+        try {
+            $this->mail->sendTemplate(
+                (string) $user['email'],
+                $this->mail->getTranslator()->get('Approve your new plan', [], $locale),
+                'mail/subscription-plan-change-due',
+                [
+                    'name'               => (string) ($user['username'] ?? ''),
+                    'plan_name'          => $newPlan->getName(),
+                    'previous_plan_name' => $previousPlanName ?? '',
+                    'amount'             => number_format((float) $newPlan->getPrice(), 2, '.', ''),
+                    'currency_symbol'    => (string) ($symbol ?: ''),
+                    'membership_url'     => absolute_url('/membership', [], ['lang' => $locale]),
+                ],
+                locale: $locale,
+            );
+        } catch (\Throwable $e) {
+            error_log('Plan change approval mail failed: ' . $e->getMessage());
+        }
     }
 
     public function findActiveByUserId(int $userId): ?array

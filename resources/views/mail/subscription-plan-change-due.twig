@@ -1,0 +1,30 @@
+{% extends "mail/layout.twig" %}
+
+{% block title %}{{ __('Approve your new plan — :site', {':site': site_name}) }}{% endblock %}
+
+{% block body %}
+<h2>{{ __('Approve your :plan plan', {':plan': plan_name}) }}</h2>
+<p>{{ __('Hi :name,', {':name': name|default(__('there'))}) }}</p>
+<p>{{ __('The billing period of your :previous plan has ended and its PayPal agreement has been closed. Approve :plan to start the new subscription — nothing is charged until you do.', {':previous': previous_plan_name, ':plan': '<strong>' ~ plan_name ~ '</strong>'})|raw }}</p>
+
+<table style="width:100%; border-collapse:collapse; margin:24px 0;">
+  <tr>
+    <td style="padding:10px 14px; background:{{ email_bg }}; font-size:14px; color:{{ email_text_muted }};">{{ __('New plan') }}</td>
+    <td style="padding:10px 14px; font-size:14px; font-weight:600;">{{ plan_name }}</td>
+  </tr>
+  {% if amount %}
+  <tr>
+    <td style="padding:10px 14px; background:{{ email_bg }}; font-size:14px; color:{{ email_text_muted }};">{{ __('Price') }}</td>
+    <td style="padding:10px 14px; font-size:14px; font-weight:600;">{{ currency_symbol }}{{ amount }}</td>
+  </tr>
+  {% endif %}
+  <tr>
+    <td style="padding:10px 14px; background:{{ email_bg }}; font-size:14px; color:{{ email_text_muted }};">{{ __('Status') }}</td>
+    <td style="padding:10px 14px; font-size:14px; font-weight:600;">{{ __('Waiting for approval') }}</td>
+  </tr>
+</table>
+
+<a href="{{ membership_url }}" class="btn" style="display:inline-block; margin:24px 0; padding:12px 28px; background-color:{{ email_primary }}; color:{{ email_primary_text }} !important; border-radius:6px; text-decoration:none; font-weight:600; font-size:15px;">{{ __('Approve New Plan') }}</a>
+
+<p style="color:{{ email_text_muted }}; font-size:13px;">{{ __('You can also pick another plan from your account if your needs changed.') }}</p>
+{% endblock %}

@@ -8,10 +8,16 @@ use Doctrine\DBAL\Connection as DbalConnection;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\TestCase;
 use Slim\App;
+use ValeApp\Application\Mail\MailService;
 use ValeApp\Application\Membership\SubscriptionService;
+use ValeApp\Domain\Mail\Port\MailInterface;
+use ValeApp\Domain\Mail\ValueObject\MailMessage;
 use ValeApp\Domain\Membership\Repository\PlanRepositoryInterface;
 use ValeApp\Infrastructure\Payment\PayPalGateway;
 use ValeApp\Infrastructure\Payment\StripeGateway;
+use ValeApp\Infrastructure\Persistence\DbalSettingsRepository;
+use ValeApp\Infrastructure\Theme\ThemeManager;
+use ValeApp\Infrastructure\Translation\Translator;
 
 /**
  * A plan change updates the Stripe subscription and the local record in one
@@ -236,7 +242,24 @@ final class SubscriptionPlanChangeTest extends TestCase
             return $this->respond([]);
         });
 
-        $service = $this->serviceStub($calls, $paypal);
+        $mailer = $this->createMock(MailInterface::class);
+        $mailer->expects(self::once())->method('send')->with(self::callback(static function (MailMessage $message): bool {
+            return str_contains($message->to, '@')
+                && str_contains($message->subject, 'Approve')
+                && str_contains($message->htmlBody, 'Plan B')
+                && str_contains($message->htmlBody, 'Waiting for approval');
+        }));
+
+        $container   = $this->app->getContainer();
+        $mailService = new MailService(
+            $mailer,
+            $container->get(\Slim\Views\Twig::class),
+            $container->get(DbalSettingsRepository::class),
+            $container->get(Translator::class),
+            $container->get(ThemeManager::class),
+        );
+
+        $service = $this->serviceStub($calls, $paypal, $mailService);
         $service->createSubscription($userId, $planA, 'paypal', self::PAYPAL_ID, 'active');
         $service->assignPlanTag($this->subscriber($userId), $planA);
 
@@ -265,7 +288,7 @@ final class SubscriptionPlanChangeTest extends TestCase
     /**
      * @param list<string>|null $calls
      */
-    private function serviceStub(?array &$calls, ?PayPalGateway $paypal = null): SubscriptionService
+    private function serviceStub(?array &$calls, ?PayPalGateway $paypal = null, ?MailService $mail = null): SubscriptionService
     {
         $container = $this->app->getContainer();
         $calls     = [];
@@ -292,6 +315,7 @@ final class SubscriptionPlanChangeTest extends TestCase
             $container->get(PlanRepositoryInterface::class),
             $stripe,
             $paypal,
+            $mail,
         );
     }
 
