@@ -335,6 +335,65 @@ final class SubscriptionPlanChangeTest extends TestCase
         self::assertSame($planB->getId(), (int) $this->subscriptionFieldFor(self::PAYPAL_ID, 'pending_plan_id'));
     }
 
+    public function testThePayPalAgreementIsClosedBeforeTheTrialCanCharge(): void
+    {
+        [$userId, $planA, $planB] = $this->fixture();
+
+        $paypalCalls = [];
+        $paypal      = new PayPalGateway('client', 'secret', true, '', '', '', function (string $method, string $url) use (&$paypalCalls): array {
+            $paypalCalls[] = parse_url($url, PHP_URL_PATH);
+
+            if (str_contains($url, '/oauth2/token')) {
+                return $this->respond(['access_token' => 'fake', 'expires_in' => 3600]);
+            }
+
+            return $this->respond([]);
+        });
+
+        $mailer = $this->createMock(MailInterface::class);
+        $mailer->expects(self::once())->method('send')->with(self::callback(static function (MailMessage $message): bool {
+            return str_contains($message->subject, 'Approve') && str_contains($message->htmlBody, 'Plan B');
+        }));
+
+        $container   = $this->app->getContainer();
+        $mailService = new MailService(
+            $mailer,
+            $container->get(\Slim\Views\Twig::class),
+            $container->get(DbalSettingsRepository::class),
+            $container->get(Translator::class),
+            $container->get(ThemeManager::class),
+        );
+
+        $service  = $this->serviceStub($calls, $paypal, $mailService);
+        $trialEnd = new \DateTimeImmutable('+12 hours');
+
+        $service->createSubscription($userId, $planA, 'paypal', self::PAYPAL_ID, 'trialing', $trialEnd);
+        $service->assignPlanTag($this->subscriber($userId), $planA);
+        $service->requestPlanChange($userId, $planB, 1999, 'EUR');
+
+        // The trial ends within the lead window, so the agreement is closed
+        // before PayPal can charge the old plan.
+        self::assertSame(1, $service->processScheduledPlanChanges());
+        self::assertSame('cancelling', (string) $this->subscriptionFieldFor(self::PAYPAL_ID, 'status'));
+        self::assertSame($planA->getId(), (int) $this->subscriptionFieldFor(self::PAYPAL_ID, 'plan_id'), 'The plan itself does not change until approval.');
+        self::assertSame($planB->getId(), (int) $this->subscriptionFieldFor(self::PAYPAL_ID, 'pending_plan_id'));
+        self::assertSame($trialEnd->format('Y-m-d H:i:s'), (string) $this->subscriptionFieldFor(self::PAYPAL_ID, 'expires_at'), 'Access must last until the trial ends.');
+        self::assertContains('/v1/payments/billing-agreements/' . self::PAYPAL_ID . '/cancel', $paypalCalls);
+
+        self::assertSame(0, $service->processScheduledPlanChanges(), 'A closed agreement must not be cancelled twice.');
+
+        self::$db->update(
+            VL_DB_PREFIX . 'user_subscriptions',
+            ['expires_at' => '2020-01-01 00:00:00'],
+            ['gateway_subscription_id' => self::PAYPAL_ID],
+        );
+
+        self::assertSame(1, $service->processScheduledPlanChanges());
+        self::assertSame('expired', (string) $this->subscriptionFieldFor(self::PAYPAL_ID, 'status'));
+        self::assertNull($this->subscriptionFieldFor(self::PAYPAL_ID, 'pending_plan_id'));
+        self::assertNotContains('plan-a-tag', $this->subscriberTags($userId));
+    }
+
     public function testSchedulingWithoutAnUpcomingPeriodFails(): void
     {
         [$userId, $planA, $planB] = $this->fixture();

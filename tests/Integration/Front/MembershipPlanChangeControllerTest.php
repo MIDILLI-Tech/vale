@@ -128,6 +128,8 @@ final class MembershipPlanChangeControllerTest extends TestCase
         self::assertSame(302, $response->getStatusCode());
         self::assertNull($this->subscriptionField('pending_plan_id'));
         self::assertNull($this->subscriptionField('pending_plan_effective_at'));
+        self::assertSame($this->planAId, (int) $this->subscriptionField('plan_id'), 'Withdrawing must not touch the current plan.');
+        self::assertSame('active', (string) $this->subscriptionField('status'));
     }
 
     public function testAnUnknownPlanIsRejected(): void

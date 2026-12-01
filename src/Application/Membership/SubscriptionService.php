@@ -16,6 +16,8 @@ use ValeApp\Infrastructure\Payment\StripeGateway;
 
 final class SubscriptionService
 {
+    private const PAYPAL_CANCEL_LEAD_HOURS = 24;
+
     public function __construct(
         private readonly Connection $db,
         private readonly SubscriberRepositoryInterface $subscribers,
@@ -734,15 +736,17 @@ final class SubscriptionService
      */
     public function processScheduledPlanChanges(): int
     {
-        $now  = new \DateTimeImmutable();
+        $now     = new \DateTimeImmutable();
+        $nowSql  = $now->format('Y-m-d H:i:s');
+        $applied = 0;
+
+        // 1. Due rows: close the old agreement and end access.
         $rows = $this->db->fetchAllAssociative(
             'SELECT * FROM ' . VL_DB_PREFIX . 'user_subscriptions'
             . ' WHERE pending_plan_id IS NOT NULL AND pending_plan_effective_at IS NOT NULL'
             . ' AND pending_plan_effective_at <= ? AND status IN (?, ?)',
-            [$now->format('Y-m-d H:i:s'), 'active', 'trialing'],
+            [$nowSql, 'active', 'trialing'],
         );
-
-        $applied = 0;
 
         foreach ($rows as $row) {
             $newPlan   = $this->plans->findById((int) $row['pending_plan_id']);
@@ -774,8 +778,8 @@ final class SubscriptionService
                 [
                     'status'                    => 'expired',
                     'pending_plan_effective_at' => null,
-                    'expires_at'                => $now->format('Y-m-d H:i:s'),
-                    'updated_at'                => $now->format('Y-m-d H:i:s'),
+                    'expires_at'                => $nowSql,
+                    'updated_at'                => $nowSql,
                 ],
                 ['id' => (int) $row['id']],
             );
@@ -785,6 +789,85 @@ final class SubscriptionService
             }
 
             $this->sendPlanChangeDueMail((int) ($row['user_id'] ?? 0), $newPlan, $currentPlan?->getName());
+
+            $applied++;
+        }
+
+        // 2. PayPal rows whose paid period (or trial) ends inside the lead
+        // window: close the agreement now so PayPal cannot auto-charge the old
+        // plan, but keep access until the period actually ends.
+        $leadSql = $now->modify('+' . self::PAYPAL_CANCEL_LEAD_HOURS . ' hours')->format('Y-m-d H:i:s');
+        $early   = $this->db->fetchAllAssociative(
+            'SELECT * FROM ' . VL_DB_PREFIX . 'user_subscriptions'
+            . ' WHERE pending_plan_id IS NOT NULL AND pending_plan_effective_at IS NOT NULL'
+            . ' AND pending_plan_effective_at > ? AND pending_plan_effective_at <= ?'
+            . ' AND status IN (?, ?) AND gateway = ?',
+            [$nowSql, $leadSql, 'active', 'trialing', 'paypal'],
+        );
+
+        foreach ($early as $row) {
+            $newPlan   = $this->plans->findById((int) $row['pending_plan_id']);
+            $gatewayId = (string) ($row['gateway_subscription_id'] ?? '');
+
+            if ($newPlan === null || $this->paypal === null || $gatewayId === '') {
+                continue;
+            }
+
+            try {
+                $this->paypal->cancelBillingAgreement($gatewayId);
+            } catch (\Throwable $e) {
+                error_log('Early plan change cancellation failed: ' . $e->getMessage());
+                continue;
+            }
+
+            $this->db->update(
+                VL_DB_PREFIX . 'user_subscriptions',
+                [
+                    'status'               => 'cancelling',
+                    'cancel_at_period_end' => 1,
+                    'cancelled_at'         => $nowSql,
+                    'updated_at'           => $nowSql,
+                ],
+                ['id' => (int) $row['id']],
+            );
+
+            $currentPlan = $this->plans->findById((int) ($row['plan_id'] ?? 0));
+            $this->sendPlanChangeDueMail((int) ($row['user_id'] ?? 0), $newPlan, $currentPlan?->getName());
+
+            $applied++;
+        }
+
+        // 3. Agreements already closed: end access when the paid period runs
+        // out. No gateway call and no second mail.
+        $ended = $this->db->fetchAllAssociative(
+            'SELECT * FROM ' . VL_DB_PREFIX . 'user_subscriptions'
+            . ' WHERE status = ? AND expires_at IS NOT NULL AND expires_at <= ?',
+            ['cancelling', $nowSql],
+        );
+
+        foreach ($ended as $row) {
+            if (empty($row['cancel_at_period_end'])) {
+                continue;
+            }
+
+            $this->db->update(
+                VL_DB_PREFIX . 'user_subscriptions',
+                [
+                    'status'                    => 'expired',
+                    'expires_at'                => $nowSql,
+                    'pending_plan_id'           => null,
+                    'pending_plan_effective_at' => null,
+                    'updated_at'                => $nowSql,
+                ],
+                ['id' => (int) $row['id']],
+            );
+
+            $currentPlan = $this->plans->findById((int) ($row['plan_id'] ?? 0));
+            $subscriber  = $this->subscribers->findByUserId((int) ($row['user_id'] ?? 0));
+
+            if ($subscriber !== null && $currentPlan !== null) {
+                $this->removePlanTag($subscriber, $currentPlan);
+            }
 
             $applied++;
         }
@@ -920,6 +1003,20 @@ final class SubscriptionService
             } else {
                 $this->assignPlanTag($subscriber, $previous);
             }
+        }
+
+        $orderId = (int) $this->db->fetchOne(
+            'SELECT id FROM ' . VL_DB_PREFIX . 'orders WHERE subscription_id = ? ORDER BY id DESC LIMIT 1',
+            [(string) $row['gateway_subscription_id']],
+        );
+        if ($orderId > 0) {
+            $this->db->insert(VL_DB_PREFIX . 'order_logs', [
+                'order_id'   => $orderId,
+                'event'      => 'subscription_plan_change_rolled_back',
+                'type'       => 'system',
+                'note'       => sprintf('Payment failed; reverted to %s.', $previous->getName()),
+                'created_at' => (new \DateTimeImmutable())->format('Y-m-d H:i:s'),
+            ]);
         }
 
         return true;

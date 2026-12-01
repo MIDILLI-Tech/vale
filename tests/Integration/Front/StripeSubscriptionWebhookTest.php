@@ -223,6 +223,13 @@ final class StripeSubscriptionWebhookTest extends TestCase
         ));
         self::assertContains('POST /v1/invoices/in_e2e_failed/void', $calls, 'The uncollectible invoice must not be retried at the new price.');
         self::assertContains('POST /v1/subscriptions/' . self::STRIPE_SUB_ID, $calls);
+
+        $note = self::$db->fetchOne(
+            'SELECT note FROM ' . VL_DB_PREFIX . 'order_logs WHERE event = ? ORDER BY id DESC LIMIT 1',
+            ['subscription_plan_change_rolled_back'],
+        );
+        self::assertIsString($note);
+        self::assertStringContainsString('reverted to', $note);
     }
 
     public function testInvoicePaidRenewalExtendsTheMembershipAndRecordsTheOrder(): void
