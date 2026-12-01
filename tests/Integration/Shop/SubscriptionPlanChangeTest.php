@@ -175,6 +175,86 @@ final class SubscriptionPlanChangeTest extends TestCase
         self::assertSame([], $calls, 'Scheduling must not call PayPal.');
     }
 
+    public function testTerminatingATrialSubscriptionKillsItImmediately(): void
+    {
+        [$userId, $planA, $planB] = $this->fixture();
+
+        $calls  = [];
+        $stripe = new StripeGateway('sk_test_terminate', '', [], function (string $method, string $url) use (&$calls): array {
+            $calls[] = $method . ' ' . parse_url($url, PHP_URL_PATH);
+
+            return $this->respond(['id' => self::GATEWAY_ID, 'status' => 'canceled']);
+        });
+
+        $container = $this->app->getContainer();
+        $service   = new SubscriptionService(
+            $container->get(DbalConnection::class),
+            $container->get(\ValeApp\Domain\Newsletter\Repository\SubscriberRepositoryInterface::class),
+            $container->get(PlanRepositoryInterface::class),
+            $stripe,
+            null,
+            null,
+        );
+
+        $service->createSubscription($userId, $planA, 'stripe', self::GATEWAY_ID, 'trialing', new \DateTimeImmutable('+3 days'));
+        $service->assignTrialTag($this->subscriber($userId), $planA);
+
+        $service->terminateByUserId($userId);
+
+        self::assertSame('cancelled', (string) $this->subscriptionField('status'), 'Terminate must kill a trial immediately.');
+        self::assertNull($this->subscriptionField('trial_ends_at'));
+        self::assertSame(0, (int) $this->subscriptionField('cancel_at_period_end'));
+        self::assertSame(['DELETE /v1/subscriptions/' . self::GATEWAY_ID], $calls);
+
+        $tags = $this->subscriberTags($userId);
+        self::assertNotContains('plan-a-tag', $tags);
+        self::assertNotContains('plan-a-trial', $tags);
+    }
+
+    public function testSwitchingFromATrialToAPlanWithoutTrialStartsBillingNow(): void
+    {
+        [$userId, $planA, $planB] = $this->fixture();
+
+        $bodies = [];
+        $stripe = new StripeGateway('sk_test_trial_end', '', [], function (string $method, string $url, array $headers = [], ?string $body = null) use (&$bodies): array {
+            if ($method === 'GET') {
+                return $this->respond([
+                    'id'    => self::GATEWAY_ID,
+                    'items' => ['data' => [['id' => 'si_trial_1', 'price' => ['product' => 'prod_trial_1']]]],
+                ]);
+            }
+
+            $bodies[] = (string) $body;
+
+            return $this->respond(['id' => self::GATEWAY_ID, 'status' => 'active']);
+        });
+
+        $container = $this->app->getContainer();
+        $service   = new SubscriptionService(
+            $container->get(DbalConnection::class),
+            $container->get(\ValeApp\Domain\Newsletter\Repository\SubscriberRepositoryInterface::class),
+            $container->get(PlanRepositoryInterface::class),
+            $stripe,
+            null,
+            null,
+        );
+
+        $service->createSubscription($userId, $planA, 'stripe', self::GATEWAY_ID, 'trialing', new \DateTimeImmutable('+3 days'));
+        $service->assignTrialTag($this->subscriber($userId), $planA);
+
+        $service->changePlan($userId, $planB, 499, 'EUR');
+
+        $update = [];
+        parse_str($bodies[0] ?? '', $update);
+
+        self::assertSame('now', $update['trial_end'] ?? null, 'Stripe must end the trial so the first invoice is issued now.');
+        self::assertSame('active', (string) $this->subscriptionField('status'));
+        self::assertNull($this->subscriptionField('trial_ends_at'));
+        self::assertNotNull($this->subscriptionField('expires_at'));
+        self::assertContains('plan-b-tag', $this->subscriberTags($userId));
+        self::assertNotContains('plan-a-trial', $this->subscriberTags($userId));
+    }
+
     public function testAScheduledChangeUsesTheTrialEndDate(): void
     {
         [$userId, $planA, $planB] = $this->fixture();
@@ -361,7 +441,7 @@ final class SubscriptionPlanChangeTest extends TestCase
 
         self::$db->update(
             $prefix . 'membership_plans',
-            ['plan_interval' => 'monthly', 'price' => '9.99', 'tag' => 'plan-a-tag', 'trial_days' => 0, 'trial_tag' => null],
+            ['plan_interval' => 'monthly', 'price' => '9.99', 'tag' => 'plan-a-tag', 'trial_days' => 3, 'trial_tag' => 'plan-a-trial'],
             ['id' => $planA->getId()],
         );
 
@@ -440,7 +520,7 @@ final class SubscriptionPlanChangeTest extends TestCase
             'DELETE FROM ' . $prefix . 'user_subscriptions WHERE gateway_subscription_id IN (?, ?, ?)',
             [self::GATEWAY_ID, self::PAYPAL_ID, self::APPROVED_ID],
         );
-        self::$db->executeStatement('DELETE FROM ' . $prefix . 'newsletter_subscriber_tags WHERE tag IN (?, ?)', ['plan-a-tag', 'plan-b-tag']);
+        self::$db->executeStatement('DELETE FROM ' . $prefix . 'newsletter_subscriber_tags WHERE tag IN (?, ?, ?)', ['plan-a-tag', 'plan-b-tag', 'plan-a-trial']);
         self::$db->executeStatement("DELETE FROM {$prefix}membership_plans WHERE slug LIKE 'plan-b-%' OR slug LIKE 'lifetime-%'");
     }
 }

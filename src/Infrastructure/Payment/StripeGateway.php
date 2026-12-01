@@ -626,6 +626,7 @@ final class StripeGateway implements PaymentGatewayInterface
         string $currency,
         string $interval,
         string $planName,
+        bool $endTrialNow = false,
         string $prorationBehavior = 'create_prorations',
     ): array {
         $current = $this->apiRequest('GET', '/v1/subscriptions/' . rawurlencode($subscriptionId));
@@ -640,10 +641,10 @@ final class StripeGateway implements PaymentGatewayInterface
         }
 
         $stripeInterval = match ($interval) {
-            'daily'  => 'day',
-            'weekly' => 'week',
-            'yearly' => 'year',
-            default  => 'month',
+            'day', 'daily'    => 'day',
+            'week', 'weekly'  => 'week',
+            'year', 'yearly'  => 'year',
+            default           => 'month',
         };
 
         $product   = $item['price']['product'] ?? '';
@@ -658,14 +659,21 @@ final class StripeGateway implements PaymentGatewayInterface
             $priceData['product'] = $productId;
         }
 
-        $updateSubscription = function (array $itemPayload) use ($subscriptionId, $item, $prorationBehavior): array {
+        $updateSubscription = function (array $itemPayload) use ($subscriptionId, $item, $prorationBehavior, $endTrialNow): array {
+            $params = [
+                'items'              => [array_merge(['id' => (string) $item['id']], $itemPayload)],
+                'proration_behavior' => $prorationBehavior,
+            ];
+
+            if ($endTrialNow) {
+                // Ends the trial immediately so the first invoice is issued now.
+                $params['trial_end'] = 'now';
+            }
+
             return $this->apiRequest(
                 'POST',
                 '/v1/subscriptions/' . rawurlencode($subscriptionId),
-                http_build_query($this->flattenParams([
-                    'items'              => [array_merge(['id' => (string) $item['id']], $itemPayload)],
-                    'proration_behavior' => $prorationBehavior,
-                ])),
+                http_build_query($this->flattenParams($params)),
                 'application/x-www-form-urlencoded',
             );
         };

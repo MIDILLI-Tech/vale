@@ -284,7 +284,9 @@
                         {%- elseif s.subscriptionStatus == 'past_due' -%}
                             <span class="text-xs text-yellow-500"> — {{ __('Past due') }}</span>
                         {%- elseif s.subscriptionStatus == 'cancelling' -%}
-                            <span class="text-xs text-yellow-500"> — {{ __('Cancelling') }}</span>
+                            <span class="text-xs text-yellow-500"> — {{ __('Cancelling') }}
+                                {%- if s.subscriptionExpiresAt %} · {{ s.subscriptionExpiresAt|local_date('medium') }}{% endif -%}
+                            </span>
                         {%- elseif s.subscriptionStatus == 'cancelled' -%}
                             <span class="text-xs text-red-400"> — {{ __('Cancelled') }}</span>
                         {%- else -%}
@@ -302,7 +304,7 @@
                                 @click="editSub = JSON.parse($el.closest('tr').querySelector('[data-sub]').dataset.sub); editOpen = true"
                                 title="{{ __('Edit') }}" aria-label="{{ __('Edit') }}"
                                 class="{{ actions.classes() }}">{{ icons.icon('pencil') }}</button>
-                        {% if subscriptions_enabled and s.subscriptionStatus in ['active', 'cancelling'] %}
+                        {% if subscriptions_enabled and s.subscriptionStatus in ['active', 'trialing', 'cancelling'] %}
                         <form method="POST" action="{{ url('/admin/newsletter/subscribers/' ~ s.id ~ '/terminate') }}" id="term-{{ s.id }}">
                             {{ csrf_field() }}
                             <input type="hidden" name="message" id="term-msg-{{ s.id }}" value="">
@@ -317,7 +319,7 @@
                             {{ actions.submit('x-circle', __('Cancel'), 'warning') }}
                         </form>
                         {% endif %}
-                        {% if s.subscriptionStatus is not defined or s.subscriptionStatus not in ['active', 'cancelling'] %}
+                        {% if s.subscriptionStatus is not defined or s.subscriptionStatus not in ['active', 'trialing', 'cancelling'] %}
                         <form method="POST" action="{{ url('/admin/newsletter/subscribers/' ~ s.id ~ '') }}" class="inline-flex"
                               onsubmit="return confirm('{{ __('Remove subscriber?')|e('js') }}')">
                             {{ csrf_field() }}<input type="hidden" name="_METHOD" value="DELETE">

@@ -68,12 +68,12 @@ final class SubscriptionService
     private function calculateExpiresAt(MembershipPlan $plan, \DateTimeImmutable $from): ?\DateTimeImmutable
     {
         return match ($plan->getInterval()) {
-            'daily'    => $from->modify('+1 day'),
-            'weekly'   => $from->modify('+1 week'),
-            'monthly'  => $from->modify('+1 month'),
-            'yearly'   => $from->modify('+1 year'),
-            'one_time' => null,
-            default    => null,
+            'day', 'daily'       => $from->modify('+1 day'),
+            'week', 'weekly'     => $from->modify('+1 week'),
+            'month', 'monthly'   => $from->modify('+1 month'),
+            'year', 'yearly'     => $from->modify('+1 year'),
+            'one_time'           => null,
+            default              => null,
         };
     }
 
@@ -564,22 +564,33 @@ final class SubscriptionService
             throw new \RuntimeException('Free plans cannot be selected as a plan change.');
         }
 
+        $isTrialing = (string) ($row['status'] ?? '') === 'trialing';
+        // A plan without a trial must start billing now: keep the old trial and
+        // the customer would keep free access on a paid plan until it ended.
+        $endTrialNow = $isTrialing && $newPlan->getTrialDays() <= 0;
+
         $this->stripe->changeSubscriptionPlan(
             (string) $row['gateway_subscription_id'],
             $amountCents,
             strtoupper($currency),
             $newPlan->getInterval(),
             $newPlan->getName(),
+            $endTrialNow,
         );
 
-        $this->db->update(
-            VL_DB_PREFIX . 'user_subscriptions',
-            [
-                'plan_id'    => $newPlan->getId(),
-                'updated_at' => (new \DateTimeImmutable())->format('Y-m-d H:i:s'),
-            ],
-            ['id' => (int) $row['id']],
-        );
+        $now  = new \DateTimeImmutable();
+        $data = [
+            'plan_id'    => $newPlan->getId(),
+            'updated_at' => $now->format('Y-m-d H:i:s'),
+        ];
+
+        if ($endTrialNow) {
+            $data['status']        = 'active';
+            $data['trial_ends_at'] = null;
+            $data['expires_at']    = $this->calculateExpiresAt($newPlan, $now)?->format('Y-m-d H:i:s');
+        }
+
+        $this->db->update(VL_DB_PREFIX . 'user_subscriptions', $data, ['id' => (int) $row['id']]);
 
         $subscriber = $this->subscribers->findByUserId($userId);
         if ($subscriber === null) {
@@ -588,7 +599,7 @@ final class SubscriptionService
 
         $this->removePlanTag($subscriber, $currentPlan);
 
-        if ((string) $row['status'] === 'trialing') {
+        if ($isTrialing && !$endTrialNow) {
             $this->assignTrialTag($subscriber, $newPlan);
         } else {
             $this->assignPlanTag($subscriber, $newPlan);
@@ -1007,6 +1018,9 @@ final class SubscriptionService
             [
                 'status'                    => $status,
                 'cancelled_at'              => $now->format('Y-m-d H:i:s'),
+                'cancel_at_period_end'      => 0,
+                'expires_at'                => $now->format('Y-m-d H:i:s'),
+                'trial_ends_at'             => null,
                 'pending_plan_id'           => null,
                 'pending_plan_effective_at' => null,
                 'updated_at'                => $now->format('Y-m-d H:i:s'),
