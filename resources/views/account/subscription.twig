@@ -16,6 +16,19 @@
     {% if active_subscription %}
     {% set sub = active_subscription %}
     {% set is_cancelling = sub.status == 'cancelling' %}
+    {% set status_labels = {
+        trialing:   __('Trial'),
+        active:     __('Active'),
+        cancelling: __('Cancelling'),
+        cancelled:  __('Cancelled'),
+        expired:    __('Expired'),
+        past_due:   __('Past due')
+    } %}
+    {% set status_classes = {
+        active:     'account-badge-success',
+        cancelling: 'account-badge-warning',
+        past_due:   'account-badge-warning'
+    } %}
     <div class="{{ is_cancelling ? 'account-card-warning' : 'account-card-muted' }} rounded-lg border p-6">
         {% if sub.plan %}
         <div class="mb-4">
@@ -30,15 +43,9 @@
             <div class="flex justify-between">
                 <span class="{{ is_cancelling ? 'account-card-warning-text' : 'account-card-muted-text' }}">{{ __('Status') }}</span>
                 <span>
-                    {% if is_cancelling %}
-                    <span class="account-badge-warning inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium">
-                        {{ __('Cancelling') }}
+                    <span class="{{ status_classes[sub.status]|default('account-badge-neutral') }} inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium">
+                        {{ status_labels[sub.status]|default(sub.status|capitalize) }}
                     </span>
-                    {% else %}
-                    <span class="account-badge-success inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium">
-                        {{ sub.status|capitalize }}
-                    </span>
-                    {% endif %}
                 </span>
             </div>
 

@@ -663,7 +663,7 @@ final class AccountController
                 'itemsLabel'  => $itemsLabel,
                 'total'       => number_format((float) $o->getTotal(), 2, '.', ''),
                 'status'      => $o->getStatus(),
-                'statusLabel' => $isTrialStart ? __('Trial started') : null,
+                'statusLabel' => $isTrialStart ? __('Trial started') : __((string) $o->getStatus()),
             ];
         }
 
