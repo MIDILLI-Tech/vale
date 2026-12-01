@@ -180,6 +180,14 @@
     {% endif %}
 
     {# Comment/Reply form #}
+    {% set can_review = true %}
+    {% if entity_type == 'product' %}
+        {% if only_logged_in_can_review and (user is not defined or user is null) %}
+            {% set can_review = false %}
+        {% elseif only_verified_buyers_can_review and user is defined and user is not null and not user_has_purchased %}
+            {% set can_review = false %}
+        {% endif %}
+    {% endif %}
     {% if entity_type == 'post' or not user_comment %}
 
     {% if login_required and not user %}
@@ -188,6 +196,17 @@
             <a href="{{ url('/login', {}, {redirect: current_path}) }}" class="inline-flex items-center justify-center rounded-lg btn-neon px-5 py-2.5 text-sm text-white font-semibold">
                 {{ __('Login') }}
             </a>
+        </div>
+    {% elseif entity_type == 'product' and not can_review %}
+        <div class="bg-slate-800/40 rounded-xl p-8 border border-slate-700/50 text-center" id="comment-form-box">
+            {% if only_logged_in_can_review and (user is not defined or user is null) %}
+                <p class="text-slate-300 mb-4">{{ __('You must be logged in to write a review.') }}</p>
+                <a href="{{ url('/login', {}, {redirect: current_path}) }}" class="inline-flex items-center justify-center rounded-lg btn-neon px-5 py-2.5 text-sm text-white font-semibold">
+                    {{ __('Login') }}
+                </a>
+            {% elseif only_verified_buyers_can_review %}
+                <p class="text-slate-300 mb-4">{{ __('Only verified buyers can write reviews for this product.') }}</p>
+            {% endif %}
         </div>
     {% else %}
     <div class="bg-slate-800/40 rounded-xl p-6 border border-slate-700/50" id="comment-form-box">

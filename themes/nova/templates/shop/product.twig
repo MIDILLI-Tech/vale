@@ -427,6 +427,9 @@
             global_comments_enabled: global_comments_enabled,
             allow_review_editing: allow_review_editing,
             show_verified_badge: show_verified_badge,
+            only_logged_in_can_review: only_logged_in_can_review|default(false),
+            only_verified_buyers_can_review: only_verified_buyers_can_review|default(false),
+            user_has_purchased: user_has_purchased|default(false),
             cpage: cpage|default(1),
             comments_total_pages: comments_total_pages|default(1),
             comments_total: comments_total|default(0)

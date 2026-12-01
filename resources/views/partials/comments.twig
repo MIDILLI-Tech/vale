@@ -196,11 +196,11 @@
     {% if entity_type == 'product' %}
         {% if only_logged_in_can_review and (user is not defined or user is null) %}
             {% set can_review = false %}
-        {% elseif only_verified_buyers_can_review and not user_has_purchased %}
+        {% elseif only_verified_buyers_can_review and user is defined and user is not null and not user_has_purchased %}
             {% set can_review = false %}
         {% endif %}
     {% endif %}
-    {% if (entity_type == 'post' or not user_comment) and can_review %}
+    {% if entity_type == 'post' or not user_comment %}
 
     {% if login_required and not user %}
         <div class="bg-gray-50 rounded-xl p-8 border border-gray-100 text-center" id="comment-form-box">
@@ -211,7 +211,7 @@
         </div>
     {% elseif entity_type == 'product' and not can_review %}
         <div class="bg-gray-50 rounded-xl p-8 border border-gray-100 text-center" id="comment-form-box">
-            {% if only_logged_in_can_review %}
+            {% if only_logged_in_can_review and (user is not defined or user is null) %}
                 <p class="text-gray-600 mb-4">{{ __('You must be logged in to write a review.') }}</p>
                 <a href="{{ url('/login', {}, {redirect: current_path}) }}" class="inline-flex items-center justify-center rounded-lg btn-primary px-5 py-2.5 text-sm text-white font-semibold shadow-xs">
                     {{ __('Login') }}

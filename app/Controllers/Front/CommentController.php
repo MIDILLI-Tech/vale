@@ -109,8 +109,9 @@ final class CommentController
                 return $response->withHeader('Location', $referer)->withStatus(302);
             }
 
-            // Check if user owns the product when required
-            if ($onlyVerified && $currentUserId !== null) {
+            // Check if user owns the product when required. Guest orders count:
+            // the check matches the email entered on the form against order billing.
+            if ($onlyVerified) {
                 $hasPurchased = $this->orders->hasPurchasedProduct($authorEmail, $entityId);
                 if (!$hasPurchased) {
                     $this->session->flash('error', $this->translator->get('Only verified buyers can write reviews for this product.'));

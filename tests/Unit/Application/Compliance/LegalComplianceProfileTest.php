@@ -14,9 +14,10 @@ final class LegalComplianceProfileTest extends TestCase
         $catalog = [
             'items' => [
                 'verified_reviews' => [
-                    'setting'   => 'only_verified_buyers_can_review',
-                    'link'      => '/admin/settings?tab=ecommerce&subtab=product',
-                    'link_text' => 'Review settings',
+                    'setting'          => 'only_verified_buyers_can_review',
+                    'fallback_setting' => 'show_verified_badge',
+                    'link'             => '/admin/settings?tab=ecommerce&subtab=product',
+                    'link_text'        => 'Review settings',
                 ],
             ],
             'regions' => [
@@ -35,6 +36,10 @@ final class LegalComplianceProfileTest extends TestCase
         $off = $profile->checklist('DE', ['only_verified_buyers_can_review' => '0'])[0];
         self::assertSame('missing', $off['status']);
         self::assertSame('/admin/settings?tab=ecommerce&subtab=product', $off['link']);
+
+        // A visible badge does not stop unverified buyers from reviewing.
+        $badgeOnly = $profile->checklist('DE', ['show_verified_badge' => '1'])[0];
+        self::assertSame(LegalComplianceProfile::STATUS_PARTIAL, $badgeOnly['status']);
 
         $acknowledged = $profile->checklist('DE', [
             'only_verified_buyers_can_review' => '0',

@@ -125,10 +125,13 @@ return [
             'digital_waiver'   => ['setting' => 'compliance_digital_waiver', 'feature' => 'shop'],
             'price_history'    => ['setting' => 'compliance_price_history', 'feature' => 'shop'],
             'verified_reviews' => [
-                'setting'   => 'only_verified_buyers_can_review',
-                'feature'   => 'shop',
-                'link'      => '/admin/settings?tab=ecommerce&subtab=product',
-                'link_text' => 'Review settings',
+                // The badge only labels a purchase match; it keeps nobody out, so
+                // it counts as partial until unverified buyers are blocked too.
+                'setting'          => 'only_verified_buyers_can_review',
+                'fallback_setting' => 'show_verified_badge',
+                'feature'          => 'shop',
+                'link'             => '/admin/settings?tab=ecommerce&subtab=product',
+                'link_text'        => 'Review settings',
             ],
             'warranty'         => ['setting' => 'compliance_warranty_note', 'feature' => 'shop'],
         ],
