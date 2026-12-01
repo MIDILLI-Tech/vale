@@ -632,6 +632,11 @@ final class DbalOrderRepository implements OrderRepositoryInterface
             $types[]      = ParameterType::INTEGER;
         }
 
+        if (!empty($filters['withdrawal'])) {
+            $conditions[] = 'id IN (SELECT order_id FROM ' . VL_DB_PREFIX . 'withdrawal_requests'
+                . ' WHERE order_id IS NOT NULL)';
+        }
+
         if (!empty($filters['user_id'])) {
             $conditions[] = 'user_id = ?';
             $params[]     = (int) $filters['user_id'];

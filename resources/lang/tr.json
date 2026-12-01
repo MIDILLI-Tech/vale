@@ -4579,6 +4579,7 @@
     "Withdrawal :reference": "Cayma :reference",
     "Withdrawal :reference updated.": "Cayma :reference güncellendi.",
     "Withdrawal already received": "Cayma talebi zaten alındı",
+    "Withdrawal declared": "Cayma beyanı var",
     "Withdrawal declared for this order": "Bu sipariş için cayma beyanı var",
     "Withdrawal period": "Cayma süresi",
     "Withdrawal period (estimated): until :date": "Cayma süresi (tahmini): :date tarihine kadar",

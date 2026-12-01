@@ -97,6 +97,9 @@ final class OrderController
         if (isset($params['business']) && $params['business'] !== '') {
             $filters['business'] = $params['business'] === '1';
         }
+        if (!empty($params['withdrawal'])) {
+            $filters['withdrawal'] = true;
+        }
 
         $baseCount  = $this->orders->count($filters);
         $clientSide = $baseCount <= client_side_search_fetch_limit() && empty($params['search']);
@@ -129,6 +132,10 @@ final class OrderController
                 $total = $cached['total'];
             }
         }
+
+        $orderWithdrawals = $this->withdrawals?->summariesForOrders(
+            array_map(static fn (Order $order): int => (int) $order->getId(), $orders),
+        ) ?? [];
 
         $b2bEnabled         = in_array((string) ($this->settings->get('shop_customer_type', 'both') ?? 'both'), ['both', 'b2b'], true);
         $showBusinessFilter = $b2bEnabled && $this->orders->count(['business' => true]) > 0;
@@ -163,6 +170,7 @@ final class OrderController
             'removeProductUrl'     => $removeProductUrl,
             'removeCouponUrl'      => $removeCouponUrl,
             'show_business_filter' => $showBusinessFilter,
+            'order_withdrawals'    => $orderWithdrawals,
         ]);
     }
 
@@ -2099,20 +2107,22 @@ final class OrderController
      */
     private function orderSearchKeyParts(array $filters, Pagination $pagination): ?array
     {
-        $search = trim($filters['search'] ?? '');
-        $status = $filters['status']      ?? '';
-        $coupon = $filters['coupon_code'] ?? '';
-        if ($search === '' && $status === '' && $coupon === '') {
+        $search     = trim($filters['search'] ?? '');
+        $status     = $filters['status']      ?? '';
+        $coupon     = $filters['coupon_code'] ?? '';
+        $withdrawal = !empty($filters['withdrawal']) ? '1' : '';
+        if ($search === '' && $status === '' && $coupon === '' && $withdrawal === '') {
             return null;
         }
         return [
-            'search'   => $search,
-            'status'   => $status,
-            'coupon'   => $coupon,
-            'sort'     => $pagination->sortBy  ?? '',
-            'dir'      => $pagination->sortDir ?? 'desc',
-            'page'     => $pagination->page,
-            'perPage'  => $pagination->perPage,
+            'search'     => $search,
+            'status'     => $status,
+            'coupon'     => $coupon,
+            'withdrawal' => $withdrawal,
+            'sort'       => $pagination->sortBy  ?? '',
+            'dir'        => $pagination->sortDir ?? 'desc',
+            'page'       => $pagination->page,
+            'perPage'    => $pagination->perPage,
         ];
     }
 }

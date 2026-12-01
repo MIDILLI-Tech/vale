@@ -24,6 +24,14 @@ interface WithdrawalRequestRepositoryInterface
     /** @return array<string, int> */
     public function countByStatus(): array;
 
+    /**
+     * Latest declaration per order, keyed by order id.
+     *
+     * @param int[] $orderIds
+     * @return array<int, array{total: int, status: string}>
+     */
+    public function summariesForOrders(array $orderIds): array;
+
     public function save(WithdrawalRequest $request): WithdrawalRequest;
 
     public function deleteOlderThan(DateTimeImmutable $before): int;

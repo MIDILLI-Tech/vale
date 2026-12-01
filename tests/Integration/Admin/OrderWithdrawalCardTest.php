@@ -117,6 +117,37 @@ final class OrderWithdrawalCardTest extends TestCase
 
         self::assertCount(1, $rows);
         self::assertSame(self::REFERENCE, $rows[0]->getReference());
+
+        $summaries = $repository->summariesForOrders([$orderId, $orderId, 0]);
+        self::assertSame(['total' => 1, 'status' => 'pending'], $summaries[$orderId] ?? null);
+    }
+
+    public function testTheOrderListFiltersByWithdrawalDeclaration(): void
+    {
+        [$orderId, $orderNumber] = $this->firstOrder();
+        $otherOrder              = $this->secondOrder();
+        $this->createFixture($orderId, $orderNumber);
+
+        $response = $this->app->handle(
+            (new RequestFactory())->createRequest('GET', '/admin/orders?withdrawal=1'),
+        );
+        $body = (string) $response->getBody();
+
+        self::assertSame(200, $response->getStatusCode());
+        self::assertStringContainsString($orderNumber, $body);
+        self::assertStringNotContainsString($otherOrder[1], $body);
+    }
+
+    public function testTheOrderListBadgesOrdersWithDeclarations(): void
+    {
+        [$orderId, $orderNumber] = $this->firstOrder();
+        $this->createFixture($orderId, $orderNumber);
+
+        $body = (string) $this->app->handle(
+            (new RequestFactory())->createRequest('GET', '/admin/orders'),
+        )->getBody();
+
+        self::assertStringContainsString('Withdrawal declared', $body);
     }
 
     /**
@@ -129,6 +160,20 @@ final class OrderWithdrawalCardTest extends TestCase
         );
 
         self::assertIsArray($row, 'The seed must provide an order.');
+
+        return [(int) $row['id'], (string) $row['order_number']];
+    }
+
+    /**
+     * @return array{0: int, 1: string}
+     */
+    private function secondOrder(): array
+    {
+        $row = self::$db->fetchAssociative(
+            'SELECT id, order_number FROM ' . VL_DB_PREFIX . "orders WHERE order_type <> 'subscription' ORDER BY id LIMIT 1 OFFSET 1",
+        );
+
+        self::assertIsArray($row, 'The seed must provide a second order.');
 
         return [(int) $row['id'], (string) $row['order_number']];
     }

@@ -105,6 +105,45 @@ final class DbalWithdrawalRequestRepository implements WithdrawalRequestReposito
         return $counts;
     }
 
+    /**
+     * @param int[] $orderIds
+     * @return array<int, array{total: int, status: string}>
+     */
+    public function summariesForOrders(array $orderIds): array
+    {
+        $orderIds = array_values(array_unique(array_filter(
+            array_map('intval', $orderIds),
+            static fn (int $id): bool => $id > 0,
+        )));
+        if ($orderIds === []) {
+            return [];
+        }
+
+        $summaries = [];
+        foreach (array_chunk($orderIds, 500) as $chunk) {
+            $placeholders = implode(', ', array_fill(0, count($chunk), '?'));
+            $rows         = $this->db->fetchAllAssociative(
+                'SELECT order_id, status FROM ' . VL_DB_PREFIX . 'withdrawal_requests'
+                . ' WHERE order_id IN (' . $placeholders . ')'
+                . ' ORDER BY created_at DESC, id DESC',
+                $chunk,
+                array_fill(0, count($chunk), ParameterType::INTEGER),
+            );
+
+            foreach ($rows as $row) {
+                $orderId = (int) $row['order_id'];
+                if (!isset($summaries[$orderId])) {
+                    // Rows arrive newest first, so the first hit is the latest
+                    // declaration and the one whose status the badge shows.
+                    $summaries[$orderId] = ['total' => 0, 'status' => (string) $row['status']];
+                }
+                $summaries[$orderId]['total']++;
+            }
+        }
+
+        return $summaries;
+    }
+
     public function save(WithdrawalRequest $request): WithdrawalRequest
     {
         $data = [
