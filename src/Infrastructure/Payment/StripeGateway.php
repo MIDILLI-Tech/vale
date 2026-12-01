@@ -646,25 +646,46 @@ final class StripeGateway implements PaymentGatewayInterface
             default  => 'month',
         };
 
-        // The current item's product may be archived in Stripe, which blocks
-        // any new price on it. An inline product keeps the change possible and
-        // shows the plan name on the invoice.
-        $priceData = [
-            'currency'     => strtolower($currency),
-            'unit_amount'  => $amountCents,
-            'recurring'    => ['interval' => $stripeInterval, 'interval_count' => 1],
-            'product_data' => ['name' => $planName],
-        ];
+        $product   = $item['price']['product'] ?? '';
+        $productId = is_array($product) ? (string) ($product['id'] ?? '') : (string) $product;
 
-        $result = $this->apiRequest(
-            'POST',
-            '/v1/subscriptions/' . rawurlencode($subscriptionId),
-            http_build_query($this->flattenParams([
-                'items'              => [['id' => (string) $item['id'], 'price_data' => $priceData]],
-                'proration_behavior' => $prorationBehavior,
-            ])),
-            'application/x-www-form-urlencoded',
-        );
+        $priceData = [
+            'currency'    => strtolower($currency),
+            'unit_amount' => $amountCents,
+            'recurring'   => ['interval' => $stripeInterval, 'interval_count' => 1],
+        ];
+        if ($productId !== '') {
+            $priceData['product'] = $productId;
+        }
+
+        $updateSubscription = function (array $itemPayload) use ($subscriptionId, $item, $prorationBehavior): array {
+            return $this->apiRequest(
+                'POST',
+                '/v1/subscriptions/' . rawurlencode($subscriptionId),
+                http_build_query($this->flattenParams([
+                    'items'              => [array_merge(['id' => (string) $item['id']], $itemPayload)],
+                    'proration_behavior' => $prorationBehavior,
+                ])),
+                'application/x-www-form-urlencoded',
+            );
+        };
+
+        if ($productId === '') {
+            $result = $updateSubscription(['price' => $this->createSubscriptionPrice($planName, $amountCents, $currency, $stripeInterval)]);
+        } else {
+            try {
+                $result = $updateSubscription(['price_data' => $priceData]);
+            } catch (\RuntimeException $e) {
+                // The item's product may be archived in Stripe: no new price can
+                // be attached to it. Create a dedicated product + price instead.
+                if (stripos($e->getMessage(), 'inactive') === false && stripos($e->getMessage(), 'archived') === false) {
+                    throw $e;
+                }
+
+                $priceId = $this->createSubscriptionPrice($planName, $amountCents, $currency, $stripeInterval);
+                $result  = $updateSubscription(['price' => $priceId]);
+            }
+        }
 
         return [
             'id'     => (string) ($result['id'] ?? $subscriptionId),
@@ -677,6 +698,40 @@ final class StripeGateway implements PaymentGatewayInterface
      * @param string              $prefix
      * @return array<string,string>
      */
+    private function createSubscriptionPrice(string $planName, int $amountCents, string $currency, string $stripeInterval): string
+    {
+        $product = $this->apiRequest(
+            'POST',
+            '/v1/products',
+            http_build_query(['name' => $planName, 'type' => 'service']),
+            'application/x-www-form-urlencoded',
+        );
+
+        $productId = (string) ($product['id'] ?? '');
+        if ($productId === '') {
+            throw new \RuntimeException('Stripe did not return a product for the new plan.');
+        }
+
+        $price = $this->apiRequest(
+            'POST',
+            '/v1/prices',
+            http_build_query($this->flattenParams([
+                'product'     => $productId,
+                'currency'    => strtolower($currency),
+                'unit_amount' => $amountCents,
+                'recurring'   => ['interval' => $stripeInterval, 'interval_count' => 1],
+            ])),
+            'application/x-www-form-urlencoded',
+        );
+
+        $priceId = (string) ($price['id'] ?? '');
+        if ($priceId === '') {
+            throw new \RuntimeException('Stripe did not return a price for the new plan.');
+        }
+
+        return $priceId;
+    }
+
     private function flattenParams(array $params, string $prefix = ''): array
     {
         $result = [];

@@ -99,10 +99,52 @@ final class StripeGatewayTest extends TestCase
         self::assertSame('si_unit_1', $sent['items'][0]['id']);
         self::assertSame('1999', $sent['items'][0]['price_data']['unit_amount']);
         self::assertSame('eur', $sent['items'][0]['price_data']['currency']);
-        self::assertSame('Pro Plan', $sent['items'][0]['price_data']['product_data']['name']);
-        self::assertArrayNotHasKey('product', $sent['items'][0]['price_data'], 'An archived product would block the change.');
+        self::assertSame('prod_unit_1', $sent['items'][0]['price_data']['product']);
         self::assertSame('month', $sent['items'][0]['price_data']['recurring']['interval']);
         self::assertSame('create_prorations', $sent['proration_behavior']);
+    }
+
+    public function testAnArchivedProductFallsBackToAFreshPrice(): void
+    {
+        $requests = [];
+        $gateway  = new StripeGateway('sk_test_dummy', '', [], function (string $method, string $url, array $headers = [], ?string $body = null) use (&$requests): array {
+            $path       = (string) parse_url($url, PHP_URL_PATH);
+            $requests[] = $path;
+            $payload    = [];
+
+            if ($path === '/v1/subscriptions/sub_archived' && $method === 'GET') {
+                $payload = [
+                    'id'    => 'sub_archived',
+                    'items' => ['data' => [['id' => 'si_archived', 'price' => ['product' => 'prod_archived']]]],
+                ];
+            } elseif ($path === '/v1/subscriptions/sub_archived') {
+                if (count(array_filter($requests, static fn (string $p): bool => $p === '/v1/products')) === 0) {
+                    $payload = ['error' => ['message' => 'The product prod_archived is marked as inactive, and thus no new subscriptions can be create to any plans of this product.']];
+                } else {
+                    $payload = ['id' => 'sub_archived', 'status' => 'active'];
+                }
+            } elseif ($path === '/v1/products') {
+                $payload = ['id' => 'prod_fresh'];
+            } elseif ($path === '/v1/prices') {
+                $payload = ['id' => 'price_fresh'];
+            }
+
+            return [
+                'ok'      => true,
+                'status'  => 200,
+                'body'    => (string) json_encode($payload),
+                'headers' => '',
+                'error'   => '',
+            ];
+        });
+
+        $result = $gateway->changeSubscriptionPlan('sub_archived', 1999, 'EUR', 'monthly', 'Pro Plan');
+
+        self::assertSame('sub_archived', $result['id']);
+        self::assertSame(
+            ['/v1/subscriptions/sub_archived', '/v1/subscriptions/sub_archived', '/v1/products', '/v1/prices', '/v1/subscriptions/sub_archived'],
+            $requests,
+        );
     }
 
     public function testChangingToAFreePlanIsRejected(): void
