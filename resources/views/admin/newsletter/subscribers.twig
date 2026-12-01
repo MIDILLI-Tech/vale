@@ -260,7 +260,7 @@
                 <td class="whitespace-nowrap px-6 py-4">
                     {% set sc = {active: 'bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-300', pending: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/40 dark:text-yellow-300', unsubscribed: 'bg-gray-100 text-gray-500 dark:bg-gray-700 dark:text-gray-400'} %}
                     {% set status_labels = {active: __('Active'), pending: __('Pending'), unsubscribed: __('Unsubscribed')} %}
-                    <span class="inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium {{ sc[s.status]|default('bg-gray-100') }}">{{ status_labels[s.status]|default(s.status|capitalize) }}</span>
+                    <span class="inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium {{ sc[s.status]|default('bg-gray-100 dark:text-gray-100') }}">{{ status_labels[s.status]|default(s.status|capitalize) }}</span>
                 </td>
                 <td class="px-6 py-4 text-sm text-gray-700 dark:text-gray-200">
                     {% for tag in s.tags %}

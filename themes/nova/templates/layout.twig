@@ -162,10 +162,9 @@
     {% if site_logo %}<link rel="icon" href="{{ site_logo }}">{% endif %}
     {% include 'partials/_pwa_head.twig' %}
 
+    {% if assets_use_cdn %}
     <link rel="preconnect" href="https://fonts.bunny.net">
     <link href="https://fonts.bunny.net/css?family=plus-jakarta-sans:400,500,600,700,800&family=space-grotesk:600,700" rel="stylesheet">
-
-    {% if assets_use_cdn %}
     <script nonce="{{ csp_nonce }}" src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
     <style type="text/tailwindcss">
         @custom-variant dark (&:where(.dark, .dark *));
@@ -220,7 +219,11 @@
         body {
             background-color: var(--theme-bg);
             color: var(--theme-text);
+            font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
         }
+
+        .font-sans { font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif; }
+        .font-display { font-family: 'Space Grotesk', 'Plus Jakarta Sans', sans-serif; }
 
         /* ── Dynamic Header & Spacing Utilities ── */
         .top-header-offset { top: var(--header-height); }
