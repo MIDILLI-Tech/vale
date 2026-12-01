@@ -634,9 +634,10 @@ final class SubscriptionService
         if ($gatewayId !== '' && !$isLifetime) {
             try {
                 if ($gateway === 'stripe' && $this->stripe !== null) {
-                    // Period-end: customer is billed through the current period,
-                    // so access and tags must survive until it ends.
-                    $this->stripe->cancelSubscription($gatewayId);
+                    // Terminate is the operator's hard stop: end the agreement
+                    // now instead of scheduling a period-end cancellation.
+                    $this->stripe->cancelImmediately($gatewayId);
+                    $immediateCancel = true;
                 } elseif ($gateway === 'paypal' && $this->paypal !== null) {
                     $this->paypal->cancelBillingAgreement($gatewayId);
                     $immediateCancel = true;

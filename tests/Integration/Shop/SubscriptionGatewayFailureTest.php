@@ -110,6 +110,48 @@ final class SubscriptionGatewayFailureTest extends TestCase
         self::assertSame('cancelling', $this->subscriptionStatus());
     }
 
+    public function testTerminatingAStripeSubscriptionCancelsItImmediately(): void
+    {
+        $calls  = [];
+        $stripe = new StripeGateway('sk_test', '', [], function (string $method, string $url) use (&$calls): array {
+            $calls[] = $method . ' ' . parse_url($url, PHP_URL_PATH);
+
+            return [
+                'ok'      => true,
+                'status'  => 200,
+                'body'    => (string) json_encode(['id' => self::GATEWAY_ID, 'status' => 'canceled']),
+                'headers' => '',
+                'error'   => '',
+            ];
+        });
+
+        $container = $this->app->getContainer();
+        $service   = new SubscriptionService(
+            $container->get(DbalConnection::class),
+            $container->get(SubscriberRepositoryInterface::class),
+            $container->get(PlanRepositoryInterface::class),
+            $stripe,
+            null,
+        );
+
+        $service->terminateByUserId($this->userId());
+
+        self::assertSame('cancelled', $this->subscriptionStatus(), 'Terminate must end the subscription now.');
+        self::assertSame(
+            ['DELETE /v1/subscriptions/' . self::GATEWAY_ID],
+            $calls,
+            'Stripe must be asked to delete the subscription, not to cancel at period end.',
+        );
+    }
+
+    private function userId(): int
+    {
+        return (int) self::$db->fetchOne(
+            'SELECT user_id FROM ' . VL_DB_PREFIX . 'user_subscriptions WHERE gateway_subscription_id = ?',
+            [self::GATEWAY_ID],
+        );
+    }
+
     private function service(): SubscriptionService
     {
         $container = $this->app->getContainer();
