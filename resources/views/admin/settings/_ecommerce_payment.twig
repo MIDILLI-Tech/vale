@@ -461,8 +461,14 @@
                     {% if paymentConfig.stripe.webhook_secret %}
                     <p class="mt-1 text-xs text-green-600">✓ {{ __('Webhook secret is saved. Leave unchanged to keep current value.') }}</p>
                     {% else %}
-                    <p class="mt-1 text-xs text-gray-400">{{ __('Webhook URL') }}: <code>{{ site_url }}/webhooks/stripe</code></p>
+                    <p class="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-300">{{ __('Without a webhook secret, Stripe renewals and trial conversions are ignored.') }}</p>
                     {% endif %}
+                    <div class="mt-2 space-y-1 rounded-lg border border-gray-200 p-3 text-xs text-gray-500 dark:border-gray-800 dark:text-gray-400">
+                        <p>{{ __('Create these endpoints in the Stripe Dashboard.') }}</p>
+                        <p>{{ __('Payments') }}: <code class="text-gray-700 dark:text-gray-300">{{ site_url }}/webhooks/stripe</code></p>
+                        <p>{{ __('Subscriptions') }}: <code class="text-gray-700 dark:text-gray-300">{{ site_url }}/webhooks/stripe/subscriptions</code></p>
+                        <p>{{ __('Events') }}: <code class="text-gray-700 dark:text-gray-300">checkout.session.completed, customer.subscription.updated, customer.subscription.deleted, invoice.paid</code></p>
+                    </div>
                 </div>
 
                 <div class="mb-4">

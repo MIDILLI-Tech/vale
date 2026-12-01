@@ -334,7 +334,15 @@ final class WebhookController
             if ($planId > 0 && $this->plans !== null) {
                 $plan = $this->plans->findById($planId);
                 if ($plan !== null) {
-                    $amount          = $event['amount'] ?? 0;
+                    $amount = (int) ($event['amount'] ?? 0);
+
+                    // A free trial starts with a $0 invoice. Recording it as a
+                    // paid renewal would activate the trial early and extend
+                    // the membership by a period nobody paid for.
+                    if ($amount <= 0) {
+                        return;
+                    }
+
                     $amountFormatted = number_format((float) $amount / 100, 2);
                     $gateway         = $event['gateway'] ?? 'stripe';
                     $currency        = strtoupper((string) ($event['currency'] ?? '')) ?: 'USD';

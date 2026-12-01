@@ -160,6 +160,63 @@ final class StripeSubscriptionWebhookTest extends TestCase
         self::assertSame('cancelled', $orderStatus);
     }
 
+    public function testInvoicePaidRenewalExtendsTheMembershipAndRecordsTheOrder(): void
+    {
+        $this->sendEvent($this->checkoutEvent());
+        self::assertSame('active', $this->subscriptionStatus());
+
+        // The paid period has just run out; Stripe bills the next one.
+        self::$db->update(
+            VL_DB_PREFIX . 'user_subscriptions',
+            ['expires_at' => (new \DateTimeImmutable('-1 hour'))->format('Y-m-d H:i:s')],
+            ['gateway_subscription_id' => self::STRIPE_SUB_ID],
+        );
+
+        $response = $this->sendEvent($this->invoicePaidEvent(1999, 'in_renewal_1'));
+        self::assertSame(200, $response->getStatusCode());
+
+        $expiry = new \DateTimeImmutable((string) self::$db->fetchOne(
+            'SELECT expires_at FROM ' . VL_DB_PREFIX . 'user_subscriptions WHERE gateway_subscription_id = ?',
+            [self::STRIPE_SUB_ID],
+        ));
+        self::assertGreaterThan(new \DateTimeImmutable(), $expiry, 'A paid renewal must roll the period forward.');
+        self::assertSame('active', $this->subscriptionStatus());
+
+        $orders = self::$db->fetchAllAssociative(
+            'SELECT * FROM ' . VL_DB_PREFIX . 'orders WHERE subscription_id = ? AND order_type = ?',
+            [self::STRIPE_SUB_ID, 'subscription'],
+        );
+        self::assertCount(2, $orders, 'The renewal must add its own order next to the signup one.');
+        self::assertContains(19.99, array_map(static fn (array $row): float => (float) $row['total'], $orders));
+    }
+
+    public function testZeroAmountTrialInvoiceDoesNotRecordAPayment(): void
+    {
+        $this->sendEvent($this->checkoutEvent());
+
+        // A trial start sends a $0 invoice while the subscription still runs
+        // on its trial end date.
+        $trialEndsAt = (new \DateTimeImmutable('+3 days'))->format('Y-m-d H:i:s');
+        self::$db->update(
+            VL_DB_PREFIX . 'user_subscriptions',
+            ['status' => 'trialing', 'trial_ends_at' => $trialEndsAt, 'expires_at' => $trialEndsAt],
+            ['gateway_subscription_id' => self::STRIPE_SUB_ID],
+        );
+
+        $response = $this->sendEvent($this->invoicePaidEvent(0, 'in_trial_1'));
+        self::assertSame(200, $response->getStatusCode());
+
+        self::assertSame('trialing', $this->subscriptionStatus(), 'A $0 invoice must not activate the trial early.');
+        self::assertSame($trialEndsAt, self::$db->fetchOne(
+            'SELECT expires_at FROM ' . VL_DB_PREFIX . 'user_subscriptions WHERE gateway_subscription_id = ?',
+            [self::STRIPE_SUB_ID],
+        ));
+        self::assertCount(1, self::$db->fetchAllAssociative(
+            'SELECT id FROM ' . VL_DB_PREFIX . 'orders WHERE subscription_id = ?',
+            [self::STRIPE_SUB_ID],
+        ), 'Only the signup order may exist.');
+    }
+
     public function testAnInvalidSignatureCreatesNothing(): void
     {
         $payload = json_encode($this->checkoutEvent());
@@ -195,6 +252,23 @@ final class StripeSubscriptionWebhookTest extends TestCase
                     'plan_id' => (string) $this->planId(),
                     'user_id' => (string) $this->userId(),
                 ],
+            ]],
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function invoicePaidEvent(int $amountPaid, string $invoiceId): array
+    {
+        return [
+            'type' => 'invoice.paid',
+            'data' => ['object' => [
+                'id'           => $invoiceId,
+                'subscription' => self::STRIPE_SUB_ID,
+                'customer'     => 'cus_e2e_test',
+                'amount_paid'  => $amountPaid,
+                'currency'     => 'eur',
             ]],
         ];
     }

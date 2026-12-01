@@ -356,7 +356,10 @@ final class StripeGateway implements PaymentGatewayInterface
             ];
         }
 
-        if ($type === 'invoice.payment_succeeded') {
+        // Stripe sends invoice.paid for every paid invoice (including the $0
+        // invoice a free trial starts with); invoice.payment_succeeded is the
+        // legacy name for the same event.
+        if ($type === 'invoice.paid' || $type === 'invoice.payment_succeeded') {
             $subId       = $intent['subscription'] ?? '';
             $customerId  = $intent['customer']     ?? '';
             $amountPaid  = $intent['amount_paid']  ?? 0;
