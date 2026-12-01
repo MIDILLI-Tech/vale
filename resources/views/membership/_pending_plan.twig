@@ -3,9 +3,9 @@
     {% if pending_effective_at %}
     <p class="font-medium">
         {{ __('Plan change scheduled: :plan on :date.', {
-            ':plan': pending_plan.name,
-            ':date': pending_effective_at|date('d.m.Y')
-        }) }}
+            ':plan': pending_plan.name|e,
+            ':date': include('partials/_vtime.twig', {value: pending_effective_at, style: 'short'})
+        })|raw }}
     </p>
     <form method="POST" action="{{ url(routing_membership_prefix ~ '/change-plan/cancel') }}" class="mt-2">
         {{ csrf_field() }}
