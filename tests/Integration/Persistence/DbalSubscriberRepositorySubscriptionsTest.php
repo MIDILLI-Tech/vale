@@ -109,6 +109,76 @@ final class DbalSubscriberRepositorySubscriptionsTest extends TestCase
         self::assertSame(1, $repository->count());
     }
 
+    public function testPaginationAndTotalsStayCorrectWithTheSubscriptionJoin(): void
+    {
+        $planId = $this->insertPlan();
+
+        $this->insertSubscriber('multi@example.com', 902);
+        $this->insertSubscriber('second@example.com', 903);
+        $this->insertSubscriber('third@example.com', 904);
+
+        self::$db->insert(VL_DB_PREFIX . 'user_subscriptions', [
+            'user_id'                 => 902,
+            'plan_id'                 => $planId,
+            'status'                  => 'cancelled',
+            'gateway'                 => 'stripe',
+            'gateway_subscription_id' => 'sub_page_old',
+        ]);
+        self::$db->insert(VL_DB_PREFIX . 'user_subscriptions', [
+            'user_id'                 => 902,
+            'plan_id'                 => $planId,
+            'status'                  => 'active',
+            'gateway'                 => 'stripe',
+            'gateway_subscription_id' => 'sub_page_current',
+        ]);
+
+        $repository = new DbalSubscriberRepository(self::$db);
+
+        $firstPage  = $repository->findAll(new Pagination(1, 2));
+        $secondPage = $repository->findAll(new Pagination(2, 2));
+
+        self::assertCount(2, $firstPage);
+        self::assertCount(1, $secondPage);
+        self::assertSame(
+            3,
+            count(array_unique(array_map(
+                static fn ($subscriber): int => (int) $subscriber->getId(),
+                [...$firstPage, ...$secondPage],
+            ))),
+            'Pages must not repeat a subscriber or skip one.',
+        );
+
+        self::assertSame(3, $repository->count());
+        self::assertSame(3, $repository->count(['status' => 'active']));
+
+        // Sorting by a tag column uses its own subquery; it must not multiply
+        // rows either.
+        self::assertCount(3, $repository->findAll(new Pagination(1, 10, 'tags', 'asc')));
+    }
+
+    public function testFilteredTotalMatchesTheFilteredRows(): void
+    {
+        $this->insertSubscriber('find-me@example.com', 905);
+        $this->insertSubscriber('other@example.com', 906);
+
+        $repository = new DbalSubscriberRepository(self::$db);
+        $filters    = ['search' => 'find-me'];
+
+        self::assertSame(1, $repository->count($filters));
+        self::assertCount(1, $repository->findAll(new Pagination(1, 10), $filters));
+    }
+
+    private function insertSubscriber(string $email, int $userId): void
+    {
+        self::$db->insert(VL_DB_PREFIX . 'newsletter_subscribers', [
+            'user_id' => $userId,
+            'email'   => $email,
+            'status'  => 'active',
+            'tier'    => 'free',
+            'token'   => bin2hex(random_bytes(8)),
+        ]);
+    }
+
     private function insertPlan(): int
     {
         self::$db->insert(VL_DB_PREFIX . 'membership_plans', [
