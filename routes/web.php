@@ -227,6 +227,7 @@ return function (App $app): void {
         $group->post($membershipPrefix . $checkoutPrefix . '/subscribe', [MembershipCheckoutController::class, 'createSubscription'])->setName('membership.subscribe');
         $group->post($membershipPrefix . $checkoutPrefix . '/stripe-session', [MembershipCheckoutController::class, 'stripeCheckoutSession'])->setName('membership.stripe.session');
         $group->post($membershipPrefix . $checkoutPrefix . '/apply-coupon', [MembershipCheckoutController::class, 'applyCoupon'])->setName('membership.apply_coupon');
+        $group->post($membershipPrefix . '/change-plan', [MembershipCheckoutController::class, 'changePlan'])->setName('membership.change_plan');
     })->add(function (ServerRequestInterface $req, RequestHandlerInterface $handler) use ($app): ResponseInterface {
         $s = $app->getContainer()->get(DbalSettingsRepository::class);
         if (($s->get('subscriptions_enabled') ?? '1') === '0') {

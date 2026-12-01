@@ -612,6 +612,64 @@ final class StripeGateway implements PaymentGatewayInterface
     }
 
     /**
+     * Move a running subscription to another plan price and let Stripe
+     * prorate the difference onto the next invoice.
+     *
+     * The replacement uses an inline price (product reused from the current
+     * item), so plans do not have to carry a stored Stripe price id.
+     *
+     * @return array{id: string, status: string}
+     */
+    public function changeSubscriptionPlan(
+        string $subscriptionId,
+        int $amountCents,
+        string $currency,
+        string $interval,
+        string $prorationBehavior = 'create_prorations',
+    ): array {
+        $current = $this->apiRequest('GET', '/v1/subscriptions/' . rawurlencode($subscriptionId));
+        $item    = $current['items']['data'][0] ?? null;
+
+        if (!is_array($item) || empty($item['id'])) {
+            throw new \RuntimeException('Stripe subscription has no item to update.');
+        }
+
+        $product   = $item['price']['product'] ?? '';
+        $productId = is_array($product) ? (string) ($product['id'] ?? '') : (string) $product;
+
+        $stripeInterval = match ($interval) {
+            'daily'  => 'day',
+            'weekly' => 'week',
+            'yearly' => 'year',
+            default  => 'month',
+        };
+
+        $priceData = [
+            'currency'    => strtolower($currency),
+            'unit_amount' => $amountCents,
+            'recurring'   => ['interval' => $stripeInterval, 'interval_count' => 1],
+        ];
+        if ($productId !== '') {
+            $priceData['product'] = $productId;
+        }
+
+        $result = $this->apiRequest(
+            'POST',
+            '/v1/subscriptions/' . rawurlencode($subscriptionId),
+            http_build_query($this->flattenParams([
+                'items'              => [['id' => (string) $item['id'], 'price_data' => $priceData]],
+                'proration_behavior' => $prorationBehavior,
+            ])),
+            'application/x-www-form-urlencoded',
+        );
+
+        return [
+            'id'     => (string) ($result['id'] ?? $subscriptionId),
+            'status' => (string) ($result['status'] ?? 'active'),
+        ];
+    }
+
+    /**
      * @param array<string,mixed> $params
      * @param string              $prefix
      * @return array<string,string>

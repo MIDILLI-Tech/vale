@@ -605,6 +605,39 @@ final class MembershipCheckoutController
         }
     }
 
+    /**
+     * Switches a running Stripe subscription to another recurring plan.
+     * Stripe prorates the difference, so no checkout round trip is involved.
+     */
+    public function changePlan(Request $request, Response $response): Response
+    {
+        $userId = $this->session->get('user_id');
+        if ($userId === null) {
+            return $response->withHeader('Location', site_url('/login'))->withStatus(302);
+        }
+
+        $planId = (int) ($request->getParsedBody()['plan_id'] ?? 0);
+        $plan   = $this->plans->findById($planId);
+
+        if ($plan === null || !$plan->isActive()) {
+            $this->session->flash('error', __('Plan not found.'));
+            return $response->withHeader('Location', $this->accountPrefix() . '/subscription')->withStatus(302);
+        }
+
+        try {
+            $amountCents = (int) round((float) $plan->getPrice() * $this->orderFxRate() * 100);
+            $this->subscriptionService->changePlan((int) $userId, $plan, $amountCents, $this->orderCurrency());
+        } catch (\Throwable $e) {
+            $this->session->flash('error', __('Plan change failed: :message', [
+                ':message' => htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8'),
+            ]));
+            return $response->withHeader('Location', $this->accountPrefix() . '/subscription')->withStatus(302);
+        }
+
+        $this->session->flash('success', __('Your plan has been changed to :plan.', [':plan' => $plan->getName()]));
+        return $response->withHeader('Location', $this->accountPrefix() . '/subscription')->withStatus(302);
+    }
+
     public function cancel(Request $request, Response $response): Response
     {
         $userId = $this->session->get('user_id');

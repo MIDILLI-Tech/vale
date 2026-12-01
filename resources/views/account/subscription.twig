@@ -90,6 +90,24 @@
             </form>
         </div>
         {% endif %}
+
+        {% if change_plans|default([]) is not empty %}
+        <div class="mt-6 border-t border-gray-200 dark:border-gray-700 pt-4">
+            <h3 class="text-sm font-semibold account-text mb-1">{{ __('Change Plan') }}</h3>
+            <p class="text-sm account-text mb-3">{{ __('The change applies immediately. Stripe prorates the unused time on your next invoice.') }}</p>
+            <div class="flex flex-wrap gap-2">
+                {% for plan in change_plans %}
+                <form method="POST" action="{{ url(routing_membership_prefix ~ '/change-plan') }}" class="inline-flex">
+                    {{ csrf_field() }}
+                    <input type="hidden" name="plan_id" value="{{ plan.id }}">
+                    <button type="submit" class="account-secondary-button rounded-lg border px-4 py-2 text-sm font-medium transition-colors">
+                        {{ __('Switch to :plan', {':plan': plan.name}) }} · {{ plan.price|price(current_currency) }}
+                    </button>
+                </form>
+                {% endfor %}
+            </div>
+        </div>
+        {% endif %}
     </div>
 
     <div class="mt-6 flex flex-wrap items-center gap-4">

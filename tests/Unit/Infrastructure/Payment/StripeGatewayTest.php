@@ -62,6 +62,48 @@ final class StripeGatewayTest extends TestCase
         self::assertSame('in_unit_1', $event['invoice_id']);
     }
 
+    public function testChangingThePlanUpdatesTheSubscriptionItemWithProration(): void
+    {
+        $requests = [];
+        $gateway  = new StripeGateway('sk_test_dummy', '', [], function (string $method, string $url, array $headers = [], ?string $body = null) use (&$requests): array {
+            $requests[] = ['method' => $method, 'path' => parse_url($url, PHP_URL_PATH), 'body' => $body];
+
+            $payload = $method === 'GET'
+                ? [
+                    'id'    => 'sub_unit_plan',
+                    'items' => ['data' => [[
+                        'id'    => 'si_unit_1',
+                        'price' => ['product' => 'prod_unit_1', 'recurring' => ['interval' => 'month']],
+                    ]]],
+                ]
+                : ['id' => 'sub_unit_plan', 'status' => 'active'];
+
+            return [
+                'ok'      => true,
+                'status'  => 200,
+                'body'    => (string) json_encode($payload),
+                'headers' => '',
+                'error'   => '',
+            ];
+        });
+
+        $result = $gateway->changeSubscriptionPlan('sub_unit_plan', 1999, 'EUR', 'monthly');
+
+        self::assertSame('sub_unit_plan', $result['id']);
+        self::assertSame('GET', $requests[0]['method']);
+        self::assertSame('/v1/subscriptions/sub_unit_plan', $requests[0]['path']);
+        self::assertSame('POST', $requests[1]['method']);
+
+        parse_str((string) $requests[1]['body'], $sent);
+
+        self::assertSame('si_unit_1', $sent['items'][0]['id']);
+        self::assertSame('1999', $sent['items'][0]['price_data']['unit_amount']);
+        self::assertSame('eur', $sent['items'][0]['price_data']['currency']);
+        self::assertSame('prod_unit_1', $sent['items'][0]['price_data']['product']);
+        self::assertSame('month', $sent['items'][0]['price_data']['recurring']['interval']);
+        self::assertSame('create_prorations', $sent['proration_behavior']);
+    }
+
     public function testCreatePaymentWithShippingAddress(): void
     {
         $gateway = new StripeGateway('sk_test_invalid_key');

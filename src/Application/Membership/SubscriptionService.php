@@ -470,6 +470,71 @@ final class SubscriptionService
         );
     }
 
+    /**
+     * Switch a running Stripe subscription to another recurring plan.
+     *
+     * The change applies immediately; Stripe prorates the unused time of the
+     * current period onto the next invoice, so no separate payment flow is
+     * needed here.
+     */
+    public function changePlan(int $userId, MembershipPlan $newPlan, int $amountCents, string $currency): void
+    {
+        $row = $this->findActiveByUserId($userId);
+        if ($row === null) {
+            throw new \RuntimeException('No active subscription found.');
+        }
+
+        if ((string) ($row['gateway'] ?? '') !== 'stripe' || $this->stripe === null) {
+            throw new \RuntimeException('Plan changes are only available for Stripe subscriptions.');
+        }
+
+        if (!in_array((string) ($row['status'] ?? ''), ['active', 'trialing'], true)) {
+            throw new \RuntimeException('This subscription can no longer change its plan.');
+        }
+
+        $currentPlan = $this->plans->findById((int) ($row['plan_id'] ?? 0));
+        if ($currentPlan === null) {
+            throw new \RuntimeException('The current plan could not be loaded.');
+        }
+
+        if ($currentPlan->getId() === $newPlan->getId()) {
+            throw new \RuntimeException('This is already your current plan.');
+        }
+
+        if ($newPlan->getInterval() === 'one_time') {
+            throw new \RuntimeException('One-time plans cannot be selected as a plan change.');
+        }
+
+        $this->stripe->changeSubscriptionPlan(
+            (string) $row['gateway_subscription_id'],
+            $amountCents,
+            strtoupper($currency),
+            $newPlan->getInterval(),
+        );
+
+        $this->db->update(
+            VL_DB_PREFIX . 'user_subscriptions',
+            [
+                'plan_id'    => $newPlan->getId(),
+                'updated_at' => (new \DateTimeImmutable())->format('Y-m-d H:i:s'),
+            ],
+            ['id' => (int) $row['id']],
+        );
+
+        $subscriber = $this->subscribers->findByUserId($userId);
+        if ($subscriber === null) {
+            return;
+        }
+
+        $this->removePlanTag($subscriber, $currentPlan);
+
+        if ((string) $row['status'] === 'trialing') {
+            $this->assignTrialTag($subscriber, $newPlan);
+        } else {
+            $this->assignPlanTag($subscriber, $newPlan);
+        }
+    }
+
     public function findActiveByUserId(int $userId): ?array
     {
         $row = $this->db->fetchAssociative(
