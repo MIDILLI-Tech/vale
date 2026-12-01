@@ -28,7 +28,22 @@ final class StripeGateway implements PaymentGatewayInterface
         private readonly string $webhookSecret = '',
         /** @var list<string> Explicit Stripe payment method types. Empty = automatic. */
         private readonly array $paymentMethodTypes = [],
+        /** @var null|\Closure(string, string, array<string>, ?string, int): array<string, mixed> $http */
+        private readonly ?\Closure $http = null,
     ) {
+    }
+
+    /**
+     * @param string[] $headers
+     * @return array{ok: bool, status: int, body: string, headers: string, error: string}
+     */
+    private function send(string $method, string $url, array $headers = [], ?string $body = null, int $timeout = 15): array
+    {
+        if ($this->http !== null) {
+            return ($this->http)($method, $url, $headers, $body, $timeout);
+        }
+
+        return HttpTransport::request($method, $url, $headers, $body, $timeout);
     }
 
     #[\Override]
@@ -629,7 +644,7 @@ final class StripeGateway implements PaymentGatewayInterface
             $headers[] = 'Content-Type: ' . $contentType;
         }
 
-        $http = HttpTransport::request(
+        $http = $this->send(
             $method,
             PaymentApiUrls::fromFile()->stripeBase() . $path,
             $headers,

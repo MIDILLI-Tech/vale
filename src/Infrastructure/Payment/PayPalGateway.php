@@ -24,8 +24,23 @@ final class PayPalGateway implements PaymentGatewayInterface
         private readonly string $returnUrl = '',
         private readonly string $cancelUrl = '',
         private readonly string $webhookId = '',
+        /** @var null|\Closure(string, string, array<string>, ?string, int): array<string, mixed> $http */
+        private readonly ?\Closure $http = null,
     ) {
         $this->baseUrl = PaymentApiUrls::fromFile()->paypalBase($sandbox);
+    }
+
+    /**
+     * @param string[] $headers
+     * @return array{ok: bool, status: int, body: string, headers: string, error: string}
+     */
+    private function send(string $method, string $url, array $headers = [], ?string $body = null, int $timeout = 15): array
+    {
+        if ($this->http !== null) {
+            return ($this->http)($method, $url, $headers, $body, $timeout);
+        }
+
+        return HttpTransport::request($method, $url, $headers, $body, $timeout);
     }
 
     public function getName(): string
@@ -52,7 +67,7 @@ final class PayPalGateway implements PaymentGatewayInterface
             ],
         ];
 
-        $http = HttpTransport::request(
+        $http = $this->send(
             'POST',
             $this->baseUrl . '/v2/checkout/orders',
             [
@@ -101,7 +116,7 @@ final class PayPalGateway implements PaymentGatewayInterface
         $token = $this->getAccessToken();
 
         // Capture the order
-        $http = HttpTransport::request(
+        $http = $this->send(
             'POST',
             $this->baseUrl . '/v2/checkout/orders/' . $paymentId . '/capture',
             [
@@ -146,7 +161,7 @@ final class PayPalGateway implements PaymentGatewayInterface
             return null;
         }
 
-        $http = HttpTransport::request(
+        $http = $this->send(
             'GET',
             $this->baseUrl . '/v2/checkout/orders/' . rawurlencode($paypalOrderId),
             [
@@ -198,7 +213,7 @@ final class PayPalGateway implements PaymentGatewayInterface
             $payload['note_to_payer'] = mb_substr($note, 0, 255);
         }
 
-        $http = HttpTransport::request(
+        $http = $this->send(
             'POST',
             $this->baseUrl . '/v2/payments/captures/' . rawurlencode($captureId) . '/refund',
             [
@@ -302,7 +317,7 @@ final class PayPalGateway implements PaymentGatewayInterface
             ],
         ];
 
-        $http = HttpTransport::request(
+        $http = $this->send(
             'POST',
             $this->baseUrl . '/v1/payments/billing-plans',
             [
@@ -360,7 +375,7 @@ final class PayPalGateway implements PaymentGatewayInterface
             'payer'         => ['payment_method' => 'paypal'],
         ];
 
-        $http = HttpTransport::request(
+        $http = $this->send(
             'POST',
             $this->baseUrl . '/v1/payments/billing-agreements',
             [
@@ -428,7 +443,7 @@ final class PayPalGateway implements PaymentGatewayInterface
         $token   = $this->getAccessToken();
         $payload = ['note' => 'Subscription cancelled by user.'];
 
-        $http = HttpTransport::request(
+        $http = $this->send(
             'POST',
             $this->baseUrl . '/v1/payments/billing-agreements/' . rawurlencode($agreementId) . '/cancel',
             [
@@ -452,7 +467,7 @@ final class PayPalGateway implements PaymentGatewayInterface
     {
         $token = $this->getAccessToken();
 
-        $http = HttpTransport::request(
+        $http = $this->send(
             'GET',
             $this->baseUrl . '/v1/payments/billing-agreements/' . rawurlencode($agreementId),
             [
@@ -488,7 +503,7 @@ final class PayPalGateway implements PaymentGatewayInterface
     {
         $token = $this->getAccessToken();
 
-        $http = HttpTransport::request(
+        $http = $this->send(
             'POST',
             $this->baseUrl . '/v1/payments/billing-agreements/' . rawurlencode($agreementToken) . '/agreement-execute',
             [
@@ -561,7 +576,7 @@ final class PayPalGateway implements PaymentGatewayInterface
             return false;
         }
 
-        $http = HttpTransport::request(
+        $http = $this->send(
             'POST',
             $this->baseUrl . '/v1/notifications/verify-webhook-signature',
             [
@@ -683,7 +698,7 @@ final class PayPalGateway implements PaymentGatewayInterface
      */
     private function apiPatch(string $url, string $token, array $patches): void
     {
-        $http = HttpTransport::request(
+        $http = $this->send(
             'PATCH',
             $url,
             [
@@ -708,7 +723,7 @@ final class PayPalGateway implements PaymentGatewayInterface
 
     private function getAccessToken(): string
     {
-        $http = HttpTransport::request(
+        $http = $this->send(
             'POST',
             $this->baseUrl . '/v1/oauth2/token',
             [
