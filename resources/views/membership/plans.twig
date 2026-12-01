@@ -26,26 +26,26 @@
     <div class="account-card {{ is_cancelling ? 'account-card-warning' : 'account-card-muted' }} mb-10 rounded-lg border p-6">
         <div class="flex flex-wrap items-center justify-between gap-4">
             <div>
-                <h2 class="account-text text-lg font-semibold {{ is_cancelling ? 'account-card-warning-text' : 'account-card-muted-text' }}">{{ __('Your Subscription') }}</h2>
+                <h2 class="account-text text-lg font-semibold">{{ __('Your Subscription') }}</h2>
                 {% if active_subscription.plan %}
-                    <p class="mt-2 {{ is_cancelling ? 'account-card-warning-text' : 'account-card-muted-text' }}">
-                    <strong>{{ active_subscription.plan.name }}</strong>
+                <p class="mt-2 text-sm account-text">
+                    <strong class="account-text font-semibold">{{ active_subscription.plan.name }}</strong>
                     {% if active_subscription.trial_ends_at %}
-                    &mdash; {{ __('Trial ends') }}: {% include 'partials/_vtime.twig' with {value: active_subscription.trial_ends_at, style: 'short'} %}
+                    <span class="mx-1">&mdash;</span>{{ __('Trial ends') }}: {% include 'partials/_vtime.twig' with {value: active_subscription.trial_ends_at, style: 'short'} %}
                     {% endif %}
                     {% if active_subscription.expires_at and active_subscription.status != 'trialing' %}
                     {% set expires_label = is_cancelling ? __('Access until') : ((active_subscription.plan and active_subscription.plan.interval != 'one_time') ? __('Next renewal') : __('Expires')) %}
-                    &mdash; {{ expires_label }}: {% include 'partials/_vtime.twig' with {value: active_subscription.expires_at, style: 'short'} %}
+                    <span class="mx-1">&mdash;</span>{{ expires_label }}: {% include 'partials/_vtime.twig' with {value: active_subscription.expires_at, style: 'short'} %}
                     {% endif %}
                 </p>
                 {% endif %}
-                <p class="mt-1 text-sm {{ is_cancelling ? 'account-card-warning-text' : 'account-card-muted-text' }}">{{ __('Status') }}:
+                <p class="mt-2 text-sm account-text">{{ __('Status') }}:
                     <span class="{{ status_classes[active_subscription.status]|default('account-badge-neutral') }} inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium">
                         {{ status_labels[active_subscription.status]|default(active_subscription.status|capitalize) }}
                     </span>
                 </p>
                 {% if is_cancelling and active_subscription.expires_at %}
-                <p class="mt-2 text-sm account-card-warning-text">{{ __('Your access will continue until') }} <strong>{% include 'partials/_vtime.twig' with {value: active_subscription.expires_at, style: 'short'} %}</strong>.</p>
+                <p class="mt-2 text-sm account-card-warning-text">{{ __('Your access will continue until') }} <strong class="account-card-warning-text">{% include 'partials/_vtime.twig' with {value: active_subscription.expires_at, style: 'short'} %}</strong>.</p>
                 {% endif %}
             </div>
             {% if not is_cancelling %}

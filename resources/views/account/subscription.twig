@@ -32,8 +32,8 @@
     <div class="{{ is_cancelling ? 'account-card-warning' : 'account-card-muted' }} rounded-lg border p-6">
         {% if sub.plan %}
         <div class="mb-4">
-            <h2 class="text-xl font-semibold {{ is_cancelling ? 'account-card-warning-text' : 'account-card-muted-text' }}">{{ sub.plan.name }}</h2>
-            <p class="mt-1 text-sm {{ is_cancelling ? 'account-card-warning-text' : 'account-card-muted-text' }}">
+            <h2 class="text-lg font-semibold account-text">{{ sub.plan.name }}</h2>
+            <p class="mt-1 text-sm account-text">
                 {{ sub.plan.price|price(current_currency) }} / {{ __(sub.plan.intervalLabel) }}
             </p>
         </div>
@@ -41,7 +41,7 @@
 
         <div class="space-y-2 text-sm">
             <div class="flex justify-between">
-                <span class="{{ is_cancelling ? 'account-card-warning-text' : 'account-card-muted-text' }}">{{ __('Status') }}</span>
+                <span class="account-text">{{ __('Status') }}</span>
                 <span>
                     <span class="{{ status_classes[sub.status]|default('account-badge-neutral') }} inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium">
                         {{ status_labels[sub.status]|default(sub.status|capitalize) }}
@@ -51,11 +51,11 @@
 
             {% if sub.trial_ends_at %}
             <div class="flex justify-between">
-                <span class="{{ is_cancelling ? 'account-card-warning-text' : 'account-card-muted-text' }}">{{ __('Trial ends') }}</span>
-                <span class="{{ is_cancelling ? 'account-card-warning-text' : 'account-card-muted-text' }}">{% include 'partials/_vtime.twig' with {value: sub.trial_ends_at, style: 'short'} %}</span>
+                <span class="account-text">{{ __('Trial ends') }}</span>
+                <span class="account-text">{% include 'partials/_vtime.twig' with {value: sub.trial_ends_at, style: 'short'} %}</span>
             </div>
             {% if sub.status == 'trialing' %}
-            <p class="text-xs {{ is_cancelling ? 'account-card-warning-text' : 'account-card-muted-text' }}">
+            <p class="text-sm account-text">
                 {{ __('The subscription renews automatically when the trial ends.') }}
             </p>
             {% endif %}
@@ -64,14 +64,14 @@
             {% if sub.expires_at and sub.status != 'trialing' %}
             {% set expires_label = is_cancelling ? __('Access until') : ((sub.plan and sub.plan.interval != 'one_time') ? __('Next renewal') : __('Expires')) %}
             <div class="flex justify-between">
-                <span class="{{ is_cancelling ? 'account-card-warning-text' : 'account-card-muted-text' }}">{{ expires_label }}</span>
-                <span class="font-medium {{ is_cancelling ? 'account-card-warning-text' : 'account-card-muted-text' }}">{% include 'partials/_vtime.twig' with {value: sub.expires_at, style: 'short'} %}</span>
+                <span class="account-text">{{ expires_label }}</span>
+                <span class="font-medium account-text">{% include 'partials/_vtime.twig' with {value: sub.expires_at, style: 'short'} %}</span>
             </div>
             {% endif %}
 
             <div class="flex justify-between">
-                <span class="{{ is_cancelling ? 'account-card-warning-text' : 'account-card-muted-text' }}">{{ __('Gateway') }}</span>
-                <span class="{{ is_cancelling ? 'account-card-warning-text' : 'account-card-muted-text' }}">{{ sub.gateway|capitalize }}</span>
+                <span class="account-text">{{ __('Gateway') }}</span>
+                <span class="account-text">{{ sub.gateway|capitalize }}</span>
             </div>
         </div>
 
