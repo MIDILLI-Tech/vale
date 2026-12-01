@@ -160,6 +160,71 @@ final class StripeSubscriptionWebhookTest extends TestCase
         self::assertSame('cancelled', $orderStatus);
     }
 
+    public function testAFailedProrationInvoiceRollsThePlanChangeBack(): void
+    {
+        $calls  = [];
+        $stripe = new \ValeApp\Infrastructure\Payment\StripeGateway(
+            'sk_test_webhook',
+            self::WEBHOOK_SECRET,
+            [],
+            function (string $method, string $url) use (&$calls): array {
+                $calls[] = $method . ' ' . parse_url($url, PHP_URL_PATH);
+
+                $body = $method === 'GET'
+                    ? ['id' => self::STRIPE_SUB_ID, 'items' => ['data' => [['id' => 'si_1', 'price' => ['product' => 'prod_1']]]]]
+                    : ['id' => self::STRIPE_SUB_ID, 'status' => 'active'];
+
+                return ['ok' => true, 'status' => 200, 'body' => (string) json_encode($body), 'headers' => '', 'error' => ''];
+            },
+        );
+
+        $container = $this->app->getContainer();
+        $container->set(\ValeApp\Infrastructure\Payment\StripeGateway::class, $stripe);
+        $container->set(\ValeApp\Application\Membership\SubscriptionService::class, new \ValeApp\Application\Membership\SubscriptionService(
+            $container->get(DbalConnection::class),
+            $container->get(\ValeApp\Domain\Newsletter\Repository\SubscriberRepositoryInterface::class),
+            $container->get(\ValeApp\Domain\Membership\Repository\PlanRepositoryInterface::class),
+            $stripe,
+            null,
+            null,
+        ));
+
+        $this->sendEvent($this->checkoutEvent());
+        self::assertSame('active', $this->subscriptionStatus());
+
+        $planA = $this->planId();
+        self::$db->insert(VL_DB_PREFIX . 'membership_plans', [
+            'name'          => 'Rollback Plan',
+            'slug'          => 'rollback-' . bin2hex(random_bytes(4)),
+            'price'         => '4.99',
+            'plan_interval' => 'monthly',
+            'gateway'       => 'stripe',
+            'tag'           => 'rollback-tag',
+            'is_active'     => 1,
+        ]);
+        $planB = (int) self::$db->lastInsertId();
+
+        self::$db->update(
+            VL_DB_PREFIX . 'user_subscriptions',
+            ['plan_id' => $planB, 'previous_plan_id' => $planA, 'plan_changed_at' => date('Y-m-d H:i:s')],
+            ['gateway_subscription_id' => self::STRIPE_SUB_ID],
+        );
+
+        $response = $this->sendEvent($this->invoiceFailedEvent(499));
+        self::assertSame(200, $response->getStatusCode());
+
+        self::assertSame($planA, (int) self::$db->fetchOne(
+            'SELECT plan_id FROM ' . VL_DB_PREFIX . 'user_subscriptions WHERE gateway_subscription_id = ?',
+            [self::STRIPE_SUB_ID],
+        ), 'The failed invoice must put the customer back on the old plan.');
+        self::assertNull(self::$db->fetchOne(
+            'SELECT previous_plan_id FROM ' . VL_DB_PREFIX . 'user_subscriptions WHERE gateway_subscription_id = ?',
+            [self::STRIPE_SUB_ID],
+        ));
+        self::assertContains('POST /v1/invoices/in_e2e_failed/void', $calls, 'The uncollectible invoice must not be retried at the new price.');
+        self::assertContains('POST /v1/subscriptions/' . self::STRIPE_SUB_ID, $calls);
+    }
+
     public function testInvoicePaidRenewalExtendsTheMembershipAndRecordsTheOrder(): void
     {
         $this->sendEvent($this->checkoutEvent());
@@ -274,6 +339,24 @@ final class StripeSubscriptionWebhookTest extends TestCase
     }
 
     /**
+     * @return array<string, mixed>
+     */
+    private function invoiceFailedEvent(int $amountDue): array
+    {
+        return [
+            'type' => 'invoice.payment_failed',
+            'data' => ['object' => [
+                'id'             => 'in_e2e_failed',
+                'subscription'   => self::STRIPE_SUB_ID,
+                'customer'       => 'cus_e2e_test',
+                'amount_due'     => $amountDue,
+                'currency'       => 'eur',
+                'billing_reason' => 'subscription_update',
+            ]],
+        ];
+    }
+
+    /**
      * @param array<string, mixed> $event
      * @return array{0: string, 1: string}
      */
@@ -343,6 +426,8 @@ final class StripeSubscriptionWebhookTest extends TestCase
 
         self::$db->executeStatement("DELETE FROM {$prefix}orders WHERE subscription_id = ?", [self::STRIPE_SUB_ID]);
         self::$db->executeStatement("DELETE FROM {$prefix}user_subscriptions WHERE gateway_subscription_id = ?", [self::STRIPE_SUB_ID]);
+        self::$db->executeStatement("DELETE FROM {$prefix}newsletter_subscriber_tags WHERE tag = ?", ['rollback-tag']);
+        self::$db->executeStatement("DELETE FROM {$prefix}membership_plans WHERE slug LIKE 'rollback-%'");
 
         $userId = $this->userId();
         self::assertGreaterThan(0, $userId, 'The seed must provide a user.');

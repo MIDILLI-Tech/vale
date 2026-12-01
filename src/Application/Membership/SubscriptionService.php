@@ -307,6 +307,8 @@ final class SubscriptionService
         if (in_array($status, ['cancelled', 'expired'], true)) {
             $data['pending_plan_id']           = null;
             $data['pending_plan_effective_at'] = null;
+            $data['previous_plan_id']          = null;
+            $data['plan_changed_at']           = null;
         }
 
         $this->db->update(
@@ -580,8 +582,10 @@ final class SubscriptionService
 
         $now  = new \DateTimeImmutable();
         $data = [
-            'plan_id'    => $newPlan->getId(),
-            'updated_at' => $now->format('Y-m-d H:i:s'),
+            'plan_id'          => $newPlan->getId(),
+            'previous_plan_id' => $currentPlan->getId(),
+            'plan_changed_at'  => $now->format('Y-m-d H:i:s'),
+            'updated_at'       => $now->format('Y-m-d H:i:s'),
         ];
 
         if ($endTrialNow) {
@@ -830,6 +834,97 @@ final class SubscriptionService
         }
     }
 
+    /**
+     * Revert the last plan change after the gateway could not collect its
+     * proration invoice. The Stripe item goes back to the previous plan so the
+     * retry is billed at the old price.
+     */
+    public function rollbackPlanChange(string $gatewaySubscriptionId, string $currency = '', ?string $invoiceId = null): bool
+    {
+        $row = $this->findByGatewayId($gatewaySubscriptionId);
+        if ($row === null) {
+            return false;
+        }
+
+        $previousPlanId = (int) ($row['previous_plan_id'] ?? 0);
+        if ($previousPlanId <= 0) {
+            return false;
+        }
+
+        $previous = $this->plans->findById($previousPlanId);
+        $current  = $this->plans->findById((int) ($row['plan_id'] ?? 0));
+
+        if ($previous === null) {
+            $this->db->update(
+                VL_DB_PREFIX . 'user_subscriptions',
+                ['previous_plan_id' => null, 'plan_changed_at' => null],
+                ['id' => (int) $row['id']],
+            );
+
+            return false;
+        }
+
+        if ((string) ($row['gateway'] ?? '') === 'stripe' && $this->stripe !== null) {
+            if ($invoiceId !== null && $invoiceId !== '') {
+                try {
+                    $this->stripe->voidInvoice($invoiceId);
+                } catch (\Throwable $e) {
+                    error_log('Plan rollback could not void the failed invoice: ' . $e->getMessage());
+                }
+            }
+
+            $currency = strtoupper($currency);
+            if ($currency === '') {
+                $currency = strtoupper((string) ($this->db->fetchOne(
+                    'SELECT ' . $this->db->quoteIdentifier('value') . ' FROM ' . VL_DB_PREFIX . 'settings'
+                    . ' WHERE ' . $this->db->quoteIdentifier('key') . ' = ? ORDER BY id DESC',
+                    ['currency'],
+                ) ?: 'USD'));
+            }
+
+            try {
+                $this->stripe->changeSubscriptionPlan(
+                    (string) $row['gateway_subscription_id'],
+                    (int) round((float) $previous->getPrice() * 100),
+                    $currency,
+                    $previous->getInterval(),
+                    $previous->getName(),
+                    false,
+                );
+            } catch (\Throwable $e) {
+                error_log('Plan rollback failed at Stripe: ' . $e->getMessage());
+
+                return false;
+            }
+        }
+
+        $this->db->update(
+            VL_DB_PREFIX . 'user_subscriptions',
+            [
+                'plan_id'          => $previous->getId(),
+                'previous_plan_id' => null,
+                'plan_changed_at'  => null,
+                'updated_at'       => (new \DateTimeImmutable())->format('Y-m-d H:i:s'),
+            ],
+            ['id' => (int) $row['id']],
+        );
+
+        $subscriber = $this->subscribers->findByUserId((int) ($row['user_id'] ?? 0));
+        if ($subscriber !== null) {
+            if ($current !== null) {
+                $this->removePlanTag($subscriber, $current);
+            }
+
+            if ((string) ($row['status'] ?? '') === 'trialing') {
+                $this->assignTrialTag($subscriber, $previous);
+            } else {
+                $this->assignPlanTag($subscriber, $previous);
+            }
+        }
+
+        return true;
+    }
+
     public function findActiveByUserId(int $userId): ?array
     {
         $row = $this->db->fetchAssociative(
@@ -928,6 +1023,8 @@ final class SubscriptionService
                 'cancelled_at'              => $now->format('Y-m-d H:i:s'),
                 'pending_plan_id'           => null,
                 'pending_plan_effective_at' => null,
+                'previous_plan_id'          => null,
+                'plan_changed_at'           => null,
                 'updated_at'                => $now->format('Y-m-d H:i:s'),
             ],
             ['id' => $subscriptionId],
@@ -1023,6 +1120,8 @@ final class SubscriptionService
                 'trial_ends_at'             => null,
                 'pending_plan_id'           => null,
                 'pending_plan_effective_at' => null,
+                'previous_plan_id'          => null,
+                'plan_changed_at'           => null,
                 'updated_at'                => $now->format('Y-m-d H:i:s'),
             ],
             ['id' => $subscriptionId],

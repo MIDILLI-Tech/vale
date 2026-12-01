@@ -13,6 +13,8 @@ final class AddPendingPlanChangeToSubscriptions extends AbstractMigration
         $this->table($p . 'user_subscriptions')
             ->addColumn('pending_plan_id', 'integer', ['null' => true, 'default' => null, 'signed' => false])
             ->addColumn('pending_plan_effective_at', 'datetime', ['null' => true, 'default' => null])
+            ->addColumn('previous_plan_id', 'integer', ['null' => true, 'default' => null, 'signed' => false])
+            ->addColumn('plan_changed_at', 'datetime', ['null' => true, 'default' => null])
             ->update();
     }
 }

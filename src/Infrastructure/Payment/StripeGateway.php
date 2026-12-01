@@ -374,6 +374,18 @@ final class StripeGateway implements PaymentGatewayInterface
             ];
         }
 
+        if ($type === 'invoice.payment_failed') {
+            return [
+                'event'           => 'invoice_failed',
+                'subscription_id' => $intent['subscription'] ?? '',
+                'customer'        => $intent['customer']     ?? '',
+                'amount_due'      => $intent['amount_due']   ?? 0,
+                'currency'        => strtoupper((string) ($intent['currency'] ?? '')),
+                'invoice_id'      => $intent['id']             ?? '',
+                'billing_reason'  => $intent['billing_reason'] ?? '',
+            ];
+        }
+
         return null; // Unhandled event type
     }
 
@@ -620,6 +632,13 @@ final class StripeGateway implements PaymentGatewayInterface
      *
      * @return array{id: string, status: string}
      */
+    public function voidInvoice(string $invoiceId): bool
+    {
+        $invoice = $this->apiRequest('POST', '/v1/invoices/' . rawurlencode($invoiceId) . '/void');
+
+        return ($invoice['status'] ?? '') === 'void';
+    }
+
     public function changeSubscriptionPlan(
         string $subscriptionId,
         int $amountCents,

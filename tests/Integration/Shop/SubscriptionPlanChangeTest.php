@@ -255,6 +255,57 @@ final class SubscriptionPlanChangeTest extends TestCase
         self::assertNotContains('plan-a-trial', $this->subscriberTags($userId));
     }
 
+    public function testAFailedInvoiceRollsThePlanBack(): void
+    {
+        [$userId, $planA, $planB] = $this->fixture();
+
+        $bodies = [];
+        $stripe = new StripeGateway('sk_test_rollback', '', [], function (string $method, string $url, array $headers = [], ?string $body = null) use (&$bodies): array {
+            if ($method === 'GET') {
+                return $this->respond([
+                    'id'    => self::GATEWAY_ID,
+                    'items' => ['data' => [['id' => 'si_rb', 'price' => ['product' => 'prod_rb']]]],
+                ]);
+            }
+
+            $bodies[] = (string) $body;
+
+            return $this->respond(['id' => self::GATEWAY_ID, 'status' => 'active']);
+        });
+
+        $container = $this->app->getContainer();
+        $service   = new SubscriptionService(
+            $container->get(DbalConnection::class),
+            $container->get(\ValeApp\Domain\Newsletter\Repository\SubscriberRepositoryInterface::class),
+            $container->get(PlanRepositoryInterface::class),
+            $stripe,
+            null,
+            null,
+        );
+
+        $service->createSubscription($userId, $planA, 'stripe', self::GATEWAY_ID, 'active');
+        $service->assignPlanTag($this->subscriber($userId), $planA);
+        $service->changePlan($userId, $planB, 1999, 'EUR');
+
+        self::assertSame($planA->getId(), (int) $this->subscriptionField('previous_plan_id'));
+
+        // Stripe could not collect the proration invoice for the new plan.
+        self::assertTrue($service->rollbackPlanChange(self::GATEWAY_ID, 'EUR'));
+
+        self::assertSame($planA->getId(), (int) $this->subscriptionField('plan_id'));
+        self::assertNull($this->subscriptionField('previous_plan_id'));
+
+        $tags = $this->subscriberTags($userId);
+        self::assertContains('plan-a-tag', $tags);
+        self::assertNotContains('plan-b-tag', $tags);
+
+        $rollbackBody = [];
+        parse_str((string) end($bodies), $rollbackBody);
+        self::assertSame('999', $rollbackBody['items'][0]['price_data']['unit_amount'] ?? null, 'The rollback must go back to the old price.');
+
+        self::assertFalse($service->rollbackPlanChange(self::GATEWAY_ID, 'EUR'), 'A second rollback has nothing to revert.');
+    }
+
     public function testAScheduledChangeUsesTheTrialEndDate(): void
     {
         [$userId, $planA, $planB] = $this->fixture();

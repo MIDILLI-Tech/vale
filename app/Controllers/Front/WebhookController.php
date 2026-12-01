@@ -117,7 +117,7 @@ final class WebhookController
 
         try {
             $eventType = $event['event'] ?? '';
-            if (in_array($eventType, ['subscription_updated', 'subscription_deleted', 'checkout_session_completed', 'invoice_paid'], true)) {
+            if (in_array($eventType, ['subscription_updated', 'subscription_deleted', 'checkout_session_completed', 'invoice_paid', 'invoice_failed'], true)) {
                 if ($this->subscriptionService !== null) {
                     $this->processSubscriptionEvent($event);
                 }
@@ -326,6 +326,16 @@ final class WebhookController
                 if ($plan !== null && $subscriber !== null) {
                     $this->subscriptionService->removePlanTag($subscriber, $plan);
                 }
+            }
+        } elseif ($type === 'invoice_failed') {
+            // The proration invoice of a plan change could not be collected:
+            // put the customer back on the plan they were paying for.
+            if ($this->subscriptionService !== null && $subId !== '') {
+                $this->subscriptionService->rollbackPlanChange(
+                    $subId,
+                    strtoupper((string) ($event['currency'] ?? '')),
+                    (string) ($event['invoice_id'] ?? ''),
+                );
             }
         } elseif ($type === 'invoice_paid') {
             $userId = (int) ($subRow['user_id'] ?? 0);

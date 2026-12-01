@@ -62,6 +62,46 @@ final class StripeGatewayTest extends TestCase
         self::assertSame('in_unit_1', $event['invoice_id']);
     }
 
+    public function testVoidInvoicePostsToTheVoidEndpoint(): void
+    {
+        $requests = [];
+        $gateway  = new StripeGateway('sk_test_dummy', '', [], function (string $method, string $url) use (&$requests): array {
+            $requests[] = $method . ' ' . parse_url($url, PHP_URL_PATH);
+
+            return ['ok' => true, 'status' => 200, 'body' => (string) json_encode(['id' => 'in_void', 'status' => 'void']), 'headers' => '', 'error' => ''];
+        });
+
+        self::assertTrue($gateway->voidInvoice('in_void'));
+        self::assertSame(['POST /v1/invoices/in_void/void'], $requests);
+    }
+
+    public function testInvoicePaymentFailedMapsToTheInvoiceFailedEvent(): void
+    {
+        $gateway = new StripeGateway('sk_test_dummy', 'whsec_unit_test');
+        $payload = (string) json_encode([
+            'type' => 'invoice.payment_failed',
+            'data' => ['object' => [
+                'id'             => 'in_unit_failed',
+                'subscription'   => 'sub_unit_1',
+                'customer'       => 'cus_unit_1',
+                'amount_due'     => 499,
+                'currency'       => 'eur',
+                'billing_reason' => 'subscription_update',
+            ]],
+        ]);
+        $timestamp = time();
+        $signature = 't=' . $timestamp . ',v1=' . hash_hmac('sha256', $timestamp . '.' . $payload, 'whsec_unit_test');
+
+        $event = $gateway->handleWebhook($payload, $signature);
+
+        self::assertIsArray($event);
+        self::assertSame('invoice_failed', $event['event']);
+        self::assertSame('sub_unit_1', $event['subscription_id']);
+        self::assertSame(499, $event['amount_due']);
+        self::assertSame('EUR', $event['currency']);
+        self::assertSame('subscription_update', $event['billing_reason']);
+    }
+
     public function testChangingThePlanUpdatesTheSubscriptionItemWithProration(): void
     {
         $requests = [];
