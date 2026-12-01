@@ -41,6 +41,40 @@
     {# LEFT COLUMN #}
     <div class="xl:col-span-2 space-y-6">
 
+        {% if order_withdrawals is defined and order_withdrawals|length > 0 %}
+        {% set withdrawal_status_labels = {
+            pending:   __('Pending'),
+            accepted:  __('Accepted'),
+            rejected:  __('Rejected'),
+            completed: __('Completed')
+        } %}
+        {% set withdrawal_status_classes = {
+            pending:   'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300',
+            accepted:  'bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-300',
+            rejected:  'bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300',
+            completed: 'bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-300'
+        } %}
+        <div class="rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-900/20 p-4">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <p class="text-sm font-semibold text-amber-900 dark:text-amber-200">{{ __('Withdrawal declared for this order') }}</p>
+                <a href="{{ url('/admin/withdrawals') }}" class="text-xs font-medium underline text-amber-900 dark:text-amber-200">{{ __('All withdrawals') }}</a>
+            </div>
+            <ul class="mt-2 space-y-2">
+                {% for declaration in order_withdrawals %}
+                <li class="flex flex-wrap items-center gap-3 text-sm text-amber-900 dark:text-amber-100">
+                    <a href="{{ url('/admin/withdrawals/' ~ declaration.id) }}" class="font-mono text-xs font-semibold underline">{{ declaration.reference }}</a>
+                    <span class="text-xs">{{ declaration.createdAt ? declaration.createdAt|date('Y-m-d H:i') : '—' }}</span>
+                    <span class="inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold {{ withdrawal_status_classes[declaration.status]|default('bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300') }}">
+                        {{ withdrawal_status_labels[declaration.status]|default(declaration.status|capitalize) }}
+                    </span>
+                    <a href="{{ url('/admin/withdrawals/' ~ declaration.id) }}" class="text-xs font-medium underline">{{ __('Open') }}</a>
+                </li>
+                {% endfor %}
+            </ul>
+            <p class="mt-2 text-xs text-amber-800 dark:text-amber-200">{{ __('The order status stays unchanged: accepting or rejecting the declaration happens in the withdrawals list.') }}</p>
+        </div>
+        {% endif %}
+
         {# Items #}
         <div class="rounded-xl border dark:border-gray-800 bg-white dark:bg-gray-900 dark:bg-gray-900 shadow-xs overflow-x-auto">
             <div class="px-6 py-4 border-b bg-gray-50 dark:bg-gray-800/50 font-semibold text-sm text-gray-700 dark:text-gray-300">{{ __('Order Items') }}</div>

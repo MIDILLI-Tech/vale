@@ -28,6 +28,7 @@ use ValeApp\Domain\Shop\Repository\DownloadRepositoryInterface;
 use ValeApp\Domain\Shop\Repository\OrderLogRepositoryInterface;
 use ValeApp\Domain\Shop\Repository\OrderRepositoryInterface;
 use ValeApp\Domain\Shop\Repository\ProductRepositoryInterface;
+use ValeApp\Domain\Shop\Repository\WithdrawalRequestRepositoryInterface;
 use ValeApp\Infrastructure\Cache\AdminSearchCache;
 use ValeApp\Infrastructure\Payment\CheckoutComGateway;
 use ValeApp\Infrastructure\Payment\MollieGateway;
@@ -70,6 +71,7 @@ final class OrderController
         private readonly ?SubscriptionService $subscriptionService = null,
         private readonly ?BankTransferDetailsService $bankTransferDetails = null,
         private readonly ?AdminSearchCache $searchCache = null,
+        private readonly ?WithdrawalRequestRepositoryInterface $withdrawals = null,
     ) {
     }
 
@@ -258,6 +260,7 @@ final class OrderController
             'withdrawal_deadline'           => $withdrawalDeadline,
             'withdrawal_deadline_estimated' => !$order->hasConfirmedDelivery(),
             'withdrawal_days'               => $withdrawalDays,
+            'order_withdrawals'             => $this->withdrawals?->findAll(new Pagination(1, 20), ['order_id' => (int) $order->getId()]) ?? [],
             'invoice_version_map'           => $versionMap,
             'status_labels'                 => OrderStatus::STATUSES,
             'payment_methods'               => $this->availablePaymentMethods(),

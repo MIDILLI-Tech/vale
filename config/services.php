@@ -1894,7 +1894,8 @@ return [
         ->constructorParameter('twoCheckoutGateway', get(TwoCheckoutGateway::class))
         ->constructorParameter('checkoutComGateway', get(CheckoutComGateway::class))
         ->constructorParameter('subscriptionService', get(SubscriptionService::class))
-        ->constructorParameter('bankTransferDetails', get(BankTransferDetailsService::class)),
+        ->constructorParameter('bankTransferDetails', get(BankTransferDetailsService::class))
+        ->constructorParameter('withdrawals', get(WithdrawalRequestRepositoryInterface::class)),
 
     // Order status / tracking orchestration shared by admin panel and REST API
     OrderStatusEffects::class => autowire()

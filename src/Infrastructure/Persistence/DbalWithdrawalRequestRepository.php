@@ -167,6 +167,13 @@ final class DbalWithdrawalRequestRepository implements WithdrawalRequestReposito
             $types[]      = ParameterType::STRING;
         }
 
+        $orderId = (int) ($filters['order_id'] ?? 0);
+        if ($orderId > 0) {
+            $conditions[] = 'order_id = ?';
+            $params[]     = $orderId;
+            $types[]      = ParameterType::INTEGER;
+        }
+
         $search = trim((string) ($filters['search'] ?? ''));
         if ($search !== '') {
             $conditions[] = '(reference LIKE ? OR order_number LIKE ? OR customer_email LIKE ? OR customer_name LIKE ?)';
