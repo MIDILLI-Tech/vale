@@ -87,7 +87,7 @@ final class StripeGatewayTest extends TestCase
             ];
         });
 
-        $result = $gateway->changeSubscriptionPlan('sub_unit_plan', 1999, 'EUR', 'monthly');
+        $result = $gateway->changeSubscriptionPlan('sub_unit_plan', 1999, 'EUR', 'monthly', 'Pro Plan');
 
         self::assertSame('sub_unit_plan', $result['id']);
         self::assertSame('GET', $requests[0]['method']);
@@ -99,9 +99,29 @@ final class StripeGatewayTest extends TestCase
         self::assertSame('si_unit_1', $sent['items'][0]['id']);
         self::assertSame('1999', $sent['items'][0]['price_data']['unit_amount']);
         self::assertSame('eur', $sent['items'][0]['price_data']['currency']);
-        self::assertSame('prod_unit_1', $sent['items'][0]['price_data']['product']);
+        self::assertSame('Pro Plan', $sent['items'][0]['price_data']['product_data']['name']);
+        self::assertArrayNotHasKey('product', $sent['items'][0]['price_data'], 'An archived product would block the change.');
         self::assertSame('month', $sent['items'][0]['price_data']['recurring']['interval']);
         self::assertSame('create_prorations', $sent['proration_behavior']);
+    }
+
+    public function testChangingToAFreePlanIsRejected(): void
+    {
+        $gateway = new StripeGateway('sk_test_dummy', '', [], static fn (): array => [
+            'ok'      => true,
+            'status'  => 200,
+            'body'    => (string) json_encode([
+                'id'    => 'sub_free_plan',
+                'items' => ['data' => [['id' => 'si_free', 'price' => ['product' => 'prod_free']]]],
+            ]),
+            'headers' => '',
+            'error'   => '',
+        ]);
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('Free plans cannot be selected');
+
+        $gateway->changeSubscriptionPlan('sub_free_plan', 0, 'EUR', 'monthly', 'Free Plan');
     }
 
     public function testCreatePaymentWithShippingAddress(): void

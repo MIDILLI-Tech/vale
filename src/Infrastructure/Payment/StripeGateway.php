@@ -625,6 +625,7 @@ final class StripeGateway implements PaymentGatewayInterface
         int $amountCents,
         string $currency,
         string $interval,
+        string $planName,
         string $prorationBehavior = 'create_prorations',
     ): array {
         $current = $this->apiRequest('GET', '/v1/subscriptions/' . rawurlencode($subscriptionId));
@@ -634,8 +635,9 @@ final class StripeGateway implements PaymentGatewayInterface
             throw new \RuntimeException('Stripe subscription has no item to update.');
         }
 
-        $product   = $item['price']['product'] ?? '';
-        $productId = is_array($product) ? (string) ($product['id'] ?? '') : (string) $product;
+        if ($amountCents <= 0) {
+            throw new \RuntimeException('Free plans cannot be selected as a Stripe plan change.');
+        }
 
         $stripeInterval = match ($interval) {
             'daily'  => 'day',
@@ -644,14 +646,15 @@ final class StripeGateway implements PaymentGatewayInterface
             default  => 'month',
         };
 
+        // The current item's product may be archived in Stripe, which blocks
+        // any new price on it. An inline product keeps the change possible and
+        // shows the plan name on the invoice.
         $priceData = [
-            'currency'    => strtolower($currency),
-            'unit_amount' => $amountCents,
-            'recurring'   => ['interval' => $stripeInterval, 'interval_count' => 1],
+            'currency'     => strtolower($currency),
+            'unit_amount'  => $amountCents,
+            'recurring'    => ['interval' => $stripeInterval, 'interval_count' => 1],
+            'product_data' => ['name' => $planName],
         ];
-        if ($productId !== '') {
-            $priceData['product'] = $productId;
-        }
 
         $result = $this->apiRequest(
             'POST',

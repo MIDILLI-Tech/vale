@@ -53,12 +53,14 @@ final class SubscriptionService
             'updated_at'              => $now->format('Y-m-d H:i:s'),
         ]);
 
+        $subscriptionId = (int) $this->db->lastInsertId();
+
         $this->db->executeStatement(
             'UPDATE ' . VL_DB_PREFIX . 'user_subscriptions SET pending_plan_id = NULL, pending_plan_effective_at = NULL WHERE user_id = ? AND pending_plan_id IS NOT NULL',
             [$userId],
         );
 
-        return (int) $this->db->lastInsertId();
+        return $subscriptionId;
     }
 
     private function calculateExpiresAt(MembershipPlan $plan, \DateTimeImmutable $from): ?\DateTimeImmutable
@@ -504,6 +506,10 @@ final class SubscriptionService
             if ($plan->getId() === $currentPlanId || $plan->getInterval() === 'one_time') {
                 continue;
             }
+
+            if ((float) $plan->getPrice() <= 0) {
+                continue;
+            }
             $options[] = $plan;
         }
 
@@ -545,11 +551,16 @@ final class SubscriptionService
             throw new \RuntimeException('One-time plans cannot be selected as a plan change.');
         }
 
+        if ($amountCents <= 0) {
+            throw new \RuntimeException('Free plans cannot be selected as a plan change.');
+        }
+
         $this->stripe->changeSubscriptionPlan(
             (string) $row['gateway_subscription_id'],
             $amountCents,
             strtoupper($currency),
             $newPlan->getInterval(),
+            $newPlan->getName(),
         );
 
         $this->db->update(
@@ -621,6 +632,10 @@ final class SubscriptionService
 
         if ($newPlan->getInterval() === 'one_time') {
             throw new \RuntimeException('One-time plans cannot be selected as a plan change.');
+        }
+
+        if ((float) $newPlan->getPrice() <= 0) {
+            throw new \RuntimeException('Free plans cannot be selected as a plan change.');
         }
 
         $effectiveAt = $this->planChangeEffectiveAt($row);
