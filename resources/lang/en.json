@@ -4012,6 +4012,7 @@
     "The new version of plugin :slug requests capabilities the installed version does not declare:": "The new version of plugin :slug requests capabilities the installed version does not declare:",
     "The online withdrawal form and how long withdrawal declarations are kept are managed under": "The online withdrawal form and how long withdrawal declarations are kept are managed under",
     "The order has been cancelled.": "The order has been cancelled.",
+    "The payment provider could not be reached, so the contract was not cancelled. Please try again in a few minutes or contact us.": "The payment provider could not be reached, so the contract was not cancelled. Please try again in a few minutes or contact us.",
     "The progressive web app needs a site logo. Select one under General → Site first.": "The progressive web app needs a site logo. Select one under General → Site first.",
     "The reason is too long.": "The reason is too long.",
     "The regular withdrawal period has passed. You can still submit the declaration and we will review it.": "The regular withdrawal period has passed. You can still submit the declaration and we will review it.",

@@ -367,7 +367,7 @@ final class SubscriptionService
      * number and the customer email instead of a session. Already cancelled
      * agreements are left untouched so a repeated declaration stays harmless.
      */
-    public function cancelByGatewayId(string $gatewaySubscriptionId): bool
+    public function cancelByGatewayId(string $gatewaySubscriptionId, bool $failOnGatewayError = true): bool
     {
         if ($gatewaySubscriptionId === '') {
             return false;
@@ -382,7 +382,7 @@ final class SubscriptionService
             return true;
         }
 
-        $this->cancelSubscriptionRow($row);
+        $this->cancelSubscriptionRow($row, $failOnGatewayError);
 
         return true;
     }
@@ -400,7 +400,7 @@ final class SubscriptionService
         }
     }
 
-    private function cancelSubscriptionRow(array $row): void
+    private function cancelSubscriptionRow(array $row, bool $failOnGatewayError = false): void
     {
         $subscriptionId = (int) $row['id'];
         $gatewayId      = (string) ($row['gateway_subscription_id'] ?? '');
@@ -425,6 +425,12 @@ final class SubscriptionService
                 }
             } catch (\Throwable $e) {
                 error_log('Failed to cancel subscription at gateway: ' . $e->getMessage());
+
+                // Self-service callers must not report a cancellation the
+                // gateway never received: billing would continue silently.
+                if ($failOnGatewayError) {
+                    throw new \RuntimeException('Gateway cancellation failed: ' . $e->getMessage(), 0, $e);
+                }
             }
         }
 

@@ -65,11 +65,10 @@
                   x-data="{ running: false }" @submit="running = true">
                 {{ csrf_field() }}
                 <button type="submit" :disabled="running"
-                        :title="running ? '{{ __('Running…')|e('js') }}' : '{{ __('Runs the cleanup immediately with the saved values; it does not change them.')|e('js') }}'"
                         title="{{ __('Runs the cleanup immediately with the saved values; it does not change them.') }}"
                         class="inline-flex items-center gap-1.5 rounded-lg border border-gray-400 bg-gray-100 px-3 py-1.5 text-sm font-medium text-gray-800 transition-colors hover:bg-gray-200 disabled:cursor-wait disabled:opacity-60 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700">
                     <span class="vl-icon-refresh" :class="running ? 'vl-icon-spin' : ''"></span>
-                    <span x-text="running ? '{{ __('Running…')|e('js') }}' : '{{ __('Run Retention Now')|e('js') }}'">{{ __('Run Retention Now') }}</span>
+                    <span>{{ __('Run Retention Now') }}</span>
                 </button>
             </form>
             {% if cronConfig.cron_mode|default('none') == 'none' %}

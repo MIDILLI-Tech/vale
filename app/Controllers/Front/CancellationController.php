@@ -82,7 +82,19 @@ final class CancellationController
 
         $alreadyCancelled = in_array((string) ($subscription['status'] ?? ''), ['cancelling', 'cancelled'], true);
         if (!$alreadyCancelled) {
-            $this->subscriptions->cancelByGatewayId($gatewaySubId);
+            try {
+                $this->subscriptions->cancelByGatewayId($gatewaySubId);
+            } catch (\Throwable $e) {
+                error_log('[Cancellation] Gateway cancellation failed for ' . $old['order_number'] . ': ' . $e->getMessage());
+
+                // Never confirm a cancellation the payment provider did not
+                // receive: the subscription would keep billing.
+                return $this->render($response->withStatus(502), [
+                    'errors'       => [__('The payment provider could not be reached, so the contract was not cancelled. Please try again in a few minutes or contact us.')],
+                    'old'          => $old,
+                    'confirmation' => null,
+                ]);
+            }
         }
 
         $subscription = $this->subscriptions->findByGatewayId($gatewaySubId) ?? $subscription;
