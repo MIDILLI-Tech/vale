@@ -243,7 +243,7 @@
                         </select>
                     </div>
                 </div>
-                <button type="submit" class="w-full rounded-lg bg-gray-900 dark:bg-gray-700 px-4 py-2 text-sm font-medium text-white hover:bg-gray-800 dark:hover:bg-gray-600">{{ __('Save Billing Details') }}</button>
+                <button type="submit" class="w-full rounded-lg px-4 py-2 text-sm font-medium bg-gray-900 text-white hover:bg-gray-800 dark:bg-gray-800 dark:hover:bg-gray-600">{{ __('Save Billing Details') }}</button>
             </form>
 
             {% if b.checkout_form is defined and b.checkout_form.fields is defined and b.checkout_form.fields|length > 0 %}
@@ -350,7 +350,7 @@
                         <input type="text" name="shipping_phone" value="{{ s.phone|default('') }}" class="w-full rounded-lg border-gray-300 dark:border-gray-700 text-sm">
                     </div>
                 </div>
-                <button type="submit" class="w-full rounded-lg bg-gray-900 dark:bg-gray-700 px-4 py-2 text-sm font-medium text-white hover:bg-gray-800 dark:hover:bg-gray-600">{{ __('Save Shipping Details') }}</button>
+                <button type="submit" class="w-full rounded-lg px-4 py-2 text-sm font-medium bg-gray-900 text-white hover:bg-gray-800 dark:bg-gray-800 dark:hover:bg-gray-600">{{ __('Save Shipping Details') }}</button>
             </form>
         </div>
 
@@ -534,7 +534,7 @@
                     {% endfor %}
                 </select>
                 <button type="submit"
-                        class="w-full rounded-lg bg-gray-900 dark:bg-gray-700 px-4 py-2 text-sm font-medium text-white hover:bg-gray-800 dark:hover:bg-gray-600">{{ __('Update Status') }}</button>
+                        class="w-full rounded-lg px-4 py-2 text-sm font-medium bg-gray-900 text-white hover:bg-gray-800 dark:bg-gray-800 dark:hover:bg-gray-600">{{ __('Update Status') }}</button>
             </form>
         </div>
 
@@ -550,7 +550,7 @@
                 </select>
                 <p class="text-xs text-gray-500 dark:text-gray-400">{{ __('Online gateways generate a payment link; Bank Transfer generates an instructions link with your account details.') }}</p>
                 <button type="submit"
-                        class="w-full rounded-lg bg-gray-900 dark:bg-gray-700 px-4 py-2 text-sm font-medium text-white hover:bg-gray-800 dark:hover:bg-gray-600">{{ __('Update Payment Method') }}</button>
+                        class="w-full rounded-lg px-4 py-2 text-sm font-medium bg-gray-900 text-white hover:bg-gray-800 dark:bg-gray-800 dark:hover:bg-gray-600">{{ __('Update Payment Method') }}</button>
             </form>
         </div>
 
@@ -666,7 +666,7 @@
                 </template>
                 <div class="flex gap-2">
                     <button type="submit" name="notify" value="0"
-                            class="flex-1 rounded-lg bg-gray-900 dark:bg-gray-700 px-4 py-2 text-sm font-medium text-white hover:bg-gray-800 dark:hover:bg-gray-600">{{ __('Save') }}</button>
+                            class="flex-1 rounded-lg px-4 py-2 text-sm font-medium bg-gray-900 text-white hover:bg-gray-800 dark:bg-gray-800 dark:hover:bg-gray-600">{{ __('Save') }}</button>
                     <button type="submit" name="notify" value="1"
                             class="flex-1 rounded-lg bg-sky-600 dark:bg-sky-700 px-4 py-2 text-sm font-medium text-white hover:bg-sky-700 dark:hover:bg-sky-800"
                             onclick="return confirm('{{ __('Send tracking notification to the customer?') }}')">

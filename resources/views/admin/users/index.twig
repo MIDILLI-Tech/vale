@@ -65,13 +65,13 @@
     <div class="flex items-center gap-3">
         {% if 'users.create' in user_permissions %}
         <button type="button" @click="openAdd()"
-           class="rounded-lg bg-gray-900 px-4 py-2 text-sm font-medium text-white hover:bg-gray-800">
+           class="rounded-lg px-4 py-2 text-sm font-medium bg-gray-900 text-white hover:bg-gray-800 dark:bg-gray-800 dark:hover:bg-gray-600">
             {{ __('Create User') }}
         </button>
         {% endif %}
         {% if 'roles.manage' in user_permissions %}
         <a href="{{ url('/admin/roles') }}"
-           class="rounded-lg bg-gray-900 px-4 py-2 text-sm font-medium text-white hover:bg-gray-800">
+           class="rounded-lg px-4 py-2 text-sm font-medium bg-gray-900 text-white hover:bg-gray-800 dark:bg-gray-800 dark:hover:bg-gray-600">
             {{ __('Roles') }}
         </a>
         {% endif %}
@@ -230,8 +230,8 @@
                         ]" :key="roleMeta.slug">
                             <button type="button" @click="pick(roleMeta.slug)"
                                     :class="isSelected(roleMeta.slug)
-                                        ? 'rounded-full bg-gray-900 px-3.5 py-1.5 text-xs font-medium text-white border border-gray-900'
-                                        : 'rounded-full bg-gray-100 px-3.5 py-1.5 text-xs font-medium text-gray-700 border border-gray-200 hover:bg-gray-200'"
+                                        ? 'rounded-full bg-gray-900 px-3.5 py-1.5 text-xs font-medium text-white border border-gray-900 dark:bg-gray-700 dark:border-gray-500'
+                                        : 'rounded-full bg-gray-100 px-3.5 py-1.5 text-xs font-medium text-gray-700 border border-gray-200 hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-300 dark:border-gray-700 dark:hover:bg-gray-700'"
                                     x-text="roleMeta.name"></button>
                         </template>
                     </div>
@@ -264,7 +264,7 @@
             <div class="vl-modal-actions">
                 <button type="button" @click="addOpen = false" class="rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800/50">{{ __('Cancel') }}</button>
                 <button type="submit" :disabled="!pwOk || pw !== pw2"
-                        class="rounded-lg bg-gray-900 px-4 py-2 text-sm font-medium text-white hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-50">{{ __('Save') }}</button>
+                        class="rounded-lg px-4 py-2 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50 bg-gray-900 text-white hover:bg-gray-800 dark:bg-gray-800 dark:hover:bg-gray-600">{{ __('Save') }}</button>
             </div>
         </form>
     </div>
@@ -330,8 +330,8 @@
                         ]" :key="roleMeta.slug">
                             <button type="button" @click="pick(roleMeta.slug)"
                                     :class="isSelected(roleMeta.slug)
-                                        ? 'rounded-full bg-gray-900 px-3.5 py-1.5 text-xs font-medium text-white border border-gray-900'
-                                        : 'rounded-full bg-gray-100 px-3.5 py-1.5 text-xs font-medium text-gray-700 border border-gray-200 hover:bg-gray-200'"
+                                        ? 'rounded-full bg-gray-900 px-3.5 py-1.5 text-xs font-medium text-white border border-gray-900 dark:bg-gray-700 dark:border-gray-500'
+                                        : 'rounded-full bg-gray-100 px-3.5 py-1.5 text-xs font-medium text-gray-700 border border-gray-200 hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-300 dark:border-gray-700 dark:hover:bg-gray-700'"
                                     x-text="roleMeta.name"></button>
                         </template>
                     </div>
@@ -415,7 +415,7 @@
             </div>
             <div class="vl-modal-actions">
                 <button type="button" @click="closeEdit()" class="rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800/50">{{ __('Cancel') }}</button>
-                <button type="submit" class="rounded-lg bg-gray-900 px-4 py-2 text-sm font-medium text-white hover:bg-gray-800">{{ __('Save') }}</button>
+                <button type="submit" class="rounded-lg px-4 py-2 text-sm font-medium bg-gray-900 text-white hover:bg-gray-800 dark:bg-gray-800 dark:hover:bg-gray-600">{{ __('Save') }}</button>
             </div>
         </form>
     </div>

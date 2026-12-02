@@ -487,7 +487,7 @@
                     <input type="hidden" name="slug" :value="slug">
                     <input type="hidden" name="action" value="enable">
                     <button type="submit" :disabled="loading || error !== ''"
-                            class="rounded-md bg-gray-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-gray-700 dark:hover:bg-gray-600">
+                            class="rounded-md px-3 py-1.5 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50 bg-gray-900 text-white hover:bg-gray-800 dark:bg-gray-800 dark:hover:bg-gray-600">
                         {{ __('Enable') }}
                     </button>
                 </form>
@@ -585,7 +585,7 @@
                 </button>
                 <button type="button" @click="confirm()"
                         :disabled="loading || error !== ''"
-                        class="rounded-md bg-gray-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-gray-700 dark:hover:bg-gray-600">
+                        class="rounded-md px-3 py-1.5 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50 bg-gray-900 text-white hover:bg-gray-800 dark:bg-gray-800 dark:hover:bg-gray-600">
                     {{ __('Enable') }}
                 </button>
             </div>

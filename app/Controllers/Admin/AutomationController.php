@@ -98,7 +98,7 @@ final class AutomationController
 
         $this->saveStepsFromRequest($body, $sequence->getId());
 
-        $this->session->flash('success', $this->translator->get('Automation sequence created.'));
+        $this->session->flash('success', $this->translator->get('Automation created.'));
         return $response->withHeader('Location', '/admin/newsletter/automations')->withStatus(302);
     }
 
@@ -108,7 +108,7 @@ final class AutomationController
     {
         $sequence = $this->automations->findSequenceById((int) $args['id']);
         if ($sequence === null) {
-            $this->session->flash('error', $this->translator->get('Sequence not found.'));
+            $this->session->flash('error', $this->translator->get('Automation not found.'));
             return $response->withHeader('Location', '/admin/newsletter/automations')->withStatus(302);
         }
 
@@ -128,7 +128,7 @@ final class AutomationController
     {
         $sequence = $this->automations->findSequenceById((int) $args['id']);
         if ($sequence === null) {
-            $this->session->flash('error', $this->translator->get('Sequence not found.'));
+            $this->session->flash('error', $this->translator->get('Automation not found.'));
             return $response->withHeader('Location', '/admin/newsletter/automations')->withStatus(302);
         }
 
@@ -156,7 +156,7 @@ final class AutomationController
         $this->automations->deleteStepsBySequenceId($sequence->getId());
         $this->saveStepsFromRequest($body, $sequence->getId());
 
-        $this->session->flash('success', $this->translator->get('Automation sequence updated.'));
+        $this->session->flash('success', $this->translator->get('Automation updated.'));
         return $response->withHeader('Location', '/admin/newsletter/automations')->withStatus(302);
     }
 
@@ -166,7 +166,7 @@ final class AutomationController
     {
         $original = $this->automations->findSequenceById((int) $args['id']);
         if ($original === null) {
-            $this->session->flash('error', $this->translator->get('Sequence not found.'));
+            $this->session->flash('error', $this->translator->get('Automation not found.'));
             return $response->withHeader('Location', '/admin/newsletter/automations')->withStatus(302);
         }
 
@@ -193,7 +193,7 @@ final class AutomationController
             $this->automations->saveStep($newStep);
         }
 
-        $this->session->flash('success', $this->translator->get('Automation sequence cloned.'));
+        $this->session->flash('success', $this->translator->get('Automation cloned.'));
         return $response->withHeader('Location', '/admin/newsletter/automations')->withStatus(302);
     }
 
@@ -204,7 +204,7 @@ final class AutomationController
         $this->automations->deleteStepsBySequenceId((int) $args['id']);
         $this->automations->deleteSequence((int) $args['id']);
 
-        $this->session->flash('success', $this->translator->get('Automation sequence deleted.'));
+        $this->session->flash('success', $this->translator->get('Automation deleted.'));
         return $response->withHeader('Location', '/admin/newsletter/automations')->withStatus(302);
     }
 
@@ -214,7 +214,7 @@ final class AutomationController
     {
         $sequence = $this->automations->findSequenceById((int) $args['id']);
         if ($sequence === null) {
-            $this->session->flash('error', $this->translator->get('Sequence not found.'));
+            $this->session->flash('error', $this->translator->get('Automation not found.'));
             return $response->withHeader('Location', '/admin/newsletter/automations')->withStatus(302);
         }
 

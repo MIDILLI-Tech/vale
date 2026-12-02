@@ -194,7 +194,7 @@ document.addEventListener('DOMContentLoaded', function() {
         <p class="mt-1 text-sm text-gray-500 dark:text-gray-400"><span x-text="visibleCount"></span> {{ __('category(s) total') }}</p>
     </div>
     <button type="button" @click="openAdd()"
-       class="rounded-lg bg-gray-900 px-4 py-2 text-sm font-medium text-white hover:bg-gray-800">
+       class="rounded-lg px-4 py-2 text-sm font-medium bg-gray-900 text-white hover:bg-gray-800 dark:bg-gray-800 dark:hover:bg-gray-600">
         + {{ __('Add Category') }}
     </button>
 </div>
@@ -379,7 +379,7 @@ document.addEventListener('DOMContentLoaded', function() {
             </div>
             <div class="shrink-0 flex items-center gap-3 justify-end px-6 py-4 border-t border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900">
                 <button type="button" @click="addOpen = false" class="rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800/50">{{ __('Cancel') }}</button>
-                <button type="submit" class="rounded-lg bg-gray-900 px-4 py-2 text-sm font-medium text-white hover:bg-gray-800">{{ __('Create') }}</button>
+                <button type="submit" class="rounded-lg px-4 py-2 text-sm font-medium bg-gray-900 text-white hover:bg-gray-800 dark:bg-gray-800 dark:hover:bg-gray-600">{{ __('Create') }}</button>
             </div>
         </form>
     </div>
@@ -501,7 +501,7 @@ document.addEventListener('DOMContentLoaded', function() {
             </div>
             <div class="shrink-0 flex items-center gap-3 justify-end px-6 py-4 border-t border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900">
                 <button type="button" @click="editOpen = false" class="rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800/50">{{ __('Cancel') }}</button>
-                <button type="submit" class="rounded-lg bg-gray-900 px-4 py-2 text-sm font-medium text-white hover:bg-gray-800">{{ __('Update') }}</button>
+                <button type="submit" class="rounded-lg px-4 py-2 text-sm font-medium bg-gray-900 text-white hover:bg-gray-800 dark:bg-gray-800 dark:hover:bg-gray-600">{{ __('Update') }}</button>
             </div>
         </form>
     </div>

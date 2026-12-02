@@ -2276,7 +2276,7 @@
                         {{ __('Reorder') }}
                     </button>
                     <button x-show="reordering" x-cloak @click="save()"
-                            class="w-full flex items-center justify-center gap-1.5 rounded-lg bg-gray-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-gray-800 transition-colors">
+                            class="w-full flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors bg-gray-900 text-white hover:bg-gray-800 dark:bg-gray-800 dark:hover:bg-gray-600">
                         {{ __('Save Order') }}
                     </button>
                     <button x-show="reordering" x-cloak @click="reset()"
@@ -2303,7 +2303,11 @@
 
             {# Top bar #}
             <header class="flex h-12 items-center justify-between border-b dark:border-gray-800 bg-white dark:bg-gray-900 px-4 shadow-xs">
-                <button @click="toggleSidebar()" class="rounded-sm p-1.5 text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors">
+                <button @click="toggleSidebar()"
+                        :data-vl-tooltip="sidebarOpen ? '{{ __('Collapse sidebar')|e('js') }}' : '{{ __('Expand sidebar')|e('js') }}'"
+                        :aria-label="sidebarOpen ? '{{ __('Collapse sidebar')|e('js') }}' : '{{ __('Expand sidebar')|e('js') }}'"
+                        data-vl-tooltip-position="bottom"
+                        class="rounded-sm p-1.5 text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors">
                     <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/>
                     </svg>
@@ -2352,7 +2356,7 @@
                             {% if admin_header_avatar %}
                             <img src="{{ admin_header_avatar }}" alt="{{ user.name ?? user.email ?? '' }}" title="{{ user.name ?? user.email ?? '' }}" class="h-7 w-7 rounded-full object-cover">
                             {% else %}
-                            <span class="hidden lg:inline max-w-[150px] truncate" title="{{ user.name ?? user.email ?? '' }}">{{ user.name ?? user.email ?? '' }}</span>
+                            <span class="hidden lg:inline max-w-[150px] truncate">{{ user.name ?? user.email ?? '' }}</span>
                             {% endif %}
                             <svg class="h-4 w-4 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/>
@@ -2455,7 +2459,7 @@
                                 &#128065;<span class="hidden sm:inline">{{ __('Preview') }}</span>
                             </button>
                             <button type="button" data-rail-submit data-no-dirty
-                                    class="rounded-lg bg-gray-900 dark:bg-gray-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-gray-800 dark:hover:bg-gray-600 transition-colors sm:px-4">
+                                    class="rounded-lg px-3 py-1.5 text-sm font-medium transition-colors sm:px-4 bg-gray-900 text-white hover:bg-gray-800 dark:bg-gray-800 dark:hover:bg-gray-600">
                                 {{ __('Update') }}
                             </button>
                             <button type="button" data-rail-expand data-no-dirty

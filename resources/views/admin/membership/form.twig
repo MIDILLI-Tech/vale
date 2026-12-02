@@ -123,7 +123,7 @@
 
     <div class="flex items-center gap-3">
         <button type="submit"
-                class="rounded-lg bg-gray-900 px-4 py-2 text-sm font-medium text-white hover:bg-gray-800">
+                class="rounded-lg px-4 py-2 text-sm font-medium bg-gray-900 text-white hover:bg-gray-800 dark:bg-gray-800 dark:hover:bg-gray-600">
             {{ is_edit ? __('Update') : __('Create') }}
         </button>
         <a href="{{ url('/admin/membership/plans') }}" class="text-sm text-gray-500 dark:text-gray-400 hover:text-gray-700">{{ __('Cancel') }}</a>

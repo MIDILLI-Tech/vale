@@ -27,7 +27,7 @@
             {{ __('Export CSV') }}
         </button>
         <button type="button" @click="addOpen = true"
-                class="rounded-lg bg-gray-900 px-4 py-2 text-sm font-medium text-white hover:bg-gray-800 dark:bg-gray-100 dark:text-gray-900 dark:hover:bg-gray-200">+ {{ __('Add Subscriber') }}</button>
+                class="rounded-lg px-4 py-2 text-sm font-medium bg-gray-900 text-white hover:bg-gray-800 dark:bg-gray-800 dark:hover:bg-gray-600">+ {{ __('Add Subscriber') }}</button>
         <a href="{{ url('/admin/newsletter/campaigns') }}" class="rounded-lg border px-4 py-2 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:bg-gray-800/50">{{ __('Campaigns') }} →</a>
     </div>
 </div>
@@ -71,7 +71,7 @@
             </div>
             <div class="mt-6 flex items-center gap-3 justify-end">
                 <button type="button" @click="importOpen = false" class="rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 px-4 py-2 text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800/50">{{ __('Cancel') }}</button>
-                <button type="submit" class="rounded-lg bg-gray-900 px-4 py-2 text-sm font-medium text-white hover:bg-gray-800 dark:bg-gray-100 dark:text-gray-900 dark:hover:bg-gray-200">{{ __('Start Import') }}</button>
+                <button type="submit" class="rounded-lg px-4 py-2 text-sm font-medium bg-gray-900 text-white hover:bg-gray-800 dark:bg-gray-800 dark:hover:bg-gray-600">{{ __('Start Import') }}</button>
             </div>
         </form>
     </div>
@@ -121,7 +121,7 @@
 
             <div class="mt-6 flex items-center gap-3 justify-end">
                 <button type="button" @click="exportOpen = false" class="rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 px-4 py-2 text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800/50">{{ __('Cancel') }}</button>
-                <button type="submit" @click="setTimeout(() => exportOpen = false, 500)" class="rounded-lg bg-gray-900 px-4 py-2 text-sm font-medium text-white hover:bg-gray-800 dark:bg-gray-100 dark:text-gray-900 dark:hover:bg-gray-200">{{ __('Download CSV') }}</button>
+                <button type="submit" @click="setTimeout(() => exportOpen = false, 500)" class="rounded-lg bg-gray-900 px-4 py-2 text-sm font-medium text-white hover:bg-gray-800 dark:bg-gray-800 dark:hover:bg-gray-600">{{ __('Download CSV') }}</button>
             </div>
         </form>
     </div>
@@ -206,7 +206,7 @@
             </div>
             <div class="vl-modal-actions">
                 <button type="button" @click="addOpen = false" class="rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 px-4 py-2 text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800/50">{{ __('Cancel') }}</button>
-                <button type="submit" class="rounded-lg bg-gray-900 px-4 py-2 text-sm font-medium text-white hover:bg-gray-800 dark:bg-gray-100 dark:text-gray-900 dark:hover:bg-gray-200">{{ __('Add Subscriber') }}</button>
+                <button type="submit" class="rounded-lg px-4 py-2 text-sm font-medium bg-gray-900 text-white hover:bg-gray-800 dark:bg-gray-800 dark:hover:bg-gray-600">{{ __('Add Subscriber') }}</button>
             </div>
         </form>
     </div>
@@ -242,7 +242,10 @@
                 {{ table.th(__('Email'), 'email') }}
                 {{ table.th(__('Status'), 'status') }}
                 {{ table.th(__('Tags'), 'tags') }}
-                {% if subscriptions_enabled %}{{ table.th_static(__('Membership Status'), 'left') }}{% endif %}
+                {% if subscriptions_enabled %}
+                {{ table.th_static(__('Membership Status'), 'left') }}
+                {{ table.th_static(__('Ends'), 'left') }}
+                {% endif %}
                 {{ table.th(__('Subscribed'), 'created_at') }}
                 {{ table.th_static(__('Actions'), 'right') }}
             </tr>
@@ -258,8 +261,8 @@
                            data-sub="{{ {id: s.id, email: s.email, name: s.name|default(''), status: s.status, tags: s.tags|join(','), source_form_id: s.sourceFormId|default(''), campaigns_count: st.campaigns_count, opens_count: st.opens_count, clicks_count: st.clicks_count}|json_encode|e('html_attr') }}">{{ s.email }}</span>
                 </td>
                 <td class="whitespace-nowrap px-6 py-4">
-                    {% set sc = {active: 'bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-300', pending: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/40 dark:text-yellow-300', unsubscribed: 'bg-gray-100 text-gray-500 dark:bg-gray-700 dark:text-gray-400'} %}
-                    {% set status_labels = {active: __('Active'), pending: __('Pending'), unsubscribed: __('Unsubscribed')} %}
+                    {% set sc = {active: 'bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-300', confirmed: 'bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-300', pending: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/40 dark:text-yellow-300', unsubscribed: 'bg-gray-100 text-gray-500 dark:bg-gray-700 dark:text-gray-400'} %}
+                    {% set status_labels = {active: __('Active'), confirmed: __('Confirmed'), pending: __('Pending'), unsubscribed: __('Unsubscribed')} %}
                     <span class="inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium {{ sc[s.status]|default('bg-gray-100 dark:text-gray-100') }}">{{ status_labels[s.status]|default(s.status|capitalize) }}</span>
                 </td>
                 <td class="px-6 py-4 text-sm text-gray-700 dark:text-gray-200">
@@ -268,29 +271,30 @@
                     {% else %}—{% endfor %}
                 </td>
                 {% if subscriptions_enabled %}
+                {# Plan and where the subscription stands — the end date has its own column. #}
                 <td class="whitespace-nowrap px-6 py-4 text-sm text-gray-700 dark:text-gray-200">
                     {%- if s.subscriptionPlanName is defined and s.subscriptionPlanName -%}
                         <span class="font-medium">{{ s.subscriptionPlanName }}</span>
-                        {%- if s.subscriptionStatus == 'active' -%}
-                            {%- if s.subscriptionExpiresAt -%}
-                                <span class="text-xs text-gray-400"> — {{ __('Ends') }} {{ s.subscriptionExpiresAt|local_date('medium') }}</span>
-                            {%- else -%}
-                                <span class="text-xs text-green-500"> — {{ __('Never') }}</span>
-                            {%- endif -%}
+                        {% set sub_status_labels = {active: __('Active'), trialing: __('Trial'), past_due: __('Past due'), cancelling: __('Cancelling'), cancelled: __('Cancelled')} %}
+                        {% set sub_status_colors = {active: 'text-green-500', trialing: 'text-blue-400', past_due: 'text-yellow-500', cancelling: 'text-yellow-500', cancelled: 'text-red-400'} %}
+                        <span class="text-xs {{ sub_status_colors[s.subscriptionStatus]|default('text-red-400') }}"> — {{ sub_status_labels[s.subscriptionStatus]|default(__('Ended')) }}</span>
+                    {%- else -%}
+                        —
+                    {%- endif -%}
+                </td>
+                {# Ends: when the plan stops (or never), kept separate so the status
+                   column never reads as an ambiguous "never". Hideable in the
+                   column picker, visible by default. #}
+                <td class="whitespace-nowrap px-6 py-4 text-sm text-gray-700 dark:text-gray-200">
+                    {%- if s.subscriptionPlanName is defined and s.subscriptionPlanName -%}
+                        {%- if s.subscriptionExpiresAt -%}
+                            {{ s.subscriptionExpiresAt|local_date('medium') }}
+                        {%- elseif s.subscriptionStatus == 'active' -%}
+                            <span class="text-xs text-green-500">{{ __('Never') }}</span>
                         {%- elseif s.subscriptionStatus == 'trialing' -%}
-                            <span class="text-xs text-blue-400"> — {{ __('Trial ends') }}
-                                {%- if s.subscriptionExpiresAt %} {{ s.subscriptionExpiresAt|local_date('medium') }}{% endif -%}
-                            </span>
-                        {%- elseif s.subscriptionStatus == 'past_due' -%}
-                            <span class="text-xs text-yellow-500"> — {{ __('Past due') }}</span>
-                        {%- elseif s.subscriptionStatus == 'cancelling' -%}
-                            <span class="text-xs text-yellow-500"> — {{ __('Cancelling') }}
-                                {%- if s.subscriptionExpiresAt %} · {{ s.subscriptionExpiresAt|local_date('medium') }}{% endif -%}
-                            </span>
-                        {%- elseif s.subscriptionStatus == 'cancelled' -%}
-                            <span class="text-xs text-red-400"> — {{ __('Cancelled') }}</span>
+                            <span class="text-xs text-blue-400">{{ __('Trial') }}</span>
                         {%- else -%}
-                            <span class="text-xs text-red-400"> — {{ __('Ended') }}</span>
+                            —
                         {%- endif -%}
                     {%- else -%}
                         —
@@ -330,7 +334,7 @@
                 </td>
             </tr>
             {% else %}
-            <tr><td colspan="7" class="px-6 py-12 text-center text-sm text-gray-400 dark:text-gray-500">{{ __('No subscribers yet.') }}</td></tr>
+            <tr><td colspan="{{ subscriptions_enabled ? 8 : 7 }}" class="px-6 py-12 text-center text-sm text-gray-400 dark:text-gray-500">{{ __('No subscribers yet.') }}</td></tr>
             {% endfor %}
         </tbody>
     </table>
@@ -423,7 +427,7 @@
             </div>
             <div class="mt-3 flex items-center gap-3 justify-end">
                 <button type="button" @click="editOpen = false" class="rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 px-4 py-2 text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800/50">{{ __('Cancel') }}</button>
-                <button type="submit" class="rounded-lg bg-gray-900 px-4 py-2 text-sm font-medium text-white hover:bg-gray-800 dark:bg-gray-100 dark:text-gray-900 dark:hover:bg-gray-200">{{ __('Save') }}</button>
+                <button type="submit" class="rounded-lg px-4 py-2 text-sm font-medium bg-gray-900 text-white hover:bg-gray-800 dark:bg-gray-800 dark:hover:bg-gray-600">{{ __('Save') }}</button>
             </div>
 
             {# ── Campaign Stats ──────────────────────────────────── #}

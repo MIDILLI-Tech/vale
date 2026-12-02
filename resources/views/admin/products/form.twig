@@ -167,7 +167,7 @@
                             <option value="none">{{ __('No VAT') }}</option>
                         </select>
                         <button type="button" @click="if(newCountry&&!rules[newCountry]){r=Object.assign({},rules);r[newCountry]={mode:newMode};rules=r;json=JSON.stringify(rules);newCountry='';newMode='use_global'}" x-bind:disabled="!newCountry"
-                                class="shrink-0 rounded-sm bg-gray-900 px-2 py-1 text-xs font-medium text-white hover:bg-gray-800 disabled:opacity-50 disabled:cursor-not-allowed">
+                                class="shrink-0 rounded-sm px-2 py-1 text-xs font-medium disabled:opacity-50 disabled:cursor-not-allowed bg-gray-900 text-white hover:bg-gray-800 dark:bg-gray-800 dark:hover:bg-gray-600">
                             + Add
                         </button>
                     </div>
@@ -752,7 +752,7 @@
                         <button type="button" @click="collapseAll()" class="text-xs text-gray-500 dark:text-gray-400 hover:text-gray-700">{{ __('Collapse All') }}</button>
                         <button type="button" @click="expandAll()" class="text-xs text-gray-500 dark:text-gray-400 hover:text-gray-700">{{ __('Expand All') }}</button>
                         <button type="button" @click="addVariation()"
-                                class="rounded-lg bg-gray-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-gray-800">
+                                class="rounded-lg px-3 py-1.5 text-xs font-medium bg-gray-900 text-white hover:bg-gray-800 dark:bg-gray-800 dark:hover:bg-gray-600">
                             + {{ __('Add Variation') }}
                         </button>
                     </div>
@@ -1137,7 +1137,7 @@
                                         </select>
                                         <button type="button" @click="addVarOverride(item, item.nc, item.ncls); item.nc=''; item.ncls='use_global'"
                                                 :disabled="!item.nc"
-                                                class="shrink-0 rounded-sm bg-gray-900 px-2 py-1 text-xs font-medium text-white hover:bg-gray-800 disabled:opacity-50 disabled:cursor-not-allowed">
+                                                class="shrink-0 rounded-sm px-2 py-1 text-xs font-medium disabled:opacity-50 disabled:cursor-not-allowed bg-gray-900 text-white hover:bg-gray-800 dark:bg-gray-800 dark:hover:bg-gray-600">
                                             + Add
                                         </button>
                                     </div>
@@ -1583,7 +1583,7 @@
                                 <option value="do_not_ship">{{ __('Do not ship') }}</option>
                             </select>
                             <button type="button" @click="if(newCountry&&!rules[newCountry]){r=Object.assign({},rules);r[newCountry]={class:newClass};rules=r;json=JSON.stringify(rules);newCountry='';newClass='use_global'}" x-bind:disabled="!newCountry"
-                                    class="shrink-0 rounded-sm bg-gray-900 px-2 py-1 text-xs font-medium text-white hover:bg-gray-800 disabled:opacity-50 disabled:cursor-not-allowed" title="{{ __('Add') }}">
+                                    class="shrink-0 rounded-sm px-2 py-1 text-xs font-medium disabled:opacity-50 disabled:cursor-not-allowed bg-gray-900 text-white hover:bg-gray-800 dark:bg-gray-800 dark:hover:bg-gray-600" title="{{ __('Add') }}">
                                 +
                             </button>
                         </div>
@@ -1726,7 +1726,7 @@
                         hint: __('The address this product will be live at. Share it before it goes live.')
                     } %}
                 </div>
-                <button type="submit" class="w-full rounded-lg bg-gray-900 px-4 py-2 text-sm font-medium text-white hover:bg-gray-800" title="{{ __('Shortcut: :keys', {':keys': 'Ctrl/Cmd+S'}) }}">
+                <button type="submit" class="w-full rounded-lg px-4 py-2 text-sm font-medium bg-gray-900 text-white hover:bg-gray-800 dark:bg-gray-800 dark:hover:bg-gray-600" title="{{ __('Shortcut: :keys', {':keys': 'Ctrl/Cmd+S'}) }}">
                     {{ is_edit ? __('Update Product') : __('Create Product') }}
                 </button>
                 {% if is_edit and product %}

@@ -11,7 +11,7 @@
 
 <div class="mb-6 flex items-center gap-3 flex-wrap">
     <a href="{{ url('/admin/newsletter/automations') }}" class="text-sm text-gray-500 dark:text-gray-400 hover:text-gray-700">← {{ __('Automations') }}</a>
-    <h1 class="text-2xl font-bold text-gray-900 dark:text-gray-100">{{ sequence ? __('Edit Automation') : __('New Automation Sequence') }}</h1>
+    <h1 class="text-2xl font-bold text-gray-900 dark:text-gray-100">{{ sequence ? __('Edit Automation') : __('New Automation') }}</h1>
     {% if sequence %}<span x-show="!isDirty" x-cloak class="px-2 py-0.5 rounded-sm text-[10px] font-bold uppercase bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300">✓ {{ __('Saved') }}</span>{% endif %}
     <span x-show="isDirty" x-cloak class="px-2 py-0.5 rounded-sm text-[10px] font-bold uppercase bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">● {{ __('Unsaved changes') }}</span>
     {% include 'admin/components/rail-toggle.twig' %}
@@ -28,11 +28,11 @@
         {# ── LEFT: Steps editor ───────────────────────────────── #}
         <div class="lg:col-span-2 space-y-6" data-panel-container="left">
 
-            {# Sequence name #}
+            {# Automation name #}
             <div class="rounded-xl border dark:border-gray-800 bg-white dark:bg-gray-900 p-6 shadow-xs" data-panel-id="name_card">
-                <h3 class="text-base font-semibold text-gray-900 dark:text-gray-100 mb-4">{{ __('Sequence Information') }}</h3>
+                <h3 class="text-base font-semibold text-gray-900 dark:text-gray-100 mb-4">{{ __('Automation Information') }}</h3>
                 <div>
-                    <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ __('Sequence Name') }} <span class="text-red-500">*</span></label>
+                    <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ __('Automation Name') }} <span class="text-red-500">*</span></label>
                     <input type="text" name="name" required value="{{ sequence.name|default('') }}"
                            placeholder="{{ __('e.g. Welcome Series') }}"
                            class="w-full rounded-lg border-gray-300 dark:border-gray-700 shadow-xs focus:border-gray-600 focus:ring-gray-500">
@@ -63,7 +63,7 @@
                 </div>
 
                 <template x-if="steps.length === 0">
-                    <p class="text-sm text-gray-400 py-4 text-center">{{ __('No steps yet. Click "Add Step" to start building the sequence.') }}</p>
+                    <p class="text-sm text-gray-400 py-4 text-center">{{ __('No steps yet. Click "Add Step" to start building the automation.') }}</p>
                 </template>
 
                 <div id="steps-sortable" class="space-y-6">
@@ -516,8 +516,8 @@
                 </div>
 
                 <button type="submit"
-                        class="mt-6 w-full rounded-lg bg-gray-900 px-4 py-2 text-sm font-medium text-white hover:bg-gray-800">
-                    {{ sequence ? __('Update Sequence') : __('Save Sequence') }}
+                        class="mt-6 w-full rounded-lg px-4 py-2 text-sm font-medium bg-gray-900 text-white hover:bg-gray-800 dark:bg-gray-800 dark:hover:bg-gray-600">
+                    {{ sequence ? __('Update Automation') : __('Save Automation') }}
                 </button>
 
                 {% if sequence %}
@@ -526,7 +526,7 @@
                     <button type="button"
                             onclick="if(confirm('{{ __('Delete this automation? This cannot be undone.')|e('js') }}')) document.getElementById('delete-sequence-form').submit()"
                             class="w-full rounded-lg border border-red-300 dark:border-red-700 px-4 py-2 text-sm font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20">
-                        {{ __('Delete Sequence') }}
+                        {{ __('Delete Automation') }}
                     </button>
                 </div>
                 {% endif %}

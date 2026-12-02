@@ -29,7 +29,7 @@
                 {% if pdf_available|default(false) %}
                 <a href="{{ url('/admin/orders/' ~ order.id ~ '/invoice/pdf') }}" class="rounded-lg border border-gray-300 dark:border-gray-700 px-4 py-2 text-sm hover:bg-gray-50 dark:bg-gray-800/50">{{ __('Download PDF') }}</a>
                 {% endif %}
-                <a href="{{ url('/admin/orders/' ~ order.id) }}" class="rounded-lg bg-gray-900 px-4 py-2 text-sm text-white hover:bg-gray-800">{{ __('Back To Order') }}</a>
+                <a href="{{ url('/admin/orders/' ~ order.id) }}" class="rounded-lg px-4 py-2 text-sm bg-gray-900 text-white hover:bg-gray-800 dark:bg-gray-800 dark:hover:bg-gray-600">{{ __('Back To Order') }}</a>
             </div>
         </div>
 
