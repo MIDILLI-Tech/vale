@@ -51,7 +51,7 @@ if ($command === 'sync') {
         }
 
         ksort($data);
-        file_put_contents($file, json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
+        file_put_contents($file, json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
         echo "  Added $newCount missing keys to $locale.json.\n";
         if ($removedCount > 0) {
             echo "  Removed $removedCount orphaned keys from $locale.json.\n";
@@ -72,7 +72,7 @@ if ($command === 'sync') {
     }
 
     ksort($newData);
-    file_put_contents($targetFile, json_encode($newData, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
+    file_put_contents($targetFile, json_encode($newData, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
     echo "Done.\n";
 } else {
     echo "Usage:\n";
