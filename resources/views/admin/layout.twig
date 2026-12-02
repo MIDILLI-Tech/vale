@@ -2407,7 +2407,7 @@
                                         <svg class="h-4 w-4 shrink-0 {{ qa_icon_colors[_qa.color]|default('text-gray-400') }}" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="{{ _qa.icon }}"/>
                                         </svg>
-                                        <span class="truncate">{{ __(_qa.label) }}</span>
+                                        <span class="truncate" data-qa-label>{{ __(_qa.label) }}</span>
                                     </button>
                                 </form>
                                 {% else %}
@@ -2415,7 +2415,7 @@
                                     <svg class="h-4 w-4 shrink-0 {{ qa_icon_colors[_qa.color]|default('text-gray-400') }}" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="{{ _qa.icon }}"/>
                                     </svg>
-                                    <span class="truncate">{{ __(_qa.label) }}</span>
+                                    <span class="truncate" data-qa-label>{{ __(_qa.label) }}</span>
                                 </a>
                                 {% endif %}
                             {% endfor %}
@@ -2882,6 +2882,33 @@
             window.clearTimeout(timer);
             timer = window.setTimeout(syncTitles, 60);
         }
+
+        // Quick Actions rows truncate their label to the dropdown width. Only
+        // the cut-off ones get the full label as a tooltip. Resolved in the
+        // capture phase so the title is already there when the shared tooltip
+        // script adopts the row on the very same hover.
+        function syncQuickActionRow(row) {
+            if (!row) return;
+            var label = row.querySelector('[data-qa-label]');
+            if (!label) return;
+            var text = (label.textContent || '').replace(/\s+/g, ' ').trim();
+            var clipped = label.scrollWidth - label.clientWidth > 1;
+            var adopted = row.getAttribute('data-vl-tooltip');
+            if (text && clipped) {
+                if (!row.hasAttribute('title') && adopted !== text) row.setAttribute('title', text);
+            } else if (row.hasAttribute('title') || adopted !== null) {
+                row.removeAttribute('title');
+                row.removeAttribute('data-vl-tooltip');
+            }
+        }
+
+        function syncQuickActions(event) {
+            if (!event.target || typeof event.target.closest !== 'function') return;
+            syncQuickActionRow(event.target.closest('[data-qa-key]'));
+        }
+
+        document.addEventListener('pointerover', syncQuickActions, true);
+        document.addEventListener('focusin', syncQuickActions, true);
 
         document.addEventListener('DOMContentLoaded', schedule);
         document.addEventListener('vl:sidebar-resize', schedule);
