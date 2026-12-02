@@ -16,6 +16,11 @@
  * it the bubble sits above the host and flips below when there is no room; a
  * requested side that would leave the viewport falls back to that auto rule.
  *
+ * `data-vl-tooltip-pointer` anchors the bubble to the mouse pointer instead of
+ * the host box and keeps it on the cursor while it moves. Tall hosts (the
+ * full-height admin sidebar resizer) need it: a box anchor puts the bubble at
+ * the bottom of the screen no matter where the cursor is.
+ *
  * Touch and pen have no hover: a tap opens the bubble immediately and a second
  * tap on the same control closes it. Tapping anywhere else, scrolling, pressing
  * Escape or losing focus closes it. The tap itself is never cancelled, so links
@@ -33,10 +38,14 @@
     var SHOW_DELAY = 140;
     var GAP = 8;
     var EDGE = 8;
+    var POINTER_ATTR = 'data-vl-tooltip-pointer';
 
     var bubble = null;
     var active = null;
     var timer = null;
+    var pointerX = null;
+    var pointerY = null;
+    var moveFrame = 0;
 
     function bubbleNode() {
         if (!bubble) {
@@ -79,9 +88,27 @@
         return Math.max(min, Math.min(value, max));
     }
 
+    function trackPointer(event) {
+        if (typeof event.clientX === 'number' && typeof event.clientY === 'number') {
+            pointerX = event.clientX;
+            pointerY = event.clientY;
+        }
+    }
+
+    function isPointerAnchored(el) {
+        return el.hasAttribute(POINTER_ATTR) && pointerX !== null;
+    }
+
+    function anchorRect(host) {
+        if (isPointerAnchored(host.el)) {
+            return { left: pointerX, right: pointerX, top: pointerY, bottom: pointerY, width: 0, height: 0 };
+        }
+        return host.el.getBoundingClientRect();
+    }
+
     function position(host) {
         var el = bubbleNode();
-        var rect = host.el.getBoundingClientRect();
+        var rect = anchorRect(host);
         var viewportWidth = document.documentElement.clientWidth;
         var viewportHeight = document.documentElement.clientHeight;
 
@@ -182,8 +209,20 @@
     }
 
     document.addEventListener('pointerover', function (event) {
+        trackPointer(event);
         var host = resolveHost(event.target);
         if (host) request(host);
+    }, true);
+
+    // A pointer-anchored bubble follows the cursor along the host.
+    document.addEventListener('pointermove', function (event) {
+        if (!active || !active.el.hasAttribute(POINTER_ATTR)) return;
+        trackPointer(event);
+        if (moveFrame || !bubble || !bubble.classList.contains('is-visible')) return;
+        moveFrame = window.requestAnimationFrame(function () {
+            moveFrame = 0;
+            if (active && bubble.classList.contains('is-visible')) position(active);
+        });
     }, true);
 
     document.addEventListener('pointerout', function (event) {
@@ -202,6 +241,7 @@
 
     document.addEventListener('focusout', hide, true);
     document.addEventListener('pointerdown', function (event) {
+        trackPointer(event);
         var host = resolveHost(event.target);
         if (!isTouchLike(event)) {
             hide();

@@ -65,18 +65,17 @@
                 </label>
             </div>
 
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div {{ vl.attrs('legal', __('Consent Version'), 'consent_version', 'consent', __('Cookie Consent'), 'consent version policy') }}>
-                    <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ __('Consent Version') }}</label>
-                    <input type="text" name="consent_version" value="{{ settings.consent_version|default('1') }}"
-                           class="w-full rounded-lg border-gray-300 dark:border-gray-700 text-sm">
-                    <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ __('Change this value when the banner text or the categories change. Earlier decisions are then asked again.') }}</p>
-                </div>
-                <div class="rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm text-blue-800 dark:border-blue-900 dark:bg-blue-900/20 dark:text-blue-300">
-                    {{ __('Consent log retention is configured in') }}
-                    <a href="#tab-legal:retention" class="underline font-medium">{{ __('Legal & Compliance → Data Retention') }}</a>.
-                </div>
+            <div {{ vl.attrs('legal', __('Consent Version'), 'consent_version', 'consent', __('Cookie Consent'), 'consent version policy') }}>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ __('Consent Version') }}</label>
+                <input type="text" name="consent_version" value="{{ settings.consent_version|default('1') }}"
+                       class="w-24 rounded-lg border-gray-300 dark:border-gray-700 text-sm">
+                <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ __('Change this value when the banner text or the categories change. Earlier decisions are then asked again.') }}</p>
             </div>
+
+            <p class="text-xs text-gray-500 dark:text-gray-400">
+                {{ __('Consent log retention is configured in') }}
+                <a href="#tab-legal:retention" class="underline font-medium text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-200">{{ __('Legal & Compliance → Data Retention') }}</a>.
+            </p>
 
             <div {{ vl.attrs('legal', __('Consent Categories'), 'consent_categories', 'consent', __('Cookie Consent'), 'consent categories analytics marketing functional') }}
                  x-data="{

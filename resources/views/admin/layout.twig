@@ -2290,6 +2290,8 @@
             {# ── Resize handle: sits just outside the sidebar edge so the nav
                  scrollbar under it stays grabbable ── #}
             <div class="vl-sidebar-resizer"
+                 data-vl-tooltip-pointer
+                 data-vl-tooltip-position="bottom"
                  @pointerdown.prevent="startSidebarResize($event)"
                  @dblclick.prevent="resetSidebarWidth()"
                  role="separator" aria-orientation="vertical"

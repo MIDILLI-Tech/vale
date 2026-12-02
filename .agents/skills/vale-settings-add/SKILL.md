@@ -135,6 +135,8 @@ In `_scripts.twig`:
 6. Add branch in `subtabLabel()` and `goTo()` for search navigation.
 7. Add `.<tabname>-tab-panel:not(.hidden)` to `getSettingsForm()`.
 
+**Linking between settings panels:** use `#tab-<tab>:<subtab>` (e.g. `#tab-legal:retention`) or a `?tab=…&subtab=…` URL. `_scripts.twig` intercepts clicks on same-page links that carry only `tab`/`subtab` and switches panels in place (no reload) — the Settings screen is the heaviest admin page. Links with any other query param load normally, so never rely on extra params for in-page jumps. Notices that only point at another tab belong as one inline `text-xs` line next to the related field, not as a full-width callout card.
+
 ### Step 6: Translations
 
 Extract and add translations:

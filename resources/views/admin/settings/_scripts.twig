@@ -807,6 +807,7 @@ document.addEventListener('DOMContentLoaded',function(){
 
     function applyTabHash() {
         var raw = location.hash.replace('#', '');
+        try { raw = decodeURIComponent(raw); } catch (err) { /* keep raw */ }
         if (!raw || raw.indexOf('tab-') !== 0) return false;
         var parts = raw.slice(4).split(':');
         activateTab(parts[0]);
@@ -814,8 +815,10 @@ document.addEventListener('DOMContentLoaded',function(){
         return true;
     }
 
-    // Restore tab from hash first, then from query param
-    if (!applyTabHash()) {
+    // Restore tab from hash first, then from query param. A hash names the
+    // exact panel, so the query the page was opened with never overrides it.
+    var hashApplied = applyTabHash();
+    if (!hashApplied) {
         var urlTab = new URLSearchParams(window.location.search).get('tab');
         if (urlTab) { activateTab(urlTab); }
     }
@@ -826,8 +829,75 @@ document.addEventListener('DOMContentLoaded',function(){
         }
     });
 
+    // Settings-internal links (compliance findings, "retention is configured in
+    // …" notices, ?tab=ecommerce&subtab=product links from other screens) switch
+    // the panel in place. This page is the heaviest admin screen, so a tab jump
+    // must never reload it.
+    function subtabGroup(subtabName) {
+        var groups = {
+            general: '.general-tab-btn',
+            content: '.content-tab-btn',
+            ecommerce: '.ec-tab-btn',
+            mail: '.mail-tab-btn',
+            seo: '.seo-tab-btn',
+            legal: '.legal-tab-btn',
+            advanced: '.advanced-tab-btn',
+            maintenance: '.maintenance-tab-btn',
+        };
+        for (var group in groups) {
+            if (document.querySelector(groups[group] + '[data-subtab="' + subtabName + '"]')) {
+                return group;
+            }
+        }
+        return '';
+    }
+
+    // Same page + only tab/subtab in the query — anything else (webhook_modal,
+    // pagination, flash actions) is server territory and loads normally.
+    function isSettingsTabUrl(url) {
+        if (url.pathname.replace(/\/+$/, '') !== window.location.pathname.replace(/\/+$/, '')) {
+            return false;
+        }
+        var extra = false;
+        url.searchParams.forEach(function (value, key) {
+            if (key !== 'tab' && key !== 'subtab') extra = true;
+        });
+        return !extra;
+    }
+
+    function navigateWithinSettings(url) {
+        var tab = url.searchParams.get('tab') || '';
+        var subtab = url.searchParams.get('subtab') || '';
+        var hash = (url.hash || '').replace('#', '');
+        try { hash = decodeURIComponent(hash); } catch (err) { /* keep raw */ }
+        // The hash is the panel the visitor actually clicked; the query the
+        // page was opened with (?tab=legal&subtab=consent) must not win.
+        if (hash.indexOf('tab-') === 0) {
+            var parts = hash.slice(4).split(':');
+            tab = parts[0] || tab;
+            subtab = parts[1] || '';
+        }
+        if (!tab && subtab) tab = subtabGroup(subtab);
+        if (!tab) return false;
+        activateTab(tab);
+        activateSubTabByName(tab, subtab);
+        history.replaceState(null, '', '#tab-' + tab + (subtab ? ':' + subtab : ''));
+        refreshFloatingSaveBar();
+        return true;
+    }
+
+    document.addEventListener('click', function (e) {
+        if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        var link = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+        if (!link || (link.target && link.target !== '_self') || link.hasAttribute('download')) return;
+        var url;
+        try { url = new URL(link.href, window.location.href); } catch (err) { return; }
+        if (url.origin !== window.location.origin || !isSettingsTabUrl(url)) return;
+        if (navigateWithinSettings(url)) e.preventDefault();
+    });
+
     var urlSubtab = new URLSearchParams(window.location.search).get('subtab');
-    if (urlSubtab) {
+    if (urlSubtab && !hashApplied) {
         if (document.querySelector('.general-tab-btn[data-subtab="' + urlSubtab + '"]')) {
             activateGeneralTab(urlSubtab);
         }
@@ -1324,7 +1394,7 @@ document.addEventListener('alpine:init', () => {
                 else if (item.tab === 'advanced') nav.activateAdvancedTab(item.subtab);
                 else if (item.tab === 'maintenance') nav.activateMaintenanceTab(item.subtab);
             }
-            history.replaceState(null, '', '#tab-' + item.tab);
+            history.replaceState(null, '', '#tab-' + item.tab + (item.subtab ? ':' + item.subtab : ''));
             this.open = false;
             this.query = '';
             this.results = [];
