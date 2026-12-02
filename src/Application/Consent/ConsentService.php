@@ -81,7 +81,22 @@ final class ConsentService
         $offered = array_values(array_intersect($available, $configured));
         $inUse   = $this->advisor?->activeCategories();
 
-        return $inUse === null ? $offered : array_values(array_intersect($offered, $inUse));
+        if ($inUse === null) {
+            return $offered;
+        }
+
+        $offered = array_values(array_intersect($offered, $inUse));
+
+        // Spam protection is not an operator choice, so it is absent from the
+        // category checklist. It is offered whenever a configured provider
+        // captcha can load (also inside content the settings cannot see);
+        // otherwise the visitor could never accept it and those forms would
+        // stay on the fallback (or blocked) forever.
+        if ($this->advisor?->requiresCaptcha() === true && !in_array('captcha', $offered, true)) {
+            $offered = array_values(array_intersect($available, array_merge($offered, ['captcha'])));
+        }
+
+        return $offered;
     }
 
     /**

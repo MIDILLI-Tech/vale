@@ -234,6 +234,25 @@ final class NewsletterFrontControllerTest extends TestCase
         self::assertSame('Incorrect captcha answer. Please try again.', $body['message']);
     }
 
+    public function testSubscribeRejectsWhileCaptchaConsentIsMissing(): void
+    {
+        $controller = $this->buildController(['newsletter_captcha_type' => 'blocked']);
+        $request    = (new ServerRequestFactory())
+            ->createServerRequest('POST', '/newsletter/subscribe')
+            ->withHeader('X-Requested-With', 'XMLHttpRequest')
+            ->withParsedBody(['email' => 'user@example.com']);
+
+        $response = $controller->subscribe($request, (new ResponseFactory())->createResponse());
+
+        self::assertSame(200, $response->getStatusCode());
+        $body = json_decode((string) $response->getBody(), true);
+        self::assertFalse($body['success']);
+        self::assertSame(
+            'Spam protection requires cookie consent. Accept it and try again.',
+            $body['message'],
+        );
+    }
+
     public function testSubscribeIgnoresBodyCaptchaTypeDowngrade(): void
     {
         // The session says turnstile, but the attacker claims "disabled" in

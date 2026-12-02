@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use DI\Container;
+use ValeApp\Application\Consent\CaptchaUsageInterface;
 use ValeApp\Application\Mail\MailService;
 use ValeApp\Application\Webhook\OutboundWebhookService;
 use ValeApp\Application\Webhook\WebhookPayloadBuilder;
@@ -30,11 +31,12 @@ use ValeApp\Infrastructure\Persistence\DbalSettingsRepository;
  * publish drops exactly the same URLs as an admin save.
  */
 return static function (Container $container): void {
-    $events      = $container->get(EventDispatcherInterface::class);
-    $webhookSvc  = $container->get(OutboundWebhookService::class);
-    $productRepo = $container->get(ProductRepositoryInterface::class);
-    $pageCache   = $container->get(PageCache::class);
-    $invalidator = $container->get(PageCacheInvalidator::class);
+    $events       = $container->get(EventDispatcherInterface::class);
+    $webhookSvc   = $container->get(OutboundWebhookService::class);
+    $productRepo  = $container->get(ProductRepositoryInterface::class);
+    $pageCache    = $container->get(PageCache::class);
+    $invalidator  = $container->get(PageCacheInvalidator::class);
+    $captchaUsage = $container->get(CaptchaUsageInterface::class);
 
     $payloads = new WebhookPayloadBuilder($productRepo, $container->get(SettingsRepositoryInterface::class));
 
@@ -362,8 +364,9 @@ return static function (Container $container): void {
         $webhookSvc->dispatch('order.status_changed', $payloads->order($order, ['new_status' => $newStatus]));
     });
 
-    $events->addAction('post.created', static function (Post $post) use ($webhookSvc, $buildPostPayload): void {
+    $events->addAction('post.created', static function (Post $post) use ($webhookSvc, $buildPostPayload, $captchaUsage): void {
         $webhookSvc->dispatch('post.created', $buildPostPayload($post));
+        $captchaUsage->noteContent($post->getBody());
     });
 
     $events->addAction('post.published', static function (Post $post) use ($webhookSvc, $buildPostPayload, $invalidator): void {
@@ -371,14 +374,16 @@ return static function (Container $container): void {
         $invalidator->forPost($post);
     });
 
-    $events->addAction('post.updated', static function (Post $post) use ($webhookSvc, $buildPostPayload, $invalidator): void {
+    $events->addAction('post.updated', static function (Post $post) use ($webhookSvc, $buildPostPayload, $invalidator, $captchaUsage): void {
         $webhookSvc->dispatch('post.updated', $buildPostPayload($post));
         $invalidator->forPost($post);
+        $captchaUsage->noteContent($post->getBody());
     });
 
-    $events->addAction('post.deleted', static function (Post $post) use ($webhookSvc, $buildPostPayload, $invalidator): void {
+    $events->addAction('post.deleted', static function (Post $post) use ($webhookSvc, $buildPostPayload, $invalidator, $captchaUsage): void {
         $webhookSvc->dispatch('post.deleted', $buildPostPayload($post));
         $invalidator->forPost($post);
+        $captchaUsage->invalidate();
     });
 
     $events->addAction('product.created', static function (Product $product) use ($webhookSvc, $payloads, $invalidator): void {

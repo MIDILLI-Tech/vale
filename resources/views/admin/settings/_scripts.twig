@@ -418,6 +418,8 @@ document.addEventListener('DOMContentLoaded',function(){
 
     function activateTab(tabName) {
         if (tabName === 'cache') tabName = 'maintenance';
+        // The tab used to be Privacy & Security; keep old links and bookmarks working.
+        if (tabName === 'privacy') tabName = 'security';
         // Skip tabs whose button is hidden by a feature toggle.
         var btn = document.querySelector('.tab-btn[data-tab="' + tabName + '"]');
         if (btn && btn.offsetParent === null) {
@@ -447,7 +449,6 @@ document.addEventListener('DOMContentLoaded',function(){
             : currentTab === 'ecommerce' ? '.ec-tab-btn'
             : currentTab === 'mail' ? '.mail-tab-btn'
             : currentTab === 'seo' ? '.seo-tab-btn'
-            : currentTab === 'privacy' ? '.privacy-tab-btn'
             : currentTab === 'legal' ? '.legal-tab-btn'
             : currentTab === 'advanced' ? '.advanced-tab-btn'
             : currentTab === 'maintenance' ? '.maintenance-tab-btn'
@@ -468,7 +469,6 @@ document.addEventListener('DOMContentLoaded',function(){
             '.ec-tab-panel:not(.hidden),' +
             '.mail-tab-panel:not(.hidden),' +
             '.seo-tab-panel:not(.hidden),' +
-            '.privacy-tab-panel:not(.hidden),' +
             '.legal-tab-panel:not(.hidden),' +
             '.advanced-tab-panel:not(.hidden),' +
             '.maintenance-tab-panel:not(.hidden)'
@@ -649,14 +649,13 @@ document.addEventListener('DOMContentLoaded',function(){
         var panel = dirtyForm.closest('.tab-panel');
         if (!panel) return;
         if (panel.id.indexOf('tab-') === 0) activateTab(panel.id.slice(4));
-        var sub = dirtyForm.closest('.general-tab-panel, .ec-tab-panel, .mail-tab-panel, .seo-tab-panel, .privacy-tab-panel, .legal-tab-panel, .advanced-tab-panel, .maintenance-tab-panel');
+        var sub = dirtyForm.closest('.general-tab-panel, .ec-tab-panel, .mail-tab-panel, .seo-tab-panel, .legal-tab-panel, .advanced-tab-panel, .maintenance-tab-panel');
         if (sub) {
             var subtab = '';
             if (sub.id.indexOf('general-tab-') === 0) subtab = sub.id.slice(12);
             else if (sub.id.indexOf('ec-tab-') === 0) subtab = sub.id.slice(7);
             else if (sub.id.indexOf('mail-tab-') === 0) subtab = sub.id.slice(9);
             else if (sub.id.indexOf('seo-tab-') === 0) subtab = sub.id.slice(8);
-            else if (sub.id.indexOf('privacy-tab-') === 0) subtab = sub.id.slice(12);
             else if (sub.id.indexOf('legal-tab-') === 0) subtab = sub.id.slice(10);
             else if (sub.id.indexOf('advanced-tab-') === 0) subtab = sub.id.slice(13);
             else if (sub.id.indexOf('maintenance-tab-') === 0) subtab = sub.id.slice(16);
@@ -665,7 +664,6 @@ document.addEventListener('DOMContentLoaded',function(){
                 else if (sub.classList.contains('ec-tab-panel')) activateEcTab(subtab);
                 else if (sub.classList.contains('mail-tab-panel')) activateMailTab(subtab);
                 else if (sub.classList.contains('seo-tab-panel')) activateSeoTab(subtab);
-                else if (sub.classList.contains('privacy-tab-panel')) activatePrivacyTab(subtab);
                 else if (sub.classList.contains('legal-tab-panel')) activateLegalTab(subtab);
                 else if (sub.classList.contains('advanced-tab-panel')) activateAdvancedTab(subtab);
                 else if (sub.classList.contains('maintenance-tab-panel')) activateMaintenanceTab(subtab);
@@ -722,7 +720,6 @@ document.addEventListener('DOMContentLoaded',function(){
     function activateAdvancedTab(subtabName) { activateSubTab('.advanced-tab-btn',  'advanced-tab-',  subtabName, 'data-subtab'); }
     function activateMailTab(subtabName){ activateSubTab('.mail-tab-btn', 'mail-tab-', subtabName, 'data-subtab'); }
     function activateSeoTab(subtabName)   { activateSubTab('.seo-tab-btn',   'seo-tab-',   subtabName, 'data-subtab'); }
-    function activatePrivacyTab(subtabName) { activateSubTab('.privacy-tab-btn', 'privacy-tab-', subtabName, 'data-subtab'); }
     function activateLegalTab(subtabName) { activateSubTab('.legal-tab-btn', 'legal-tab-', subtabName, 'data-subtab'); }
     function activateMaintenanceTab(subtabName) { activateSubTab('.maintenance-tab-btn', 'maintenance-tab-', subtabName, 'data-subtab'); }
     function activateContentTab(subtabName) {
@@ -742,7 +739,6 @@ document.addEventListener('DOMContentLoaded',function(){
         activateAdvancedTab: activateAdvancedTab,
         activateMailTab: activateMailTab,
         activateSeoTab: activateSeoTab,
-        activatePrivacyTab: activatePrivacyTab,
         activateLegalTab: activateLegalTab,
         activateMaintenanceTab: activateMaintenanceTab,
     };
@@ -780,9 +776,6 @@ document.addEventListener('DOMContentLoaded',function(){
     document.querySelectorAll('.seo-tab-btn').forEach(function(btn){
         btn.addEventListener('click',function(){ activateSeoTab(btn.dataset.subtab); refreshFloatingSaveBar(); });
     });
-    document.querySelectorAll('.privacy-tab-btn').forEach(function(btn){
-        btn.addEventListener('click',function(){ activatePrivacyTab(btn.dataset.subtab); refreshFloatingSaveBar(); });
-    });
     document.querySelectorAll('.legal-tab-btn').forEach(function(btn){
         btn.addEventListener('click',function(){ activateLegalTab(btn.dataset.subtab); refreshFloatingSaveBar(); });
     });
@@ -791,8 +784,6 @@ document.addEventListener('DOMContentLoaded',function(){
     });
     // Default first SEO subtab
     activateSeoTab('general');
-    // Default first Privacy subtab
-    activatePrivacyTab('ip-privacy');
     // Default first Legal subtab
     activateLegalTab('profile');
     // Default first Maintenance subtab
@@ -809,7 +800,6 @@ document.addEventListener('DOMContentLoaded',function(){
         else if (tabName === 'ecommerce') activateEcTab(subName);
         else if (tabName === 'mail') activateMailTab(subName);
         else if (tabName === 'seo') activateSeoTab(subName);
-        else if (tabName === 'privacy') activatePrivacyTab(subName);
         else if (tabName === 'legal') activateLegalTab(subName);
         else if (tabName === 'advanced') activateAdvancedTab(subName);
         else if (tabName === 'maintenance') activateMaintenanceTab(subName);
@@ -855,9 +845,6 @@ document.addEventListener('DOMContentLoaded',function(){
         }
         if (document.querySelector('.seo-tab-btn[data-subtab="' + urlSubtab + '"]')) {
             activateSeoTab(urlSubtab);
-        }
-        if (document.querySelector('.privacy-tab-btn[data-subtab="' + urlSubtab + '"]')) {
-            activatePrivacyTab(urlSubtab);
         }
         if (document.querySelector('.legal-tab-btn[data-subtab="' + urlSubtab + '"]')) {
             activateLegalTab(urlSubtab);
@@ -1265,7 +1252,7 @@ document.addEventListener('alpine:init', () => {
                 : tab === 'ecommerce' ? '.ec-tab-btn'
                 : tab === 'mail' ? '.mail-tab-btn'
                 : tab === 'seo' ? '.seo-tab-btn'
-                : tab === 'privacy' ? '.privacy-tab-btn'
+                : tab === 'legal' ? '.legal-tab-btn'
                 : tab === 'advanced' ? '.advanced-tab-btn'
                 : tab === 'maintenance' ? '.maintenance-tab-btn'
                 : null;
@@ -1333,7 +1320,7 @@ document.addEventListener('alpine:init', () => {
                 else if (item.tab === 'ecommerce') nav.activateEcTab(item.subtab);
                 else if (item.tab === 'mail') nav.activateMailTab(item.subtab);
                 else if (item.tab === 'seo') nav.activateSeoTab(item.subtab);
-                else if (item.tab === 'privacy') nav.activatePrivacyTab(item.subtab);
+                else if (item.tab === 'legal') nav.activateLegalTab(item.subtab);
                 else if (item.tab === 'advanced') nav.activateAdvancedTab(item.subtab);
                 else if (item.tab === 'maintenance') nav.activateMaintenanceTab(item.subtab);
             }

@@ -62,7 +62,8 @@ final class FormControllerTest extends TestCase
             $this->settings,
             $this->plans,
             $this->formCaptcha,
-            $this->subscribers
+            $this->subscribers,
+            $this->createStub(\ValeApp\Application\Consent\CaptchaUsageInterface::class),
         );
     }
 
@@ -111,7 +112,7 @@ final class FormControllerTest extends TestCase
         $this->slugService->method('generate')->willReturn(new Slug('turnstile-form'));
         $this->forms->expects(self::never())->method('save');
         $this->session->expects(self::once())->method('flash')
-            ->with('error', self::stringContains('not configured in Privacy settings'));
+            ->with('error', self::stringContains('not configured in Security settings'));
 
         $request = (new RequestFactory())->createRequest('POST', '/admin/forms')
             ->withParsedBody(['name' => 'Turnstile Form', 'captcha_type' => 'turnstile']);

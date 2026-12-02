@@ -35,7 +35,12 @@
 
             {% if captcha is defined and captcha.captcha_type != 'none' %}
             <div class="flex flex-col items-center justify-center py-2 max-w-full overflow-x-auto w-full">
-                {% if captcha.captcha_type == 'math' and captcha.captcha_question %}
+                {% if captcha.captcha_type == 'blocked' %}
+                {% include 'partials/_captcha_blocked.twig' %}
+                {% elseif captcha.captcha_type == 'math' and captcha.captcha_question %}
+                <div style="display:none">
+                    <input type="text" name="_hp_name" autocomplete="off" tabindex="-1" aria-hidden="true">
+                </div>
                 <div class="w-full text-center">
                     <label class="block text-sm font-medium text-gray-700 mb-1 dark:text-gray-300">
                         {{ __('Spam protection') }}: <strong>{{ captcha.captcha_question }}</strong> = ?

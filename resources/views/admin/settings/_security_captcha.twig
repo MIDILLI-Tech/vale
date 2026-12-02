@@ -1,10 +1,10 @@
-{# Privacy › Captcha #}
+{# Security › Captcha #}
 {% import 'admin/macros/vl-setting.twig' as vl %}
-<div id="privacy-tab-captcha" class="privacy-tab-panel hidden">
+<div>
     <form method="post" action="{{ url('/admin/settings') }}" class="space-y-5 rounded-xl border dark:border-gray-800 bg-white dark:bg-gray-900 dark:bg-gray-900 p-6 shadow-xs">
         {{ csrf_field() }}
         <input type="hidden" name="_METHOD" value="PUT">
-        <input type="hidden" name="_group" value="privacy">
+        <input type="hidden" name="_group" value="security">
         <input type="hidden" name="_subtab" value="captcha">
 
         {# Captcha API Keys #}
@@ -13,7 +13,7 @@
             <p class="mb-3 text-xs text-gray-400">{{ __('Captcha type selection is configured per-section: Discussion tab for comments, E-Commerce → Product for reviews, Membership tab for login/register, and Form Editor for custom forms.') }}</p>
 
             {# hCaptcha #}
-            <div {{ vl.attrs('privacy', 'hCaptcha', 'hcaptcha_site_key', 'captcha', __('Captcha API Keys'), 'hcaptcha captcha site key secret') }} x-data="{ open: false }" class="mb-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900">
+            <div {{ vl.attrs('security', 'hCaptcha', 'hcaptcha_site_key', 'captcha', __('Captcha API Keys'), 'hcaptcha captcha site key secret') }} x-data="{ open: false }" class="mb-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900">
                 <button type="button" @click="open = !open" class="flex w-full items-center justify-between px-4 py-3 text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors rounded-lg">
                     <div class="flex items-center gap-2">
                         <svg class="h-4 w-4 text-blue-500" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z"/></svg>
@@ -65,7 +65,7 @@
             </div>
 
             {# reCAPTCHA #}
-            <div {{ vl.attrs('privacy', 'Google reCAPTCHA v3', 'recaptcha_site_key', 'captcha', __('Captcha API Keys'), 'recaptcha captcha google v3') }} x-data="{ open: false }" class="mb-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900">
+            <div {{ vl.attrs('security', 'Google reCAPTCHA v3', 'recaptcha_site_key', 'captcha', __('Captcha API Keys'), 'recaptcha captcha google v3') }} x-data="{ open: false }" class="mb-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900">
                 <button type="button" @click="open = !open" class="flex w-full items-center justify-between px-4 py-3 text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors rounded-lg">
                     <div class="flex items-center gap-2">
                         <svg class="h-4 w-4 text-orange-500" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z"/></svg>
@@ -125,7 +125,7 @@
             </div>
 
             {# Turnstile #}
-            <div {{ vl.attrs('privacy', 'Cloudflare Turnstile', 'turnstile_site_key', 'captcha', __('Captcha API Keys'), 'turnstile cloudflare captcha') }} x-data="{ open: false }" class="mb-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900">
+            <div {{ vl.attrs('security', 'Cloudflare Turnstile', 'turnstile_site_key', 'captcha', __('Captcha API Keys'), 'turnstile cloudflare captcha') }} x-data="{ open: false }" class="mb-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900">
                 <button type="button" @click="open = !open" class="flex w-full items-center justify-between px-4 py-3 text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors rounded-lg">
                     <div class="flex items-center gap-2">
                         <svg class="h-4 w-4 text-gray-500" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z"/></svg>
@@ -178,4 +178,16 @@
         </div>
 
     </form>
+
+    <div class="mt-6 rounded-xl border dark:border-gray-800 bg-white dark:bg-gray-900 p-6 shadow-xs space-y-3">
+        <p class="text-xs font-semibold uppercase tracking-wider text-gray-400">{{ __('Where captcha is used') }}</p>
+        <p class="text-xs text-gray-500 dark:text-gray-400">{{ __('These keys are shared by every module. The captcha type itself is chosen in the module:') }}</p>
+        <ul class="space-y-1.5 text-sm">
+            <li><a href="#tab-registration" class="font-medium text-blue-600 underline hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-200">{{ __('Registration — login and registration') }}</a></li>
+            <li><a href="#tab-discussion" class="font-medium text-blue-600 underline hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-200">{{ __('Discussion — comments') }}</a></li>
+            <li><a href="#tab-ecommerce:product" class="font-medium text-blue-600 underline hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-200">{{ __('E-Commerce → Product — reviews') }}</a></li>
+            <li><a href="{{ url('/admin/forms') }}" class="font-medium text-blue-600 underline hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-200">{{ __('Forms — form editor') }}</a></li>
+        </ul>
+        <p class="text-xs text-gray-500 dark:text-gray-400">{{ __('Newsletter form shortcodes carry their own captcha attribute in the content.') }}</p>
+    </div>
 </div>

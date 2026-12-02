@@ -45,6 +45,7 @@ final class FormSubmissionsExportTest extends TestCase
             $this->createStub(PlanRepositoryInterface::class),
             new FormCaptchaService($forms, $settings),
             $this->createStub(SubscriberRepositoryInterface::class),
+            $this->createStub(\ValeApp\Application\Consent\CaptchaUsageInterface::class),
         );
     }
 

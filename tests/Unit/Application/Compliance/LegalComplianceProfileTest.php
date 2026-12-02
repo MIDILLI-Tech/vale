@@ -51,6 +51,64 @@ final class LegalComplianceProfileTest extends TestCase
         self::assertSame(LegalComplianceProfile::STATUS_CONFIGURED, $on['status']);
     }
 
+    public function testIpPrivacyUsesTheAllowedModesAndTheShippedDefault(): void
+    {
+        $catalog = [
+            'items' => [
+                'ip_privacy' => [
+                    'setting' => 'ip_privacy_mode',
+                    'in'      => ['remove', 'mask'],
+                    'default' => 'mask',
+                    'link'    => '/admin/settings?tab=legal&subtab=ip-privacy',
+                ],
+            ],
+            'regions' => [
+                'eu' => [
+                    'label'         => 'European Union',
+                    'consent_model' => 'opt-in',
+                    'levels'        => ['ip_privacy' => 'recommended'],
+                ],
+            ],
+            'countries'      => ['DE' => 'eu'],
+            'default_region' => 'eu',
+        ];
+
+        $profile = new LegalComplianceProfile($catalog);
+
+        // Nothing stored on a fresh install: the effective mode is mask.
+        self::assertSame(LegalComplianceProfile::STATUS_CONFIGURED, $profile->checklist('DE', [])[0]['status']);
+        self::assertSame(LegalComplianceProfile::STATUS_CONFIGURED, $profile->checklist('DE', ['ip_privacy_mode' => 'mask'])[0]['status']);
+        self::assertSame(LegalComplianceProfile::STATUS_CONFIGURED, $profile->checklist('DE', ['ip_privacy_mode' => 'remove'])[0]['status']);
+        self::assertSame(LegalComplianceProfile::STATUS_MISSING, $profile->checklist('DE', ['ip_privacy_mode' => 'full'])[0]['status']);
+        self::assertSame('/admin/settings?tab=legal&subtab=ip-privacy', $profile->checklist('DE', [])[0]['link']);
+    }
+
+    public function testFullIpAddressesRaiseAFindingInEuRegions(): void
+    {
+        $catalog = $this->catalog();
+        $catalog['items']['ip_privacy'] = [
+            'setting' => 'ip_privacy_mode',
+            'in'      => ['remove', 'mask'],
+            'default' => 'mask',
+        ];
+        $catalog['regions']['de']['levels']['ip_privacy'] = 'recommended';
+        $catalog['audits']['ip_addresses_full'] = [
+            'regions'   => ['de'],
+            'severity'  => 'warning',
+            'when'      => [['setting' => 'ip_privacy_mode', 'is' => 'full']],
+            'link'      => '/admin/settings?tab=legal&subtab=ip-privacy',
+            'link_text' => 'IP privacy settings',
+        ];
+
+        $profile = new LegalComplianceProfile($catalog);
+
+        $full = array_column($profile->findings('DE', ['ip_privacy_mode' => 'full']), 'id');
+        self::assertContains('ip_addresses_full', $full);
+
+        $masked = array_column($profile->findings('DE', ['ip_privacy_mode' => 'mask']), 'id');
+        self::assertNotContains('ip_addresses_full', $masked);
+    }
+
     private function catalog(): array
     {
         return [
@@ -93,7 +151,7 @@ final class LegalComplianceProfileTest extends TestCase
                     'regions'   => ['de'],
                     'severity'  => 'warning',
                     'when'      => [['setting' => 'consent_enabled', 'not' => '1']],
-                    'link'      => '/admin/settings?tab=privacy&subtab=consent',
+                    'link'      => '/admin/settings?tab=legal&subtab=consent',
                     'link_text' => 'Cookie Consent',
                 ],
                 'ads_ungated' => [
@@ -116,14 +174,14 @@ final class LegalComplianceProfileTest extends TestCase
                         ]],
                         ['setting' => 'captcha_gate', 'not' => '1'],
                     ],
-                    'link'      => '/admin/settings?tab=privacy&subtab=consent',
+                    'link'      => '/admin/settings?tab=legal&subtab=consent',
                     'link_text' => 'Cookie Consent',
                 ],
                 'us_only'     => [
                     'regions'   => ['us'],
                     'severity'  => 'info',
                     'when'      => [['setting' => 'consent_enabled', 'is' => '1']],
-                    'link'      => '/admin/settings?tab=privacy&subtab=consent',
+                    'link'      => '/admin/settings?tab=legal&subtab=consent',
                     'link_text' => 'Cookie Consent',
                 ],
             ],
@@ -251,7 +309,7 @@ final class LegalComplianceProfileTest extends TestCase
         ));
 
         self::assertCount(1, $banner);
-        self::assertSame('/admin/settings?tab=privacy&subtab=consent', $banner[0]['link']);
+        self::assertSame('/admin/settings?tab=legal&subtab=consent', $banner[0]['link']);
         self::assertSame('warning', $banner[0]['severity']);
     }
 

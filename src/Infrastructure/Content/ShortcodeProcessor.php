@@ -1050,6 +1050,14 @@ final class ShortcodeProcessor
             return $this->renderFormUnavailableNotice();
         }
 
+        // Provider captchas wait for consent while the banner is enabled. With
+        // the fallback off the form is unusable until the visitor accepts the
+        // spam protection category, so the notice replaces it entirely.
+        $captchaType = CaptchaConsentGate::effectiveType($form->getCaptchaType());
+        if ($captchaType === CaptchaConsentGate::BLOCKED) {
+            return $this->renderCaptchaConsentNotice();
+        }
+
         $csrf          = htmlspecialchars($this->csrf->getToken(), ENT_QUOTES, 'UTF-8');
         $slug          = htmlspecialchars((string) $form->getSlug(), ENT_QUOTES, 'UTF-8');
         $action        = $this->basePath . '/form/' . $slug;
@@ -1071,11 +1079,10 @@ final class ShortcodeProcessor
 
         $html .= '</div>';
 
-        // Captcha — honours the form's captcha_type (math / honeypot /
-        // hcaptcha / recaptcha / turnstile), exactly like the standalone
-        // form page does, so the widget always matches the server-side check.
-        $captchaType = $form->getCaptchaType();
-        $html       .= $this->renderEmbeddedCaptcha($form, $formId, $captchaType);
+        // Captcha — the gate has already resolved the type (math / honeypot /
+        // hcaptcha / recaptcha / turnstile), exactly like the standalone form
+        // page does, so the widget always matches the server-side check.
+        $html .= $this->renderEmbeddedCaptcha($form, $formId, $captchaType);
 
         $label = htmlspecialchars($form->getSubmitLabel() ?? 'Submit', ENT_QUOTES, 'UTF-8');
         $html .= '<button type="submit" class="rounded-lg btn-primary px-6 py-3 text-sm ';
@@ -1198,9 +1205,27 @@ final class ShortcodeProcessor
     }
 
     /**
+     * Notice shown instead of a captcha-gated form when the fallback is off.
+     * Reuses the same wording as partials/_captcha_blocked.twig so every
+     * surface tells the visitor the same thing.
+     */
+    private function renderCaptchaConsentNotice(): string
+    {
+        return '<div class="rounded-lg border border-amber-200 dark:border-amber-500/20 '
+            . 'bg-amber-50 dark:bg-amber-950/30 p-4 my-4 text-center">'
+            . '<p class="text-sm font-semibold text-gray-900 dark:text-gray-100">'
+            . __('Spam protection requires cookie consent. Accept it to use this form.') . '</p>'
+            . '<button type="button" data-vl-open-consent class="mt-3 rounded-lg border '
+            . 'border-amber-300 dark:border-amber-600 px-3 py-1.5 text-xs font-medium '
+            . 'text-amber-900 dark:text-amber-200">'
+            . __('Cookie settings') . '</button>'
+            . '</div>';
+    }
+
+    /**
      * Renders the captcha widget for a form embedded through the shortcode.
-     * The type comes from Form::getCaptchaType() so the markup always matches
-     * the validation FormFrontController performs on submit.
+     * The type is already resolved by CaptchaConsentGate so the markup always
+     * matches the validation FormFrontController performs on submit.
      */
     private function renderEmbeddedCaptcha(Form $form, string $formId, string $type): string
     {
@@ -1223,8 +1248,12 @@ final class ShortcodeProcessor
         if ($type === 'math') {
             [$a, $b] = [random_int(1, 9), random_int(1, 9)];
             $this->session->set('captcha_answer', $a + $b);
+            $honeypot = htmlspecialchars($form->getHoneypotFieldName(), ENT_QUOTES, 'UTF-8');
 
             return $wrapper
+                . '<div style="display:none">'
+                . '<input type="text" name="' . $honeypot . '" autocomplete="off" tabindex="-1" aria-hidden="true">'
+                . '</div>'
                 . '<div id="' . $formId . '-captcha" class="w-full text-center">'
                 . '<label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">'
                 . $a . ' + ' . $b . ' = ? <span class="text-red-500">*</span>'
@@ -1447,6 +1476,10 @@ final class ShortcodeProcessor
         $this->session->set('newsletter_captcha_type', $captcha);
         $this->session->set('newsletter_honeypot_name', $honeypotName);
 
+        if ($captcha === CaptchaConsentGate::BLOCKED) {
+            return $this->renderCaptchaConsentNotice();
+        }
+
         if ($this->formCaptcha->isProviderMisconfigured($captcha)) {
             error_log(sprintf(
                 '[Newsletter] Form with tag "%s" is hidden because captcha provider "%s" is not configured.',
@@ -1506,6 +1539,10 @@ final class ShortcodeProcessor
             [$a, $b] = [random_int(1, 9), random_int(1, 9)];
             $this->session->set('newsletter_captcha_answer', $a + $b);
 
+            $html .= '<div style="display:none">'
+                . '<input type="text" name="' . htmlspecialchars($honeypotName, ENT_QUOTES, 'UTF-8') . '" '
+                . 'autocomplete="off" tabindex="-1" aria-hidden="true">'
+                . '</div>';
             $html .= '<div class="flex justify-center py-2">';
             $html .= '<div class="text-center">';
             $html .= '<label class="block text-xs font-medium text-gray-700 '

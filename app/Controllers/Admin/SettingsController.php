@@ -100,13 +100,25 @@ final class SettingsController
         $seo           = $this->settings->getGroup('seo');
         $ecommerce     = $this->settings->getGroup('ecommerce');
         $legal         = $this->settings->getGroup('legal');
-        $privacy       = $this->settings->getGroup('privacy');
+        $security      = $this->settings->getGroup('security');
         $analytics     = $this->settings->getGroup('analytics');
         $registration  = $this->settings->getGroup('registration');
         $customScripts = $this->settings->getGroup('custom_scripts');
         $retention     = $this->settings->getGroup('retention');
 
-        $settings = array_merge($general, $content, $discussion, $seo, $ecommerce, $legal, $privacy, $analytics, $registration, $customScripts, $retention);
+        $settings = array_merge(
+            $general,
+            $content,
+            $discussion,
+            $seo,
+            $ecommerce,
+            $legal,
+            $security,
+            $analytics,
+            $registration,
+            $customScripts,
+            $retention,
+        );
 
         $legalCatalog   = is_array($referenceData['legal_compliance'] ?? null) ? $referenceData['legal_compliance'] : [];
         $legalCatalog   = LegalComplianceProfile::filterCatalog(
@@ -694,8 +706,8 @@ final class SettingsController
                 $regionKey    = (new LegalComplianceProfile($legalCatalog))->regionFor((string) ($body['legal_profile_country'] ?? ''));
                 $regionModel  = (string) ($legalCatalog['regions'][$regionKey]['consent_model'] ?? 'opt-in');
 
-                $this->settings->set('consent_enabled', '1', 'privacy', 'boolean');
-                $this->settings->set('consent_us_optout_enabled', $regionModel === 'opt-out' ? '1' : '0', 'privacy', 'boolean');
+                $this->settings->set('consent_enabled', '1', 'legal', 'boolean');
+                $this->settings->set('consent_us_optout_enabled', $regionModel === 'opt-out' ? '1' : '0', 'legal', 'boolean');
             }
             unset($body['apply_consent_model']);
         }
@@ -2126,7 +2138,7 @@ final class SettingsController
 
         if ($email === '') {
             $this->session->set('flash_error', $this->translator->get('Email is required.'));
-            return $response->withHeader('Location', admin_url('/settings?tab=privacy&subtab=gdpr'))->withStatus(302);
+            return $response->withHeader('Location', admin_url('/settings?tab=legal&subtab=gdpr'))->withStatus(302);
         }
 
         $data = [

@@ -323,7 +323,7 @@ final class DashboardController
                     (string) count($unavailableForms),
                     implode(', ', array_map(fn ($form) => $form->getName(), $unavailableForms)),
                 ),
-                'link'     => '/admin/settings?tab=privacy&subtab=captcha',
+                'link'     => '/admin/settings?tab=security',
                 'linkText' => __('Privacy Settings'),
             ];
         }

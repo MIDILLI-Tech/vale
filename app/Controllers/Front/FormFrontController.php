@@ -671,6 +671,10 @@ final class FormFrontController
     {
         $type = CaptchaConsentGate::effectiveType($form->getCaptchaType());
 
+        if ($type === CaptchaConsentGate::BLOCKED) {
+            return 'Spam protection requires cookie consent. Accept it and try again.';
+        }
+
         if ($type === 'math' && !empty($body[$form->getHoneypotFieldName()])) {
             return 'Spam detected.';
         }

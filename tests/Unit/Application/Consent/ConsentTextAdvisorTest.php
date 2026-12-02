@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace ValeApp\Tests\Unit\Application\Consent;
 
 use PHPUnit\Framework\TestCase;
+use ValeApp\Application\Consent\CaptchaUsageInterface;
 use ValeApp\Application\Consent\ConsentTextAdvisor;
 use ValeApp\Domain\Shared\Repository\SettingsRepositoryInterface;
 
@@ -13,14 +14,17 @@ final class ConsentTextAdvisorTest extends TestCase
     /**
      * @param array<string, string> $settings
      */
-    private function advisor(array $settings): ConsentTextAdvisor
+    private function advisor(array $settings, bool $captchaInUse = false): ConsentTextAdvisor
     {
         $repository = $this->createStub(SettingsRepositoryInterface::class);
         $repository->method('get')->willReturnCallback(
             static fn (string $key, ?string $default = null): ?string => $settings[$key] ?? $default,
         );
 
-        return new ConsentTextAdvisor($repository);
+        $captchaUsage = $this->createStub(CaptchaUsageInterface::class);
+        $captchaUsage->method('usesProviderCaptcha')->willReturn($captchaInUse);
+
+        return new ConsentTextAdvisor($repository, $captchaUsage);
     }
 
     public function testOnlyNecessaryIsClaimedWhenNothingElseIsActive(): void
@@ -35,11 +39,11 @@ final class ConsentTextAdvisorTest extends TestCase
         self::assertSame(['We use only technically necessary cookies.'], $advisor->noticeSentences());
     }
 
-    public function testCaptchaProviderAddsItsOwnSentence(): void
+    public function testProviderUsageAddsItsOwnSentence(): void
     {
-        $advisor = $this->advisor(['register_captcha_type' => 'hcaptcha']);
+        $advisor = $this->advisor([], true);
 
-        self::assertTrue($advisor->usesCaptcha());
+        self::assertTrue($advisor->mayLoadProviderCaptcha());
         self::assertSame(
             [
                 'We use technically necessary cookies to run this site.',
@@ -50,14 +54,63 @@ final class ConsentTextAdvisorTest extends TestCase
         );
     }
 
+    public function testProviderKeysAreDisclosedWhileTheBannerIsOff(): void
+    {
+        // The captcha may only appear in content (form builder, newsletter
+        // shortcode), where settings cannot see it. The detector still reports
+        // usage, so the notice discloses the provider while no banner exists.
+        $advisor = $this->advisor([], true);
+
+        self::assertTrue($advisor->mayLoadProviderCaptcha());
+        self::assertContains(
+            'Spam protection services on forms load before you choose.',
+            $advisor->bannerSentences(),
+        );
+        self::assertContains('Spam protection is active on forms.', $advisor->noticeSentences());
+    }
+
+    public function testProviderCaptchaGetsItsOwnCategoryAndBlocksFormsWithoutConsent(): void
+    {
+        $advisor = $this->advisor(['consent_enabled' => '1'], true);
+
+        self::assertTrue($advisor->requiresCaptcha());
+        self::assertSame(['captcha'], $advisor->activeCategories());
+        self::assertContains(
+            'Spam protection services are loaded only with your consent. Forms that need them stay disabled until you accept spam protection cookies.',
+            $advisor->bannerSentences(),
+        );
+    }
+
+    public function testFallbackSaysMathIsUsedInsteadOfBlockingForms(): void
+    {
+        $advisor = $this->advisor([
+            'consent_enabled'      => '1',
+            'consent_gate_captcha' => '1',
+        ], true);
+
+        self::assertTrue($advisor->captchaFallbackEnabled());
+        self::assertContains(
+            'Spam protection services are loaded only with your consent. A simple math question is used otherwise.',
+            $advisor->bannerSentences(),
+        );
+    }
+
+    public function testCaptchaCategoryIsNotOfferedWhileTheBannerIsOff(): void
+    {
+        $advisor = $this->advisor([], true);
+
+        self::assertFalse($advisor->consentEnabled());
+        self::assertFalse($advisor->requiresCaptcha());
+        self::assertSame([], $advisor->activeCategories());
+    }
+
     public function testLocalCaptchaTypesAreNotReportedAsThirdParty(): void
     {
         $advisor = $this->advisor([
             'login_captcha_type'    => 'honeypot',
             'register_captcha_type' => 'math',
-        ]);
+        ], false);
 
-        self::assertFalse($advisor->usesCaptcha());
         self::assertFalse($advisor->hasThirdPartyServices());
     }
 

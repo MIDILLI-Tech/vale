@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace ValeApp\Tests\Unit\Application\Consent;
 
 use PHPUnit\Framework\TestCase;
+use ValeApp\Application\Consent\CaptchaUsageInterface;
 use ValeApp\Application\Consent\ConsentService;
 use ValeApp\Application\Consent\ConsentTextAdvisor;
 use ValeApp\Domain\Consent\Repository\ConsentRepositoryInterface;
@@ -19,6 +20,7 @@ final class ConsentServiceTest extends TestCase
         array $settings,
         ?ConsentRepositoryInterface $repository = null,
         bool $withAdvisor = false,
+        bool $captchaInUse = false,
     ): ConsentService {
         $repository ??= $this->createStub(ConsentRepositoryInterface::class);
 
@@ -30,7 +32,10 @@ final class ConsentServiceTest extends TestCase
         /** @var array{cookie_name:string, cookie_lifetime:int, categories:array<string,array{required:bool}>} $config */
         $config = require dirname(__DIR__, 4) . '/config/consent.php';
 
-        $advisor = $withAdvisor ? new ConsentTextAdvisor($settingsRepository) : null;
+        $captchaUsage = $this->createStub(CaptchaUsageInterface::class);
+        $captchaUsage->method('usesProviderCaptcha')->willReturn($captchaInUse);
+
+        $advisor = $withAdvisor ? new ConsentTextAdvisor($settingsRepository, $captchaUsage) : null;
 
         return new ConsentService($settingsRepository, $repository, $config, $advisor);
     }
@@ -192,6 +197,16 @@ final class ConsentServiceTest extends TestCase
         ], null, true);
 
         self::assertSame(['marketing'], $service->optionalCategories());
+    }
+
+    public function testCaptchaCategoryIsOfferedEvenWhenTheOperatorLeftItOut(): void
+    {
+        $service = $this->service([
+            'consent_enabled'    => '1',
+            'consent_categories' => 'functional,analytics,marketing',
+        ], null, true, true);
+
+        self::assertContains('captcha', $service->optionalCategories());
     }
 
     public function testTheCacheVariantIsSharedByEveryVisitorInTheSameState(): void

@@ -17,6 +17,7 @@ return [
 
     'categories' => [
         'necessary'  => ['required' => true],
+        'captcha'    => ['required' => false],
         'functional' => ['required' => false],
         'analytics'  => ['required' => false],
         'marketing'  => ['required' => false],

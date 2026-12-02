@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace ValeApp\Tests\Unit\Infrastructure\Content;
 
 use PHPUnit\Framework\TestCase;
+use ValeApp\Application\Consent\CaptchaConsentGate;
 use ValeApp\Application\Form\FormAccessService;
 use ValeApp\Application\Form\FormCaptchaService;
 use ValeApp\Domain\Content\Entity\Post;
@@ -1117,6 +1118,21 @@ class ShortcodeProcessorTest extends TestCase
         $processor->process('[newsletter_form]');
 
         self::assertSame('disabled', $stored['newsletter_captcha_type'] ?? null);
+    }
+
+    public function testNewsletterFormShowsConsentNoticeWhenFallbackIsDisabled(): void
+    {
+        CaptchaConsentGate::configure(false, false);
+
+        try {
+            $processed = $this->processor->process('[newsletter_form captcha="turnstile"]');
+        } finally {
+            CaptchaConsentGate::configure(null, true);
+        }
+
+        self::assertStringContainsString('Spam protection requires cookie consent.', $processed);
+        self::assertStringNotContainsString('<form', $processed);
+        self::assertStringNotContainsString('challenges.cloudflare.com', $processed);
     }
 
     public function testNewsletterFormRendersMisconfiguredNoticeWhenTurnstileMissingKeys(): void

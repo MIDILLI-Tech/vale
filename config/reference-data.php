@@ -122,6 +122,15 @@ return [
             'withdrawal'       => ['setting' => 'compliance_withdrawal_function', 'feature' => 'shop'],
             'consent'          => ['setting' => 'consent_enabled', 'fallback_setting' => 'cookie_warning_enabled'],
             'us_optout'        => ['setting' => 'consent_us_optout_enabled'],
+            'ip_privacy'       => [
+                // Masking is the shipped default; dropping the address entirely
+                // also satisfies the item. Storing the full address does not.
+                'setting'   => 'ip_privacy_mode',
+                'in'        => ['remove', 'mask'],
+                'default'   => 'mask',
+                'link'      => '/admin/settings?tab=legal&subtab=ip-privacy',
+                'link_text' => 'IP privacy settings',
+            ],
             'digital_waiver'   => ['setting' => 'compliance_digital_waiver', 'feature' => 'shop'],
             'price_history'    => ['setting' => 'compliance_price_history', 'feature' => 'shop'],
             'verified_reviews' => [
@@ -150,6 +159,7 @@ return [
                     'consent'          => 'required',
                     'verified_reviews' => 'required',
                     'warranty'         => 'recommended',
+                    'ip_privacy'       => 'recommended',
                 ],
             ],
             'de_at' => [
@@ -166,6 +176,7 @@ return [
                     'consent'          => 'required',
                     'verified_reviews' => 'required',
                     'warranty'         => 'recommended',
+                    'ip_privacy'       => 'recommended',
                 ],
             ],
             'uk' => [
@@ -182,6 +193,7 @@ return [
                     'consent'          => 'required',
                     'verified_reviews' => 'required',
                     'warranty'         => 'recommended',
+                    'ip_privacy'       => 'recommended',
                 ],
             ],
             'us' => [
@@ -198,6 +210,7 @@ return [
                     'us_optout'        => 'required',
                     'verified_reviews' => 'required',
                     'warranty'         => 'recommended',
+                    'ip_privacy'       => 'recommended',
                 ],
             ],
             'ca' => [
@@ -214,6 +227,7 @@ return [
                     'us_optout'        => 'recommended',
                     'verified_reviews' => 'recommended',
                     'warranty'         => 'recommended',
+                    'ip_privacy'       => 'recommended',
                 ],
             ],
             'anz' => [
@@ -229,6 +243,7 @@ return [
                     'price_history'    => 'recommended',
                     'verified_reviews' => 'recommended',
                     'warranty'         => 'recommended',
+                    'ip_privacy'       => 'recommended',
                 ],
             ],
             'other' => [
@@ -244,6 +259,7 @@ return [
                     'price_history'    => 'recommended',
                     'verified_reviews' => 'recommended',
                     'warranty'         => 'recommended',
+                    'ip_privacy'       => 'recommended',
                 ],
             ],
         ],
@@ -265,7 +281,7 @@ return [
                 'when'      => [
                     ['setting' => 'consent_enabled', 'not' => '1'],
                 ],
-                'link'      => '/admin/settings?tab=privacy&subtab=consent',
+                'link'      => '/admin/settings?tab=legal&subtab=consent',
                 'link_text' => 'Cookie Consent',
             ],
             'captcha_before_consent' => [
@@ -278,9 +294,9 @@ return [
                         ['setting' => 'comment_captcha_type', 'in' => ['hcaptcha', 'recaptcha', 'turnstile']],
                         ['setting' => 'review_captcha_type', 'in' => ['hcaptcha', 'recaptcha', 'turnstile']],
                     ]],
-                    ['setting' => 'consent_gate_captcha', 'not' => '1'],
+                    ['setting' => 'consent_enabled', 'not' => '1'],
                 ],
-                'link'      => '/admin/settings?tab=privacy&subtab=consent',
+                'link'      => '/admin/settings?tab=legal&subtab=consent',
                 'link_text' => 'Cookie Consent',
             ],
             'third_party_ads' => [
@@ -316,8 +332,17 @@ return [
                     ['setting' => 'consent_enabled', 'is' => '1'],
                     ['setting' => 'consent_us_optout_enabled', 'not' => '1'],
                 ],
-                'link'      => '/admin/settings?tab=privacy&subtab=consent',
+                'link'      => '/admin/settings?tab=legal&subtab=consent',
                 'link_text' => 'Cookie Consent',
+            ],
+            'ip_addresses_full' => [
+                'regions'   => ['eu', 'de_at', 'uk'],
+                'severity'  => 'warning',
+                'when'      => [
+                    ['setting' => 'ip_privacy_mode', 'is' => 'full'],
+                ],
+                'link'      => '/admin/settings?tab=legal&subtab=ip-privacy',
+                'link_text' => 'IP privacy settings',
             ],
         ],
     ],

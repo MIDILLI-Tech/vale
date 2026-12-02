@@ -222,8 +222,19 @@ final class LegalComplianceProfile
         }
 
         $setting = (string) ($definition['setting'] ?? '');
-        if ($setting !== '' && $this->isOn($settings[$setting] ?? '')) {
-            return self::STATUS_CONFIGURED;
+        if ($setting !== '') {
+            // `default` covers settings that ship with a value but are never
+            // written on a fresh install (e.g. ip_privacy_mode = mask).
+            $value   = trim((string) ($settings[$setting] ?? $definition['default'] ?? ''));
+            $allowed = array_map('strval', (array) ($definition['in'] ?? []));
+
+            if ($allowed !== []) {
+                if (in_array($value, $allowed, true)) {
+                    return self::STATUS_CONFIGURED;
+                }
+            } elseif ($this->isOn($value)) {
+                return self::STATUS_CONFIGURED;
+            }
         }
 
         $fallback = (string) ($definition['fallback_setting'] ?? '');
@@ -325,6 +336,7 @@ final class LegalComplianceProfile
             'withdrawal'       => __('Withdrawal'),
             'consent'          => __('Cookie Consent'),
             'us_optout'        => __('Do Not Sell or Share (US)'),
+            'ip_privacy'       => __('IP address privacy'),
             'digital_waiver'   => __('Digital withdrawal waiver'),
             'price_history'    => __('Lowest price in the last 30 days'),
             'verified_reviews' => __('Verified reviews'),
@@ -341,6 +353,7 @@ final class LegalComplianceProfile
             'third_party_ads'        => __('Advertising code renders on every page before the visitor chooses. Gate it with a consent category, or remove it.'),
             'ungated_custom_scripts' => __('Custom header or footer scripts have no consent category, so they load before the visitor chooses. Assign a category under Advanced → Custom Scripts.'),
             'us_optout_off'          => __('The consent banner is on but the US Do Not Sell or Share control is off, so Global Privacy Control signals are ignored.'),
+            'ip_addresses_full'      => __('Full visitor IP addresses are stored. Mask the last octet or drop them unless you need the full address (for example for fraud checks), and keep the retention window short.'),
             default                  => __('Review this setting for consent compliance.'),
         };
     }

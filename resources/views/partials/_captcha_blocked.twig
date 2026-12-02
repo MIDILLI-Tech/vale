@@ -1,0 +1,11 @@
+{# Shown instead of a provider captcha when the fallback is off: the form is
+   unusable until the visitor accepts the spam protection category. #}
+<div class="w-full rounded-lg border border-amber-200 bg-amber-50 p-4 text-center dark:border-amber-500/20 dark:bg-amber-950/30">
+    <p class="text-sm font-medium text-amber-900 dark:text-amber-200">
+        {{ __('Spam protection requires cookie consent. Accept it to use this form.') }}
+    </p>
+    <button type="button" data-vl-open-consent
+            class="mt-3 rounded-lg border border-amber-300 px-3 py-1.5 text-xs font-medium text-amber-900 hover:bg-amber-100 dark:border-amber-600 dark:text-amber-200 dark:hover:bg-amber-900/40">
+        {{ __('Cookie settings') }}
+    </button>
+</div>

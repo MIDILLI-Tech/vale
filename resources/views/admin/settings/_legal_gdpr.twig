@@ -1,14 +1,14 @@
-{# Privacy › GDPR & Data Portability #}
+{# Legal & Compliance › GDPR & Portability #}
 {% import 'admin/macros/vl-setting.twig' as vl %}
-<div id="privacy-tab-gdpr" class="privacy-tab-panel hidden">
+<div id="legal-tab-gdpr" class="legal-tab-panel hidden">
     <form method="post" action="{{ url('/admin/settings') }}" class="space-y-5 rounded-xl border dark:border-gray-800 bg-white dark:bg-gray-900 dark:bg-gray-900 p-6 shadow-xs">
         {{ csrf_field() }}
         <input type="hidden" name="_METHOD" value="PUT">
-        <input type="hidden" name="_group" value="privacy">
+        <input type="hidden" name="_group" value="legal">
         <input type="hidden" name="_subtab" value="gdpr">
 
         <p class="text-xs font-semibold uppercase tracking-wider text-gray-400">{{ __('GDPR & Data Portability') }}</p>
-        <div {{ vl.attrs('privacy', __('Enable users to download their own data'), 'gdpr_download_enabled', 'gdpr', __('GDPR & Data Portability'), 'gdpr export download data') }}>
+        <div {{ vl.attrs('legal', __('Enable users to download their own data'), 'gdpr_download_enabled', 'gdpr', __('GDPR & Data Portability'), 'gdpr export download data') }}>
             <div class="flex items-center gap-2">
                 <input type="hidden" name="gdpr_download_enabled" value="0">
                 <input type="checkbox" name="gdpr_download_enabled" id="gdpr_download_enabled" value="1" {{ settings.gdpr_download_enabled|default('0') == '1' ? 'checked' }}
@@ -18,7 +18,7 @@
             <p class="mt-1 text-xs text-gray-400">{{ __('When enabled, users will see a "Download Data" option in their account settings.') }}</p>
         </div>
 
-        <div {{ vl.attrs('privacy', __('Enable users to delete their own accounts'), 'gdpr_account_deletion_enabled', 'gdpr', __('GDPR & Data Portability'), 'gdpr delete account erasure') }}>
+        <div {{ vl.attrs('legal', __('Enable users to delete their own accounts'), 'gdpr_account_deletion_enabled', 'gdpr', __('GDPR & Data Portability'), 'gdpr delete account erasure') }}>
             <div class="flex items-center gap-2">
                 <input type="hidden" name="gdpr_account_deletion_enabled" value="0">
                 <input type="checkbox" name="gdpr_account_deletion_enabled" id="gdpr_account_deletion_enabled" value="1" {{ settings.gdpr_account_deletion_enabled|default('1') == '1' ? 'checked' }}

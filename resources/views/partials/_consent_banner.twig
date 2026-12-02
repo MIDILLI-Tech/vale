@@ -7,11 +7,13 @@
 #}
 {% if consent_enabled|default(false) %}
 {% set consent_category_labels = {
+    'captcha': __('Spam protection (captcha)'),
     'functional': __('Functional'),
     'analytics': __('Analytics'),
     'marketing': __('Marketing'),
 } %}
 {% set consent_category_help = {
+    'captcha': __('Lets the spam protection service load so forms can be submitted.'),
     'functional': __('Remembers your preferences.'),
     'analytics': __('Loads analytics services you have added.'),
     'marketing': __('Used to measure and personalise advertising.'),
@@ -209,6 +211,12 @@
                     return;
                 }
                 box.checked = accepted.indexOf(box.value) !== -1;
+
+                // Security captcha is pre-selected: it is needed to submit
+                // forms, and the visitor can still reject it here.
+                if (box.value === 'captcha' && root.dataset.decided !== '1') {
+                    box.checked = true;
+                }
             });
         }
     }
@@ -304,6 +312,15 @@
         open: function () { showPanel(true); },
         withdraw: function () { submit([], true); }
     };
+
+    // Consent-required notices rendered by captcha-gated forms reopen the
+    // banner instead of linking away from the page.
+    document.addEventListener('click', function (event) {
+        var trigger = event.target.closest ? event.target.closest('[data-vl-open-consent]') : null;
+        if (trigger) {
+            showPanel(true);
+        }
+    });
 
     if (root.dataset.decided === '1') {
         closePanel();

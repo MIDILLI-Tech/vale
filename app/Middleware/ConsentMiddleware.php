@@ -44,13 +44,14 @@ final class ConsentMiddleware implements MiddlewareInterface
         $gpc      = $usOptout && $this->honoursGlobalPrivacyControl($request);
         $this->consent->setGlobalPrivacyControl($gpc);
 
-        // Bound once per request: rendering and validation both read it, so a
-        // declined visitor always sees (and is checked against) the same math
-        // challenge instead of a provider script.
+        // Bound once per request: rendering and validation both read it. The
+        // banner is the only place a visitor can accept the spam protection
+        // category, so while it is enabled provider captchas always wait for
+        // that decision. The setting only chooses what a declining visitor gets:
+        // the math fallback, or a consent-required notice.
         CaptchaConsentGate::configure(
-            ($this->settings->get('consent_gate_captcha', '0') ?? '0') === '1'
-                ? $this->consent->isAllowed('functional')
-                : null,
+            $enabled ? $this->consent->isAllowed('captcha') : null,
+            ($this->settings->get('consent_gate_captcha', '0') ?? '0') === '1',
         );
 
         $env = $this->twig->getEnvironment();
@@ -93,10 +94,15 @@ final class ConsentMiddleware implements MiddlewareInterface
             trim((string) ($this->settings->getLocalized('consent_banner_title', $locale, '') ?? '')),
         );
 
-        $noticeText = trim((string) ($this->settings->getLocalized('cookie_warning_text', $locale, '') ?? ''));
-        if ($noticeText === '') {
-            $env->addGlobal('cookie_warning_text', $this->translate($this->textAdvisor->noticeSentences()));
-        }
+        // The simple notice is generated from the active integrations when the
+        // operator leaves the field empty. A hard-coded "only necessary
+        // cookies" fallback would be a false claim on a site that loads
+        // captchas, advertising or tracked scripts.
+        $generatedNotice = $this->translate($this->textAdvisor->noticeSentences());
+        $noticeText      = trim((string) ($this->settings->getLocalized('cookie_warning_text', $locale, '') ?? ''));
+
+        $env->addGlobal('cookie_warning_text', $noticeText !== '' ? $noticeText : $generatedNotice);
+        $env->addGlobal('consent_generated_notice_text', $generatedNotice);
 
         $env->addGlobal('consent_generated_banner_text', $this->translate($this->textAdvisor->bannerSentences()));
     }

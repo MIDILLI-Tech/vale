@@ -7,6 +7,7 @@ namespace ValeApp\App\Controllers\Admin;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 use Slim\Views\Twig;
+use ValeApp\Application\Consent\CaptchaUsageInterface;
 use ValeApp\Application\Form\FormCaptchaService;
 use ValeApp\Domain\Form\Entity\Form;
 use ValeApp\Domain\Form\Entity\FormSubmission;
@@ -32,6 +33,7 @@ final class FormController
         private readonly PlanRepositoryInterface $plans,
         private readonly FormCaptchaService $formCaptcha,
         private readonly SubscriberRepositoryInterface $subscribers,
+        private readonly CaptchaUsageInterface $captchaUsage,
     ) {
     }
 
@@ -47,8 +49,8 @@ final class FormController
 
         // The warning sign stays outside the translatable text: the
         // translation extractor mangles non-ASCII characters in keys.
-        return '⚠ ' . __('This captcha is not configured in Privacy settings.')
-            . ' <a href="' . admin_url('settings?tab=privacy&subtab=captcha') . '" target="_blank" rel="noopener"'
+        return '⚠ ' . __('This captcha is not configured in Security settings.')
+            . ' <a href="' . admin_url('settings?tab=security') . '" target="_blank" rel="noopener"'
             . ' class="underline font-semibold">' . __('Open settings') . '</a>';
     }
 
@@ -189,6 +191,7 @@ final class FormController
         }
 
         $this->forms->save($form);
+        $this->captchaUsage->invalidate();
         $this->session->flash('success', __('Form created successfully.'));
         return $response->withHeader('Location', admin_url('/forms'))->withStatus(302);
     }
@@ -309,6 +312,7 @@ final class FormController
         }
 
         $this->forms->save($form);
+        $this->captchaUsage->invalidate();
         $this->session->flash('success', __('Form updated.'));
         return $response->withHeader('Location', admin_url('/forms/' . $args['id'] . '/edit'))->withStatus(302);
     }
@@ -316,6 +320,7 @@ final class FormController
     public function destroy(Request $request, Response $response, array $args): Response
     {
         $this->forms->delete((int) $args['id']);
+        $this->captchaUsage->invalidate();
         $this->session->flash('success', __('Form deleted.'));
         return $response->withHeader('Location', admin_url('/forms'))->withStatus(302);
     }
@@ -347,6 +352,7 @@ final class FormController
         }
 
         $this->forms->save($copy);
+        $this->captchaUsage->invalidate();
         $this->session->flash('success', __('Form cloned.'));
         return $response->withHeader('Location', admin_url('/forms'))->withStatus(302);
     }
@@ -391,6 +397,7 @@ final class FormController
             } elseif (in_array($action, ['activate', 'deactivate'], true)) {
                 $form->setEnabled($action === 'activate');
                 $this->forms->save($form);
+                $this->captchaUsage->invalidate();
                 $count++;
             }
         }

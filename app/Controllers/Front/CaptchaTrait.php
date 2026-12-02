@@ -58,6 +58,12 @@ trait CaptchaTrait
         string $honeypotField = '_hp_name',
         ?string $remoteIp = null,
     ): ?string {
+        // With the fallback off, the form is not rendered until the visitor
+        // accepts the spam protection category; a direct POST is refused.
+        if ($type === CaptchaConsentGate::BLOCKED) {
+            return 'Spam protection requires cookie consent. Accept it and try again.';
+        }
+
         // The math fallback carries a hidden honeypot as well: real visitors
         // leave it empty, bots that fill every field are rejected cheaply.
         if ($type === 'math' && !empty($body[$honeypotField])) {

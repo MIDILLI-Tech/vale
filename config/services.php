@@ -65,6 +65,8 @@ use ValeApp\App\Middleware\PseudoCronMiddleware;
 use ValeApp\App\Middleware\RateLimitMiddleware;
 use ValeApp\App\Middleware\RedirectMiddleware;
 use ValeApp\Application\Auth\LoginUseCase;
+use ValeApp\Application\Consent\CaptchaUsageDetector;
+use ValeApp\Application\Consent\CaptchaUsageInterface;
 use ValeApp\Application\Consent\ConsentService;
 use ValeApp\Application\Consent\ConsentTextAdvisor;
 use ValeApp\Application\Content\BlogFeedService;
@@ -1478,8 +1480,22 @@ return [
         );
     }),
 
+    CaptchaUsageInterface::class => get(CaptchaUsageDetector::class),
+
+    CaptchaUsageDetector::class => factory(function ($c) {
+        return new CaptchaUsageDetector(
+            $c->get(SettingsRepositoryInterface::class),
+            $c->get(FormRepositoryInterface::class),
+            $c->get(DbalConnection::class),
+            $c->get(CacheInterface::class),
+        );
+    }),
+
     ConsentTextAdvisor::class => factory(function ($c) {
-        return new ConsentTextAdvisor($c->get(SettingsRepositoryInterface::class));
+        return new ConsentTextAdvisor(
+            $c->get(SettingsRepositoryInterface::class),
+            $c->get(CaptchaUsageInterface::class),
+        );
     }),
 
     ConsentMiddleware::class => factory(function ($c) {
