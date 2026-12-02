@@ -128,7 +128,7 @@ return [
                 'setting'   => 'ip_privacy_mode',
                 'in'        => ['remove', 'mask'],
                 'default'   => 'mask',
-                'link'      => '/admin/settings?tab=legal&subtab=ip-privacy',
+                'link'      => '/admin/settings?tab=legal&subtab=gdpr',
                 'link_text' => 'IP privacy settings',
             ],
             'digital_waiver'   => ['setting' => 'compliance_digital_waiver', 'feature' => 'shop'],
@@ -341,7 +341,7 @@ return [
                 'when'      => [
                     ['setting' => 'ip_privacy_mode', 'is' => 'full'],
                 ],
-                'link'      => '/admin/settings?tab=legal&subtab=ip-privacy',
+                'link'      => '/admin/settings?tab=legal&subtab=gdpr',
                 'link_text' => 'IP privacy settings',
             ],
         ],

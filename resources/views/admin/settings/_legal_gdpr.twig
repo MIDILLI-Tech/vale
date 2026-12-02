@@ -1,4 +1,4 @@
-{# Legal & Compliance › GDPR & Portability #}
+{# Legal & Compliance › Privacy & Data Rights #}
 {% import 'admin/macros/vl-setting.twig' as vl %}
 <div id="legal-tab-gdpr" class="legal-tab-panel hidden">
     <form method="post" action="{{ url('/admin/settings') }}" class="space-y-5 rounded-xl border dark:border-gray-800 bg-white dark:bg-gray-900 dark:bg-gray-900 p-6 shadow-xs">
@@ -7,8 +7,8 @@
         <input type="hidden" name="_group" value="legal">
         <input type="hidden" name="_subtab" value="gdpr">
 
-        <p class="text-xs font-semibold uppercase tracking-wider text-gray-400">{{ __('GDPR & Data Portability') }}</p>
-        <div {{ vl.attrs('legal', __('Enable users to download their own data'), 'gdpr_download_enabled', 'gdpr', __('GDPR & Data Portability'), 'gdpr export download data') }}>
+        <p class="text-xs font-semibold uppercase tracking-wider text-gray-400">{{ __('Privacy & Data Rights') }}</p>
+        <div {{ vl.attrs('legal', __('Enable users to download their own data'), 'gdpr_download_enabled', 'gdpr', __('Privacy & Data Rights'), 'gdpr export download data portability access right') }}>
             <div class="flex items-center gap-2">
                 <input type="hidden" name="gdpr_download_enabled" value="0">
                 <input type="checkbox" name="gdpr_download_enabled" id="gdpr_download_enabled" value="1" {{ settings.gdpr_download_enabled|default('0') == '1' ? 'checked' }}
@@ -18,7 +18,7 @@
             <p class="mt-1 text-xs text-gray-400">{{ __('When enabled, users will see a "Download Data" option in their account settings.') }}</p>
         </div>
 
-        <div {{ vl.attrs('legal', __('Enable users to delete their own accounts'), 'gdpr_account_deletion_enabled', 'gdpr', __('GDPR & Data Portability'), 'gdpr delete account erasure') }}>
+        <div {{ vl.attrs('legal', __('Enable users to delete their own accounts'), 'gdpr_account_deletion_enabled', 'gdpr', __('Privacy & Data Rights'), 'gdpr delete account erasure right to be forgotten') }}>
             <div class="flex items-center gap-2">
                 <input type="hidden" name="gdpr_account_deletion_enabled" value="0">
                 <input type="checkbox" name="gdpr_account_deletion_enabled" id="gdpr_account_deletion_enabled" value="1" {{ settings.gdpr_account_deletion_enabled|default('1') == '1' ? 'checked' }}
@@ -26,6 +26,18 @@
                 <label for="gdpr_account_deletion_enabled" class="text-sm font-medium text-gray-700">{{ __('Enable users to delete their own accounts') }}</label>
             </div>
             <p class="mt-1 text-xs text-gray-400">{{ __('When enabled, users will see a "Delete My Account" option in their account settings. The account and personal data will be anonymized.') }}</p>
+        </div>
+
+        <hr class="border-gray-200 dark:border-gray-700">
+
+        <div {{ vl.attrs('legal', __('IP Collection Mode'), 'ip_privacy_mode', 'gdpr', __('Privacy & Data Rights'), 'ip address privacy anonymize mask gdpr data minimisation') }}>
+            <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ __('IP Collection Mode') }}</label>
+            <select name="ip_privacy_mode" class="w-full max-w-xs rounded-lg border-gray-300 dark:border-gray-700 text-sm">
+                <option value="remove" {{ settings.ip_privacy_mode|default('mask') == 'remove' ? 'selected' }}>{{ __("Don't collect IP addresses") }}</option>
+                <option value="mask" {{ settings.ip_privacy_mode|default('mask') == 'mask' ? 'selected' }}>{{ __('Mask last octet (e.g. 192.168.1.***)') }}</option>
+                <option value="full" {{ settings.ip_privacy_mode|default('mask') == 'full' ? 'selected' }}>{{ __('Store full IP address') }}</option>
+            </select>
+            <p class="mt-1 text-xs text-gray-400">{{ __('Controls how IP addresses are stored in comments, form submissions, and pageview analytics.') }}</p>
         </div>
 
         <div class="rounded-lg border border-blue-200 bg-blue-50 p-4">

@@ -791,9 +791,17 @@ document.addEventListener('DOMContentLoaded',function(){
     activateContentTab(firstVisibleContentTab());
     refreshFloatingSaveBar();
 
+    // Sub-tabs that were merged or renamed keep their old links and bookmarks
+    // working instead of silently landing on the first sub-tab.
+    var SUBTAB_ALIASES = { 'ip-privacy': 'gdpr' };
+    function canonicalSubtab(subtabName) {
+        return SUBTAB_ALIASES[subtabName] || subtabName;
+    }
+
     // A hash may name a sub-tab too ("#tab-legal:retention") so notices can
     // deep-link to the exact panel instead of landing on the first sub-tab.
     function activateSubTabByName(tabName, subName) {
+        subName = canonicalSubtab(subName);
         if (!subName) return;
         if (tabName === 'general') activateGeneralTab(subName);
         else if (tabName === 'content') activateContentTab(subName);
@@ -879,6 +887,7 @@ document.addEventListener('DOMContentLoaded',function(){
         }
         if (!tab && subtab) tab = subtabGroup(subtab);
         if (!tab) return false;
+        subtab = canonicalSubtab(subtab);
         activateTab(tab);
         activateSubTabByName(tab, subtab);
         history.replaceState(null, '', '#tab-' + tab + (subtab ? ':' + subtab : ''));
@@ -896,7 +905,7 @@ document.addEventListener('DOMContentLoaded',function(){
         if (navigateWithinSettings(url)) e.preventDefault();
     });
 
-    var urlSubtab = new URLSearchParams(window.location.search).get('subtab');
+    var urlSubtab = canonicalSubtab(new URLSearchParams(window.location.search).get('subtab') || '');
     if (urlSubtab && !hashApplied) {
         if (document.querySelector('.general-tab-btn[data-subtab="' + urlSubtab + '"]')) {
             activateGeneralTab(urlSubtab);
