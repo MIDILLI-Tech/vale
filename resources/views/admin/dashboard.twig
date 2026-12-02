@@ -206,7 +206,7 @@
                 <ul id="vl-news-list" class="space-y-4 {{ vale_news|default([])|length == 0 ? 'hidden' : '' }}">
                     {% for item in vale_news %}
                     <li class="border-b border-gray-100 dark:border-gray-700 last:border-0 pb-3 last:pb-0">
-                        <a href="{{ item.link }}" target="_blank" rel="noopener" class="text-sm font-semibold text-blue-600 dark:text-blue-400 hover:underline">{{ item.title }}</a>
+                        <a href="{{ item.link }}" target="_blank" rel="noopener" class="vl-link text-sm font-semibold hover:underline">{{ item.title }}</a>
                         {% if item.date %}<p class="text-xs text-gray-400 dark:text-gray-500 mt-0.5">{{ item.date|local_date('medium') }}</p>{% endif %}
                         {% if item.desc %}<p class="text-xs text-gray-600 dark:text-gray-300 mt-1">{{ item.desc }}</p>{% endif %}
                     </li>
@@ -215,7 +215,7 @@
                 <p id="vl-news-empty" class="text-sm text-gray-500 dark:text-gray-400 {{ vale_news|default([])|length > 0 ? 'hidden' : '' }}">{{ __('No news available right now.') }}</p>
                 {% if vale_news_url is defined and vale_news_url is not empty %}
                 <div class="mt-3 border-t border-gray-100 pt-3 dark:border-gray-700">
-                    <a href="{{ vale_news_url }}" target="_blank" rel="noopener" class="text-xs font-medium text-blue-600 hover:underline dark:text-blue-400">{{ __('View all') }} →</a>
+                    <a href="{{ vale_news_url }}" target="_blank" rel="noopener" class="vl-link text-xs font-medium hover:underline">{{ __('View all') }} →</a>
                 </div>
                 {% endif %}
             </div>
@@ -448,7 +448,7 @@ function vlRefreshNews(btn) {
                 const date = item.date ? `<p class="text-xs text-gray-400 dark:text-gray-500 mt-0.5">${fmtDate(item.date)}</p>` : '';
                 const desc = item.desc ? `<p class="text-xs text-gray-600 dark:text-gray-300 mt-1">${esc(item.desc)}</p>` : '';
                 return `<li class="border-b border-gray-100 dark:border-gray-700 last:border-0 pb-3 last:pb-0">
-                    <a href="${esc(item.link)}" target="_blank" rel="noopener" class="text-sm font-semibold text-blue-600 dark:text-blue-400 hover:underline">${esc(item.title)}</a>
+                    <a href="${esc(item.link)}" target="_blank" rel="noopener" class="vl-link text-sm font-semibold hover:underline">${esc(item.title)}</a>
                     ${date}${desc}
                 </li>`;
             }).join('');

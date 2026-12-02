@@ -30,7 +30,7 @@
     {% if filterSubscriber %}
     <div class="flex items-center gap-2 rounded-lg bg-blue-50 px-3 py-2 text-sm text-blue-700">
         <span>{{ __('Filtered') }}: <strong>{{ filterSubscriber.email }}</strong></span>
-        <a href="{{ url('/admin/newsletter/campaigns') }}" class="ml-1 text-blue-500 hover:text-blue-700 font-medium">&times;</a>
+        <a href="{{ url('/admin/newsletter/campaigns') }}" class="vl-link ml-1 font-medium">&times;</a>
     </div>
     {% endif %}
     {% if filters.filter is defined and filters.filter %}

@@ -681,6 +681,17 @@ The editor.css file includes `.dark` variants for all editor-specific components
 - `.dark .vl-editor-modal-item { background: #1f2937; border-color: #374151; }`
 - `.dark .vl-carousel-header, .dark .vl-newsletter-header, ...`
 
+### Inline Links (`.vl-link`)
+
+Every inline blue link in the admin uses `.vl-link` from `public/assets/css/admin-style.css`; its colours come from the `--vl-link` / `--vl-link-hover` tokens (light `blue-600` → `blue-800`, dark `blue-400` → `blue-200`), so light/dark stay in step. Templates add only size, weight and decoration utilities on top:
+
+```twig
+<a href="#tab-legal:retention" class="vl-link underline font-medium">{{ __('Legal & Compliance → Data Retention') }}</a>
+<a href="{{ url('/admin/forms') }}" class="vl-link text-xs hover:underline">{{ __('Forms — form editor') }}</a>
+```
+
+Do not hand-paint link colours with `text-blue-*` + `dark:*` again — change the tokens instead. Hover-only affordances (a grey row that turns blue on hover) and button-like outlined controls keep their own utilities.
+
 ### Dark Mode Guidelines for New UI Elements
 
 When adding new text, buttons, or UI components to admin templates:

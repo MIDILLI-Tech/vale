@@ -37,6 +37,10 @@
   --vl-text-muted: #6b7280;
   --vl-text-dim: #9ca3af;
 
+  /* Inline Links */
+  --vl-link: #2563eb;
+  --vl-link-hover: #1e40af;
+
   /* Borders & Dividers */
   --vl-border-color: #e5e7eb;
   --vl-border-color-strong: #d1d5db;
@@ -120,6 +124,10 @@
   --vl-text-muted: #9ca3af;
   --vl-text-dim: #6b7280;
 
+  /* Inline Links */
+  --vl-link: #60a5fa;
+  --vl-link-hover: #bfdbfe;
+
   /* Borders & Dividers */
   --vl-border-color: #374151;
   --vl-border-color-strong: #4b5563;
@@ -164,6 +172,22 @@
   --vl-callout-orange-bg: #431407;
   --vl-callout-orange-border: #7c2d12;
   --vl-callout-orange-text: #fdba74;
+}
+
+/* ── Inline links ───────────────────────────────────────── */
+/* Every inline link in the admin takes its colour from the tokens above, so
+   light and dark stay in step and templates only add size, weight or
+   decoration utilities on top. */
+.vl-link {
+  color: var(--vl-link);
+  text-underline-offset: 2px;
+  transition: color 0.15s ease;
+}
+.vl-link:hover { color: var(--vl-link-hover); }
+.vl-link:focus-visible {
+  outline: 2px solid var(--vl-link);
+  outline-offset: 2px;
+  border-radius: 2px;
 }
 
 /* ── Overlay / modal ────────────────────────────────────── */
@@ -1388,7 +1412,8 @@ tr[data-vl-setting] {
   scroll-margin-top: 6rem;
 }
 .vl-setting-flash:not(tr) {
-  padding: 0.5rem 0.625rem;
+  /* No padding here: it would push the neighbouring rows while the highlight
+     is on. The ring below paints the extra room outside the box instead. */
   animation: vl-setting-flash 2.2s ease-out;
 }
 .vl-setting-flash:not(tr)::before {

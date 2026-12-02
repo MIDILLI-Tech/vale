@@ -214,13 +214,13 @@
                                         {% if trans.id == (post.id|default(0)) %}
                                             <span class="text-xs font-medium text-green-600">{{ __('Current') }}</span>
                                         {% else %}
-                                            <a href="{{ url('/admin/posts/' ~ trans.id ~ '/edit') }}" class="text-blue-600 hover:underline text-xs">{{ __('Edit') }}</a>
+                                            <a href="{{ url('/admin/posts/' ~ trans.id ~ '/edit') }}" class="vl-link text-xs hover:underline">{{ __('Edit') }}</a>
                                         {% endif %}
                                     {% else %}
                                         {% if not is_edit and code == form_lang %}
                                             <span class="text-xs font-medium text-green-600">{{ __('Current') }}</span>
                                         {% else %}
-                                            <a href="{{ url('/admin/posts/create', [], {content_type: type.slug.value, language: code, translation_of: original_id|default(post.id|default(''))}) }}" class="text-xs text-blue-600 hover:underline">
+                                            <a href="{{ url('/admin/posts/create', [], {content_type: type.slug.value, language: code, translation_of: original_id|default(post.id|default(''))}) }}" class="vl-link text-xs hover:underline">
                                                 + {{ __('Add') }}
                                             </a>
                                         {% endif %}

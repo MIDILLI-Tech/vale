@@ -398,14 +398,14 @@
                                     {% if trans.id == (form.id|default(0)) %}
                                         <span class="text-xs font-medium text-green-600">{{ __('Current') }}</span>
                                     {% else %}
-                                        <a href="{{ url('/admin/forms/' ~ trans.id ~ '/edit') }}" class="text-blue-600 hover:underline text-xs">{{ __('Edit') }}</a>
+                                        <a href="{{ url('/admin/forms/' ~ trans.id ~ '/edit') }}" class="vl-link text-xs hover:underline">{{ __('Edit') }}</a>
                                     {% endif %}
                                 {% else %}
                                     {% if not is_edit and code == form_lang %}
                                         <span class="text-xs font-medium text-green-600">{{ __('Current') }}</span>
                                     {% else %}
                                         <a href="{{ url('/admin/forms/create', [], {language: code, translation_of: originalId|default(form.id|default(''))}) }}"
-                                           class="text-xs text-blue-600 hover:underline">+ {{ __('Add') }}</a>
+                                           class="vl-link text-xs hover:underline">+ {{ __('Add') }}</a>
                                     {% endif %}
                                 {% endif %}
                             </span>
