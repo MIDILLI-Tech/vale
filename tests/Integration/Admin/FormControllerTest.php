@@ -4,11 +4,15 @@ declare(strict_types=1);
 
 namespace ValeApp\Tests\Integration\Admin;
 
+use Doctrine\DBAL\Connection;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Slim\Psr7\Factory\RequestFactory;
 use Slim\Psr7\Factory\ResponseFactory;
 use Slim\Views\Twig;
 use ValeApp\App\Controllers\Admin\FormController;
+use ValeApp\Application\Consent\CaptchaUsageDetector;
+use ValeApp\Application\Consent\CaptchaUsageInterface;
 use ValeApp\Application\Form\FormCaptchaService;
 use ValeApp\Domain\Form\Entity\Form;
 use ValeApp\Domain\Form\Entity\FormSubmission;
@@ -16,7 +20,9 @@ use ValeApp\Domain\Form\Repository\FormRepositoryInterface;
 use ValeApp\Domain\Membership\Repository\PlanRepositoryInterface;
 use ValeApp\Domain\Newsletter\Repository\SubscriberRepositoryInterface;
 use ValeApp\Domain\Shared\ValueObject\Slug;
+use ValeApp\Infrastructure\Cache\FileCache;
 use ValeApp\Infrastructure\Content\SlugService;
+use ValeApp\Infrastructure\Persistence\DbalSettingsRepository;
 use ValeApp\Infrastructure\Session\SessionManager;
 use ValeApp\Infrastructure\Translation\Translator;
 
@@ -33,6 +39,9 @@ final class FormControllerTest extends TestCase
     private $subscribers;
     private $controller;
 
+    /** @var list<string> */
+    private array $cacheDirs = [];
+
     protected function setUp(): void
     {
         $this->translator  = $this->createStub(Translator::class);
@@ -40,7 +49,7 @@ final class FormControllerTest extends TestCase
         $this->forms       = $this->createStub(FormRepositoryInterface::class);
         $this->slugService = $this->createStub(SlugService::class);
         $this->session     = $this->createStub(SessionManager::class);
-        $this->settings    = $this->createStub(\ValeApp\Infrastructure\Persistence\DbalSettingsRepository::class);
+        $this->settings    = $this->createStub(DbalSettingsRepository::class);
         $this->plans       = $this->createStub(PlanRepositoryInterface::class);
         $this->subscribers = $this->createStub(SubscriberRepositoryInterface::class);
         $this->formCaptcha = new FormCaptchaService(
@@ -51,7 +60,19 @@ final class FormControllerTest extends TestCase
         $this->controller = $this->buildController();
     }
 
-    private function buildController(): FormController
+    protected function tearDown(): void
+    {
+        foreach ($this->cacheDirs as $dir) {
+            foreach (glob($dir . '/*.cache') ?: [] as $file) {
+                @unlink($file);
+            }
+            @rmdir($dir);
+        }
+
+        parent::tearDown();
+    }
+
+    private function buildController(?CaptchaUsageInterface $captchaUsage = null): FormController
     {
         return new FormController(
             $this->translator,
@@ -63,7 +84,7 @@ final class FormControllerTest extends TestCase
             $this->plans,
             $this->formCaptcha,
             $this->subscribers,
-            $this->createStub(\ValeApp\Application\Consent\CaptchaUsageInterface::class),
+            $captchaUsage ?? $this->createStub(CaptchaUsageInterface::class),
         );
     }
 
@@ -129,7 +150,7 @@ final class FormControllerTest extends TestCase
         $this->session    = $this->createMock(SessionManager::class);
         $this->controller = $this->buildController();
 
-        $settings = $this->createStub(\ValeApp\Infrastructure\Persistence\DbalSettingsRepository::class);
+        $settings = $this->createStub(DbalSettingsRepository::class);
         $settings->method('get')->willReturnCallback(
             fn (string $key, mixed $default = null) => match ($key) {
                 'turnstile_site_key', 'turnstile_secret_key' => 'configured',
@@ -355,5 +376,99 @@ final class FormControllerTest extends TestCase
         self::assertArrayNotHasKey('_optionsText', $savedFields[2]);
         self::assertArrayNotHasKey('_titlesText', $savedFields[2]);
         self::assertSame([['value' => 'Gift wrap', 'title' => '']], $savedFields[3]['options']);
+    }
+
+    /** @return array<string, array{0: string, 1: array<string, mixed>}> */
+    public static function formWriteProvider(): array
+    {
+        return [
+            'store'   => ['store', ['name' => 'New form', 'captcha_type' => 'none']],
+            'update'  => ['update', ['name' => 'Contact', 'captcha_type' => 'none']],
+            'destroy' => ['destroy', []],
+            'clone'   => ['cloneForm', []],
+        ];
+    }
+
+    /** @param array<string, mixed> $body */
+    #[DataProvider('formWriteProvider')]
+    public function testEveryFormWriteInvalidatesTheCaptchaUsageCache(string $action, array $body): void
+    {
+        $captchaUsage = $this->createMock(CaptchaUsageInterface::class);
+        $captchaUsage->expects(self::once())->method('invalidate');
+
+        $form = new Form('Contact', new Slug('contact'));
+        $form->setId(3);
+        $form->setEnabled(true);
+
+        $this->forms = $this->createStub(FormRepositoryInterface::class);
+        $this->forms->method('findById')->willReturn($form);
+        $this->slugService->method('generate')->willReturn(new Slug('contact-copy'));
+        $this->slugService->method('unique')->willReturn(new Slug('contact'));
+        $this->controller = $this->buildController($captchaUsage);
+
+        $request  = (new RequestFactory())->createRequest('POST', '/admin/forms/3')->withParsedBody($body);
+        $response = (new ResponseFactory())->createResponse();
+
+        $result = $action === 'store'
+            ? $this->controller->store($request, $response)
+            : $this->controller->{$action}($request, $response, ['id' => '3']);
+
+        self::assertSame(302, $result->getStatusCode());
+    }
+
+    /**
+     * Regression: the consent banner offers the captcha category from a cached
+     * answer, so saving a form that switches to a provider captcha must drop
+     * that answer immediately — without waiting for the TTL or a cache clear.
+     */
+    public function testSavingAFormRefreshesTheCachedBannerAnswer(): void
+    {
+        $form = new Form('Contact', new Slug('contact'));
+        $form->setId(7);
+        $form->setSettings(['captcha' => false, 'captcha_type' => 'none']);
+        $form->setEnabled(true);
+
+        $settings = $this->createStub(DbalSettingsRepository::class);
+        $settings->method('get')->willReturnCallback(
+            static fn (string $key, mixed $default = null): mixed => match ($key) {
+                'turnstile_site_key', 'turnstile_secret_key' => 'configured',
+                default                                      => $default,
+            },
+        );
+
+        $this->forms = $this->createStub(FormRepositoryInterface::class);
+        $this->forms->method('findAll')->willReturn([$form]);
+        $this->forms->method('findById')->willReturn($form);
+        $this->settings    = $settings;
+        $this->formCaptcha = new FormCaptchaService($this->forms, $settings);
+
+        $db = $this->createStub(Connection::class);
+        $db->method('fetchAllAssociative')->willReturn([]);
+
+        $detector         = new CaptchaUsageDetector($settings, $this->forms, $db, $this->fileCache());
+        $this->controller = $this->buildController($detector);
+
+        self::assertFalse(
+            $detector->usesProviderCaptcha(),
+            'Baseline: the enabled form uses no provider captcha.',
+        );
+
+        $request = (new RequestFactory())->createRequest('POST', '/admin/forms/7')
+            ->withParsedBody(['name' => 'Contact', 'captcha_type' => 'turnstile', 'enabled' => '1']);
+        $response = $this->controller->update($request, (new ResponseFactory())->createResponse(), ['id' => '7']);
+
+        self::assertSame(302, $response->getStatusCode());
+        self::assertTrue(
+            $detector->usesProviderCaptcha(),
+            'The cached negative answer must be dropped when the form starts using Turnstile.',
+        );
+    }
+
+    private function fileCache(): FileCache
+    {
+        $dir               = sys_get_temp_dir() . '/vl-form-captcha-' . bin2hex(random_bytes(6));
+        $this->cacheDirs[] = $dir;
+
+        return new FileCache($dir);
     }
 }

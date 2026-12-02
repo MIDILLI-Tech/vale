@@ -96,83 +96,90 @@
 </div>
 
 <style nonce="{{ csp_nonce }}">
-#vl-consent { position: fixed; inset: auto 0 0 0; z-index: 9998; font-size: 14px; line-height: 1.5; }
+#vl-consent { position: fixed; left: 0; right: 0; bottom: var(--vl-consent-offset, 0); z-index: 9998; font-size: 14px; line-height: 1.5; pointer-events: none; }
+#vl-consent .vl-consent-panel,
+#vl-consent .vl-consent-pill { pointer-events: auto; }
 #vl-consent [hidden] { display: none !important; }
 #vl-consent .vl-consent-panel {
     /* Bottom-right corner, like the simple cookie notice — full width on
-       small screens where a corner panel would cover the page. */
+       small screens where a corner panel would cover the page. Colours come
+       from the active theme, so the banner follows light/dark automatically. */
     max-width: 420px; margin: 16px 16px 16px auto; padding: 20px;
-    border-radius: 14px; background: #111827; color: #f9fafb;
+    border-radius: 14px;
+    background: var(--theme-surface, #fff);
+    color: var(--theme-text, #111827);
+    border: 1px solid var(--theme-border, color-mix(in srgb, var(--theme-text, #111827) 18%, transparent));
     box-shadow: 0 24px 48px rgba(0, 0, 0, .35);
-    border: 1px solid rgba(255, 255, 255, .08);
 }
 @media (max-width: 640px) {
     #vl-consent .vl-consent-panel { max-width: none; margin: 12px; }
 }
-#vl-consent .vl-consent-title { margin: 0 0 8px; font-size: 17px; font-weight: 700; color: #fff; }
-#vl-consent .vl-consent-text { margin: 0 0 16px; color: #d1d5db; }
+#vl-consent .vl-consent-title { margin: 0 0 8px; font-size: 17px; font-weight: 700; color: var(--theme-text, #111827); }
+#vl-consent .vl-consent-text { margin: 0 0 16px; color: var(--theme-text-muted, color-mix(in srgb, var(--theme-text, #111827) 72%, transparent)); }
 #vl-consent .vl-consent-option {
     display: flex; align-items: flex-start; justify-content: space-between; gap: 16px;
-    padding: 10px 0; border-top: 1px solid rgba(255, 255, 255, .08);
+    padding: 10px 0; border-top: 1px solid var(--theme-border, color-mix(in srgb, var(--theme-text, #111827) 15%, transparent));
 }
-#vl-consent .vl-consent-option strong { display: block; color: #f3f4f6; font-weight: 600; }
-#vl-consent .vl-consent-help { display: block; color: #9ca3af; font-size: 12.5px; }
-#vl-consent .vl-consent-option input { margin-top: 3px; accent-color: #2563eb; }
+#vl-consent .vl-consent-option strong { display: block; color: var(--theme-text, #111827); font-weight: 600; }
+#vl-consent .vl-consent-help { display: block; color: var(--theme-text-muted, color-mix(in srgb, var(--theme-text, #111827) 72%, transparent)); font-size: 12.5px; }
+#vl-consent .vl-consent-option input { margin-top: 3px; accent-color: var(--theme-primary, #2563eb); }
 #vl-consent .vl-consent-option input:disabled,
 #vl-consent .vl-consent-option--locked { cursor: not-allowed; }
-#vl-consent .vl-consent-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+#vl-consent .vl-consent-actions { display: flex; flex-wrap: nowrap; gap: 4px; margin-top: 14px; }
 #vl-consent .vl-consent-btn {
-    cursor: pointer; border-radius: 9px; padding: 9px 16px; font-weight: 600; font-size: 14px;
-    background: transparent; color: #e5e7eb; border: 1px solid rgba(255, 255, 255, .25);
+    cursor: pointer; border-radius: 7px; padding: 5px 7px; font-weight: 600; font-size: 12px;
+    line-height: 1.4; white-space: nowrap;
+    background: transparent; color: var(--theme-text, #111827);
+    border: 1px solid var(--theme-border, color-mix(in srgb, var(--theme-text, #111827) 25%, transparent));
+    transition: background-color .15s, border-color .15s, color .15s;
 }
-#vl-consent .vl-consent-btn:hover { border-color: rgba(255, 255, 255, .5); }
-#vl-consent .vl-consent-btn--primary { background: #fff; color: #111827; border-color: #fff; }
-#vl-consent .vl-consent-btn--primary:hover { background: #e5e7eb; }
-#vl-consent .vl-consent-btn--ghost { border-color: transparent; color: #9ca3af; text-decoration: underline; }
+#vl-consent .vl-consent-btn:hover {
+    background: color-mix(in srgb, var(--theme-text, #111827) 8%, transparent);
+    border-color: var(--theme-text-muted, color-mix(in srgb, var(--theme-text, #111827) 72%, transparent));
+}
+#vl-consent .vl-consent-btn:disabled { opacity: .55; cursor: progress; }
+#vl-consent .vl-consent-btn--primary {
+    background: var(--theme-primary, #111827);
+    color: var(--theme-primary-text, #fff);
+    border-color: var(--theme-primary, #111827);
+}
+#vl-consent .vl-consent-btn--primary:hover {
+    background: var(--theme-primary-hover, #374151);
+    border-color: var(--theme-primary-hover, #374151);
+}
+#vl-consent .vl-consent-btn--ghost { border-color: transparent; color: var(--theme-text-muted, color-mix(in srgb, var(--theme-text, #111827) 72%, transparent)); text-decoration: underline; }
+#vl-consent .vl-consent-btn--ghost:hover { background: transparent; color: var(--theme-text, #111827); }
 #vl-consent .vl-consent-note {
     margin: 0 0 12px; padding: 7px 10px; border-radius: 8px; font-size: 12px;
-    background: rgba(59, 130, 246, .18); color: #bfdbfe;
+    background: color-mix(in srgb, var(--theme-primary, #3b82f6) 14%, transparent);
+    color: var(--theme-text, #1d4ed8);
 }
 #vl-consent .vl-consent-meta {
     display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-top: 12px;
     font-size: 12px;
 }
-#vl-consent .vl-consent-policy { color: #93c5fd; text-decoration: underline; }
-#vl-consent .vl-consent-policy:hover { color: #bfdbfe; }
+#vl-consent .vl-consent-policy {
+    color: var(--theme-accent, var(--theme-primary, #2563eb));
+    text-decoration: underline; text-underline-offset: 2px;
+}
+#vl-consent .vl-consent-policy:hover { color: var(--theme-primary-hover, #1e40af); }
 #vl-consent .vl-consent-us {
     padding: 0; border: 0; background: none; cursor: pointer; font: inherit;
-    color: #9ca3af; text-decoration: underline;
+    color: var(--theme-text-muted, color-mix(in srgb, var(--theme-text, #111827) 72%, transparent));
+    text-decoration: underline; text-underline-offset: 2px;
 }
-#vl-consent .vl-consent-us:hover { color: #e5e7eb; }
-#vl-consent .vl-consent-error { margin: 12px 0 0; color: #fca5a5; font-size: 13px; }
+#vl-consent .vl-consent-us:hover { color: var(--theme-text, #111827); }
+#vl-consent .vl-consent-error { margin: 12px 0 0; color: #b91c1c; font-size: 13px; }
 #vl-consent .vl-consent-pill {
-    position: fixed; left: 12px; bottom: 12px; cursor: pointer;
+    position: fixed; left: 12px; bottom: calc(12px + var(--vl-consent-offset, 0px)); cursor: pointer;
     border-radius: 999px; padding: 7px 13px; font-size: 12px; font-weight: 600;
-    background: #111827; color: #f9fafb; border: 1px solid rgba(255, 255, 255, .15);
+    background: var(--theme-surface, #fff); color: var(--theme-text, #111827);
+    border: 1px solid var(--theme-border, color-mix(in srgb, var(--theme-text, #111827) 25%, transparent));
     box-shadow: 0 8px 20px rgba(0, 0, 0, .25); opacity: .85;
 }
-#vl-consent .vl-consent-pill:hover { opacity: 1; }
-.dark #vl-consent .vl-consent-panel { background: #0f172a; }
-@media (prefers-color-scheme: light) {
-    #vl-consent .vl-consent-panel { background: #fff; color: #111827; border-color: #e5e7eb; }
-    #vl-consent .vl-consent-title { color: #111827; }
-    #vl-consent .vl-consent-text { color: #4b5563; }
-    #vl-consent .vl-consent-option { border-top-color: #e5e7eb; }
-    #vl-consent .vl-consent-option strong { color: #1f2937; }
-    #vl-consent .vl-consent-help { color: #6b7280; }
-    #vl-consent .vl-consent-btn { color: #374151; border-color: #d1d5db; }
-    #vl-consent .vl-consent-btn:hover { background: #f3f4f6; border-color: #9ca3af; }
-    #vl-consent .vl-consent-btn--primary { background: #111827; color: #fff; border-color: #111827; }
-    #vl-consent .vl-consent-btn--primary:hover { background: #374151; color: #fff; border-color: #374151; }
-    #vl-consent .vl-consent-btn--ghost { color: #6b7280; }
-    #vl-consent .vl-consent-btn--ghost:hover { background: transparent; border-color: transparent; color: #1f2937; }
-    #vl-consent .vl-consent-note { background: #eff6ff; color: #1d4ed8; }
-    #vl-consent .vl-consent-policy { color: #1d4ed8; }
-    #vl-consent .vl-consent-policy:hover { color: #1e40af; }
-    #vl-consent .vl-consent-us { color: #6b7280; }
-    #vl-consent .vl-consent-us:hover { color: #1f2937; }
-    #vl-consent .vl-consent-error { color: #b91c1c; }
-    #vl-consent .vl-consent-pill { background: #fff; color: #111827; border-color: #d1d5db; }
+#vl-consent .vl-consent-pill:hover { opacity: 1; border-color: var(--theme-text-muted, color-mix(in srgb, var(--theme-text, #111827) 72%, transparent)); }
+@media (max-width: 400px) {
+    #vl-consent .vl-consent-actions { flex-wrap: wrap; }
 }
 </style>
 
@@ -189,6 +196,38 @@
     var reject   = root.querySelector('[data-consent-reject]');
     var error    = root.querySelector('.vl-consent-error');
     var boxes    = root.querySelectorAll('[data-consent-category]');
+    var actions  = root.querySelectorAll(
+        '[data-consent-accept], [data-consent-reject], [data-consent-settings], [data-consent-save], [data-consent-do-not-sell]'
+    );
+
+    // The front-end admin edit bar is fixed to the bottom in every theme; the
+    // banner lifts above it so the two never overlap. Its height depends on the
+    // theme, so it is measured instead of assumed, and removing the bar (its
+    // close button) drops the banner back down.
+    var adminBarOffset = -1;
+
+    function syncAdminBarOffset() {
+        var bar    = document.getElementById('vl-admin-bar');
+        var offset = 0;
+
+        if (bar) {
+            var rect = bar.getBoundingClientRect();
+            // Height plus the gap below it: the bar is flush to the bottom in
+            // most themes and a floating pill in nova, so the distance from
+            // the viewport bottom to its top is the space to clear.
+            offset = Math.min(Math.ceil(rect.height + (window.innerHeight - rect.bottom)), 200);
+        }
+
+        if (offset === adminBarOffset) { return; }
+        adminBarOffset = offset;
+        root.style.setProperty('--vl-consent-offset', offset + 'px');
+    }
+
+    syncAdminBarOffset();
+    if (document.body && typeof MutationObserver !== 'undefined') {
+        new MutationObserver(syncAdminBarOffset).observe(document.body, { childList: true });
+    }
+    window.addEventListener('resize', syncAdminBarOffset);
 
     var accepted = [];
     try { accepted = JSON.parse(root.dataset.accepted || '[]') || []; } catch (e) { accepted = []; }
@@ -242,8 +281,16 @@
         });
     }
 
+    // A second click while the choice is being saved would send a duplicate
+    // request. The buttons stay disabled until the reload settles the state.
+    function setBusy(busy) {
+        actions.forEach(function (button) { button.disabled = busy; });
+        root.setAttribute('aria-busy', busy ? 'true' : 'false');
+    }
+
     function submit(categories, revoke) {
         error.hidden = true;
+        setBusy(true);
 
         requestToken().then(function (token) {
             var body = new URLSearchParams();
@@ -264,6 +311,7 @@
             if (!response.ok) { throw new Error('consent_failed'); }
             window.location.reload();
         }).catch(function () {
+            setBusy(false);
             error.hidden = false;
         });
     }

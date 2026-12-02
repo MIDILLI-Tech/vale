@@ -874,7 +874,7 @@
     {% endif %}
 
     {# ── Main content ───────────────────────────────────── #}
-    <main class="{{ (flash is defined and flash|length > 0) ? 'pb-8' : 'py-8' }}">
+    <main class="{{ (is_fallback_lang is defined and is_fallback_lang) ? 'pt-2 pb-8' : ((flash is defined and flash|length > 0) ? 'pb-8' : 'py-8') }}">
         {% block content %}{% endblock %}
     </main>
 
