@@ -75,7 +75,7 @@
                         <option value="newest">{{ __('Newest') }}</option>
                     </select>
 
-                    <div class="flex w-full min-w-0 flex-1 gap-2 sm:w-auto lg:max-w-xs">
+                    <div class="flex w-full min-w-0 gap-2 sm:w-auto sm:flex-1 lg:max-w-xs">
                         <input type="text" name="search" aria-label="{{ __('Search products') }}" x-model="filters.search" @keydown.enter="fetchNewBatch(1)" placeholder="{{ __('Search products…') }}"
                                class="w-full min-w-0 flex-1 rounded-lg border-gray-300 text-sm px-3 py-2 focus:border-gray-900 focus:ring-gray-900">
                         <button type="button" @click="fetchNewBatch(1)" class="shrink-0 whitespace-nowrap rounded-lg btn-primary px-4 py-2 text-sm">{{ __('Search') }}</button>
