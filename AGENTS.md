@@ -1049,6 +1049,7 @@ Reusable, self-contained agent workflows live in `.agents/skills/<name>/SKILL.md
 | `vale-env-check` | Goal-driven environment readiness check (PHP/extensions/composer/npm/.env/vendor/assets/DB/migrations) with fix commands |
 | `vale-payment-gateway` | Full 9-point payment gateway integration (interface class → DI → admin panel → checkout → webhook route) |
 | `vale-theme` | Theme scaffolding (`theme.json`, templates/, color variables, menus, page-templates) |
+| `vale-page-template` | Page / post / CPT / shop templates from a design or pasted HTML, delivered through the admin theme editor or a child-theme ZIP |
 | `vale-api-endpoint` | New REST `/api/v1` resource (controller + routes + abilities + tests) |
 | `vale-cli-command` | New `php vale <cmd>` Symfony Console command: `app/Commands/` skeleton, `vale` loader registration, optional DI, `--dry-run`, dummy-data test with rollback, cli.md docs |
 | `vale-webhook` | Consume Vale's outbound webhooks (signature-verified receiver) or add a new outbound event |
@@ -1073,6 +1074,7 @@ Reusable, self-contained agent workflows live in `.agents/skills/<name>/SKILL.md
 | `vale-env-check` | Goal-driven environment readiness check (PHP/extensions/composer/npm/.env/vendor/assets/DB/migrations) with fix commands |
 | `vale-payment-gateway` | Full 9-point payment gateway integration (interface class → DI → admin panel → checkout → webhook route) |
 | `vale-theme` | Theme scaffolding (`theme.json`, templates/, color variables, menus, page-templates) |
+| `vale-page-template` | Page / post / CPT / shop templates from a design or pasted HTML, delivered through the admin theme editor or a child-theme ZIP |
 | `vale-api-endpoint` | New REST `/api/v1` resource (controller + routes + abilities + tests) |
 | `vale-cli-command` | New `php vale <cmd>` Symfony Console command: `app/Commands/` skeleton, `vale` loader registration, optional DI, `--dry-run`, dummy-data test with rollback, cli.md docs |
 | `vale-webhook` | Consume Vale's outbound webhooks (signature-verified receiver) or add a new outbound event |
@@ -1104,6 +1106,7 @@ Concretely — if a commit touches any of the following, review and update the l
 | Build prerequisites, required extensions, CLI commands | `vale-env-check` |
 | `.env.example` keys, `scripts/environment-generator.html` env var list | `vale-env-check` |
 | Frontend display changes (meta badges, view counts, etc.) | Check & update **all 4 themes** (default, dark, nova, vivid) — see §22 |
+| Page template discovery, theme editor create/save flow, page-template file locations | `vale-page-template`, `vale-theme` |
 | `PluginLoader`, plugin manifest schema, `content/` layout, `plugin:*` commands | `vale-plugin` |
 | Feature toggle gating (disabled feature hides its settings/nav/links) | `vale-settings-add` — see §25 |
 

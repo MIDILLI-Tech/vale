@@ -35,8 +35,8 @@ themes/<slug>/
 ├── theme.png            # optional thumbnail (admin grid)
 ├── assets/
 │   └── css/theme.css    # consumed via asset() helper
-├── page-templates/      # optional
 └── templates/
+    ├── page-templates/  # optional — must live under templates/, never at the theme root
     ├── layout.twig
     ├── home.twig
     ├── blog.twig
@@ -210,7 +210,9 @@ If the user asks for a **dark** theme (or light/dark toggle support), handle it 
 3. Every hard-coded color needs its dark counterpart: when you must use a raw value instead of a variable, add the `html.dark` variant right next to it (same pattern as AGENTS.md §16 for admin UI). Prefer variables over raw values so this problem disappears.
 4. Check contrast in both modes: muted text on surface, borders against bg, primary buttons in dark mode. A dark theme with light-only assumptions is incomplete — list "dark mode verified" in the completion report.
 
-### Page template (optional): `page-templates/full-width.twig`
+### Page template (optional): `themes/<slug>/templates/page-templates/full-width.twig`
+
+Page templates are loaded from the theme's `templates/` path stack, so the file must sit under `templates/page-templates/`. A copy at the theme root is never discovered.
 
 First line MUST be the description comment:
 
