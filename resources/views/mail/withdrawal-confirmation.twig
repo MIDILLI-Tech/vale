@@ -16,6 +16,10 @@
     <td style="padding:8px 0; font-weight:600; font-family:monospace;">#{{ withdrawal.orderNumber }}</td>
   </tr>
   <tr style="border-bottom:1px solid {{ email_border }};">
+    <td style="padding:8px 0; color:{{ email_text_muted }}; font-size:14px;">{{ __('Name') }}</td>
+    <td style="padding:8px 0;">{{ withdrawal.customerName ?: '—' }}</td>
+  </tr>
+  <tr style="border-bottom:1px solid {{ email_border }};">
     <td style="padding:8px 0; color:{{ email_text_muted }}; font-size:14px;">{{ __('Email') }}</td>
     <td style="padding:8px 0;">{{ withdrawal.customerEmail }}</td>
   </tr>
@@ -45,6 +49,10 @@
   <strong>{{ __('Reason:') }}</strong> {{ withdrawal.reason }}
 </p>
 {% endif %}
+
+<p style="margin-top:14px; padding:10px 12px; background:{{ email_bg }}; border-radius:6px; font-size:14px; color:{{ email_text }};">
+  {{ __('I hereby withdraw from the contract for the items named above.') }}
+</p>
 
 <p style="margin-top:18px; font-size:14px;">{{ __('This email confirms that your withdrawal declaration reached us before the withdrawal period expired. Keep this confirmation as proof of the date.') }}</p>
 <p style="margin-top:14px; font-size:14px;">{{ __('We will confirm the refund and the return instructions separately. Refunds are issued with the same payment method used for the order.') }}</p>

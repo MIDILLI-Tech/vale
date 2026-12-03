@@ -26,12 +26,18 @@ final class WithdrawalService
         $errors      = [];
         $orderNumber = trim((string) ($input['order_number'] ?? ''));
         $email       = trim((string) ($input['email'] ?? ''));
+        $name        = trim((string) ($input['name'] ?? ''));
 
         if ($orderNumber === '' || mb_strlen($orderNumber) > 64) {
             $errors[] = __('Enter the order number from your order confirmation.');
         }
         if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
             $errors[] = __('Enter a valid email address.');
+        }
+        if ($name === '') {
+            $errors[] = __('Enter your name.');
+        } elseif (mb_strlen($name) > 191) {
+            $errors[] = __('The name is too long.');
         }
         if (empty($input['confirm'])) {
             $errors[] = __('Please confirm that you want to withdraw from the contract.');
@@ -41,9 +47,6 @@ final class WithdrawalService
         }
         if (mb_strlen(trim((string) ($input['reason'] ?? ''))) > 2000) {
             $errors[] = __('The reason is too long.');
-        }
-        if (mb_strlen(trim((string) ($input['name'] ?? ''))) > 191) {
-            $errors[] = __('The name is too long.');
         }
 
         return $errors;

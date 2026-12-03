@@ -13,7 +13,7 @@ use ValeApp\Domain\Shop\Repository\WithdrawalRequestRepositoryInterface;
 
 final class WithdrawalServiceTest extends TestCase
 {
-    public function testValidateRequiresOrderEmailAndConfirmation(): void
+    public function testValidateRequiresNameOrderEmailAndConfirmation(): void
     {
         $service = new WithdrawalService(
             $this->createStub(WithdrawalRequestRepositoryInterface::class),
@@ -22,7 +22,23 @@ final class WithdrawalServiceTest extends TestCase
 
         $errors = $service->validate([]);
 
-        self::assertCount(3, $errors);
+        self::assertCount(4, $errors);
+    }
+
+    public function testValidateRequiresTheConsumersName(): void
+    {
+        $service = new WithdrawalService(
+            $this->createStub(WithdrawalRequestRepositoryInterface::class),
+            $this->createStub(OrderRepositoryInterface::class),
+        );
+
+        $errors = $service->validate([
+            'order_number' => 'VL-1',
+            'email'        => 'buyer@example.com',
+            'confirm'      => '1',
+        ]);
+
+        self::assertSame(['Enter your name.'], $errors);
     }
 
     public function testValidateRejectsOverlongReason(): void
@@ -35,6 +51,7 @@ final class WithdrawalServiceTest extends TestCase
         $errors = $service->validate([
             'order_number' => 'VL-1',
             'email'        => 'buyer@example.com',
+            'name'         => 'Ada Lovelace',
             'confirm'      => '1',
             'reason'       => str_repeat('a', 2001),
         ]);

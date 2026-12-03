@@ -85,9 +85,9 @@
         </div>
 
         <div>
-            <label for="withdrawal-name" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ __('Name') }}</label>
-            <input id="withdrawal-name" type="text" name="name" maxlength="191"
-                   value="{{ old.name|default('') }}"
+            <label for="withdrawal-name" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ __('Name') }} *</label>
+            <input id="withdrawal-name" type="text" name="name" required maxlength="191"
+                   value="{{ old.name|default(prefill_name|default('')) }}"
                    class="w-full rounded-lg border-gray-300 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100 text-sm">
         </div>
 
@@ -117,7 +117,7 @@
         <div class="flex items-center justify-between gap-3 pt-2">
             <a href="{{ url('/') }}" class="text-sm text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200">{{ __('Cancel') }}</a>
             <button type="submit" class="btn-primary rounded-lg px-5 py-2.5 text-sm font-medium text-white">
-                {{ __('Submit withdrawal') }}
+                {{ __('Confirm withdrawal') }}
             </button>
         </div>
     </form>

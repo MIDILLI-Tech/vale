@@ -42,7 +42,10 @@ final class WithdrawalController
         return $this->render($response, [
             'success'    => false,
             'errors'     => [],
-            'old'        => ['order_number' => trim((string) ($query['order'] ?? ''))],
+            'old'        => [
+                'order_number' => trim((string) ($query['order'] ?? '')),
+                'email'        => trim((string) ($query['email'] ?? '')),
+            ],
             'withdrawal' => null,
             'order'      => $order,
             'deadline'   => $this->service->deadline($order, $this->withdrawalDays()),
@@ -141,10 +144,28 @@ final class WithdrawalController
     private function render(ResponseInterface $response, array $data): ResponseInterface
     {
         return $this->twig->render($response, 'withdrawal/show.twig', $data + [
+            'prefill_name'          => $this->prefillName($data['order'] ?? null, (string) (($data['old'] ?? [])['email'] ?? '')),
             'return_policy_slug'    => (string) ($this->settings->get('policy_page_returns', '') ?? ''),
             'withdrawal_days'       => max(1, (int) ($this->settings->get('refund_period_days', '14') ?? 14)),
             'return_shipping_payer' => (string) ($this->settings->get('return_shipping_payer', 'customer') ?? 'customer'),
         ]);
+    }
+
+    /**
+     * The name is only filled in for someone who proves they know both the
+     * order number and its billing email — otherwise any order number would
+     * reveal the customer's name.
+     */
+    private function prefillName(?Order $order, string $email): string
+    {
+        $billing = $order?->getBilling() ?? [];
+        $email   = mb_strtolower(trim($email));
+
+        if ($order === null || $email === '' || mb_strtolower(trim((string) ($billing['email'] ?? ''))) !== $email) {
+            return '';
+        }
+
+        return trim(trim((string) ($billing['first_name'] ?? '')) . ' ' . trim((string) ($billing['last_name'] ?? '')));
     }
 
     private function sendEmails(WithdrawalRequest $withdrawal, ?Order $order, string $locale): void
