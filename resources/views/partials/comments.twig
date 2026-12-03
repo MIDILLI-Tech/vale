@@ -181,7 +181,9 @@
         {% include 'partials/_user_review_box.twig' %}
     {% endif %}
 
-    {% set login_required = (entity_type == 'product' ? (reviews_login_required == '1') : (comments_login_required == '1')) %}
+    {% set login_required = entity_type == 'product'
+        ? (only_logged_in_can_review|default(false))
+        : (comments_login_required|default('0') == '1') %}
 
     {# Guest prompt #}
     {% if (user is not defined or user is null) and not login_required %}
@@ -196,13 +198,14 @@
     {% if entity_type == 'product' %}
         {% if only_logged_in_can_review and (user is not defined or user is null) %}
             {% set can_review = false %}
-        {% elseif only_verified_buyers_can_review and user is defined and user is not null and not user_has_purchased %}
+        {% elseif only_logged_in_can_review and only_verified_buyers_can_review
+            and user is defined and user is not null and not user_has_purchased %}
             {% set can_review = false %}
         {% endif %}
     {% endif %}
     {% if entity_type == 'post' or not user_comment %}
 
-    {% if login_required and not user %}
+    {% if login_required and not user and entity_type != 'product' %}
         <div class="bg-gray-50 rounded-xl p-8 border border-gray-100 text-center" id="comment-form-box">
             <p class="text-gray-600 mb-4">{{ entity_type == 'product' ? __('Please login to write a review.') : __('Please login to post a comment.') }}</p>
             <a href="{{ url('/login', {}, {redirect: current_path}) }}" class="inline-flex items-center justify-center rounded-lg btn-primary px-5 py-2.5 text-sm text-white font-semibold shadow-xs">
@@ -216,7 +219,7 @@
                 <a href="{{ url('/login', {}, {redirect: current_path}) }}" class="inline-flex items-center justify-center rounded-lg btn-primary px-5 py-2.5 text-sm text-white font-semibold shadow-xs">
                     {{ __('Login') }}
                 </a>
-            {% elseif only_verified_buyers_can_review %}
+            {% elseif only_logged_in_can_review and only_verified_buyers_can_review %}
                 <p class="text-gray-600 mb-4">{{ __('Only verified buyers can write reviews for this product.') }}</p>
             {% endif %}
         </div>

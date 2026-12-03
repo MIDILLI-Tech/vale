@@ -45,29 +45,34 @@
                     </span>
                 </label>
             </div>
-            <div {{ vl.attrs('ecommerce', __('Users must be logged in to review'), 'only_logged_in_can_review', 'product', __('Product Reviews'), 'login required review') }}>
-                <label class="flex items-center gap-2 text-sm text-gray-700">
-                    <input type="hidden" name="only_logged_in_can_review" value="0">
-                    <input type="checkbox" name="only_logged_in_can_review" value="1"
-                           {{ settings.only_logged_in_can_review|default('0') == '1' ? 'checked' }}
-                           class="rounded-sm border-gray-300 dark:border-gray-700 text-gray-900 dark:text-gray-100">
-                    <span>
-                        <span class="block">{{ __('Users must be logged in to review') }}</span>
-                        <span class="block text-xs text-gray-500 mt-0.5">{{ __('Only allow logged-in users to submit product reviews.') }}</span>
-                    </span>
-                </label>
-            </div>
-            <div {{ vl.attrs('ecommerce', __('Only allow verified buyers to review'), 'only_verified_buyers_can_review', 'product', __('Product Reviews'), 'verified buyer purchase required') }}>
-                <label class="flex items-center gap-2 text-sm text-gray-700">
-                    <input type="hidden" name="only_verified_buyers_can_review" value="0">
-                    <input type="checkbox" name="only_verified_buyers_can_review" value="1"
-                           {{ settings.only_verified_buyers_can_review|default('0') == '1' ? 'checked' }}
-                           class="rounded-sm border-gray-300 dark:border-gray-700 text-gray-900 dark:text-gray-100">
-                    <span>
-                        <span class="block">{{ __('Only allow verified buyers to review') }}</span>
-                        <span class="block text-xs text-gray-500 mt-0.5">{{ __('Only users who have purchased this product can write reviews.') }}</span>
-                    </span>
-                </label>
+            <div x-data="{ onlyLoggedIn: {{ settings.only_logged_in_can_review|default('0') == '1' ? 'true' : 'false' }} }">
+                <div {{ vl.attrs('ecommerce', __('Users must be logged in to review'), 'only_logged_in_can_review', 'product', __('Product Reviews'), 'login required review') }}>
+                    <label class="flex items-center gap-2 text-sm text-gray-700">
+                        <input type="hidden" name="only_logged_in_can_review" value="0">
+                        <input type="checkbox" name="only_logged_in_can_review" value="1"
+                               {{ settings.only_logged_in_can_review|default('0') == '1' ? 'checked' }}
+                               x-model="onlyLoggedIn"
+                               class="rounded-sm border-gray-300 dark:border-gray-700 text-gray-900 dark:text-gray-100">
+                        <span>
+                            <span class="block">{{ __('Users must be logged in to review') }}</span>
+                            <span class="block text-xs text-gray-500 mt-0.5">{{ __('Only allow logged-in users to submit product reviews.') }}</span>
+                        </span>
+                    </label>
+                </div>
+                <div x-show="onlyLoggedIn" x-cloak class="ml-7 border-l-2 border-gray-200 dark:border-gray-700 pl-4 py-1 space-y-3">
+                    <div {{ vl.attrs('ecommerce', __('Only allow verified buyers to review'), 'only_verified_buyers_can_review', 'product', __('Product Reviews'), 'verified buyer purchase required') }}>
+                        <label class="flex items-center gap-2 text-sm text-gray-700">
+                            <input type="hidden" name="only_verified_buyers_can_review" value="0">
+                            <input type="checkbox" name="only_verified_buyers_can_review" value="1"
+                                   {{ settings.only_verified_buyers_can_review|default('0') == '1' ? 'checked' }}
+                                   class="rounded-sm border-gray-300 dark:border-gray-700 text-gray-900 dark:text-gray-100">
+                            <span>
+                                <span class="block">{{ __('Only allow verified buyers to review') }}</span>
+                                <span class="block text-xs text-gray-500 mt-0.5">{{ __('Only users who have purchased this product can write reviews.') }}</span>
+                            </span>
+                        </label>
+                    </div>
+                </div>
             </div>
             <div {{ vl.attrs('ecommerce', __('Enable star ratings on product pages'), 'star_rating_enabled', 'product', __('Product Reviews'), 'stars rating display') }}>
                 <label class="flex items-center gap-2 text-sm text-gray-700">

@@ -584,10 +584,6 @@ return [
             'comments_login_required',
             $settings->get('comments_login_required', '0')
         );
-        $env->addGlobal(
-            'reviews_login_required',
-            $settings->get('reviews_login_required', '0')
-        );
         $env->addGlobal('comment_system', $settings->get('comment_system', 'local'));
         $env->addGlobal('disqus_shortname', $settings->get('disqus_shortname', ''));
         $env->addGlobal('giscus_repo', $settings->get('giscus_repo', ''));
