@@ -23,7 +23,7 @@
                 <div class="rounded-xl border bg-white dark:border-gray-700 dark:bg-gray-900 p-6 shadow-xs">
                     <h2 class="mb-5 text-lg font-semibold text-gray-800 dark:text-gray-200">{{ __('Billing Details') }}</h2>
 
-                    <div class="grid grid-cols-2 gap-4">
+                    <div class="grid grid-cols-2 gap-4 [&>*]:min-w-0">
                         {% if checkout_display.first_name ?? true %}
                         <div>
                             <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ __('First Name') }}{% if checkout_required.first_name ?? true %} *{% endif %}</label>
@@ -296,7 +296,7 @@
                         <span>{{ __('Use same address as billing') }}</span>
                     </label>
 
-                    <div x-show="!sameAsBilling" class="grid grid-cols-2 gap-4">
+                    <div x-show="!sameAsBilling" class="grid grid-cols-2 gap-4 [&>*]:min-w-0">
                         <div>
                             <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ __('First Name') }}</label>
                             <input type="text" name="shipping_first_name" value="{{ old.shipping_first_name ?? user_shipping_address.first_name|default('') }}"
