@@ -124,7 +124,7 @@ final class LegalFooterMenuService
         }
 
         if (($settings['compliance_withdrawal_function'] ?? '0') === '1' && !isset($existingUrls['/withdrawal'])) {
-            $item = new MenuItem((int) $menu->getId(), 'Withdrawal');
+            $item = new MenuItem((int) $menu->getId(), 'Withdraw from contract here');
             $item->setType('custom');
             $item->setUrl('/withdrawal');
             $item->setParentId($heading->getId());

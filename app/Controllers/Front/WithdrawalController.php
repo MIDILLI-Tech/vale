@@ -89,17 +89,6 @@ final class WithdrawalController
         $order    = $this->service->resolveOrder($body);
         $deadline = $this->service->deadline($order, $days);
 
-        if ($deadline['expired']) {
-            return $this->render($response->withStatus(422), [
-                'success'    => false,
-                'errors'     => [__('The withdrawal period for this order has expired.')],
-                'old'        => $body,
-                'withdrawal' => null,
-                'order'      => $order,
-                'deadline'   => $deadline,
-            ]);
-        }
-
         $ipMode = (string) ($this->settings->get('ip_privacy_mode', 'mask') ?? 'mask');
         $locale = $this->translator->getLocale();
 

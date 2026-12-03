@@ -54,7 +54,11 @@
   {{ __('I hereby withdraw from the contract for the items named above.') }}
 </p>
 
+{% if withdrawal.late %}
+<p style="margin-top:18px; font-size:14px;">{{ __('Your declaration reached us after the regular withdrawal period. We will review it and confirm the outcome separately.') }}</p>
+{% else %}
 <p style="margin-top:18px; font-size:14px;">{{ __('This email confirms that your withdrawal declaration reached us before the withdrawal period expired. Keep this confirmation as proof of the date.') }}</p>
+{% endif %}
 <p style="margin-top:14px; font-size:14px;">{{ __('We will confirm the refund and the return instructions separately. Refunds are issued with the same payment method used for the order.') }}</p>
 <p style="margin-top:20px;">{{ __('Thank you.') }}</p>
 {% endblock %}

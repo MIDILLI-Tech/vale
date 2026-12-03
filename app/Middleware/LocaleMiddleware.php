@@ -617,7 +617,7 @@ final class LocaleMiddleware implements MiddlewareInterface
         if (($this->settings->get('compliance_withdrawal_function', '0') ?? '0') === '1') {
             $withdrawalUrl = site_url('/withdrawal');
             if (!in_array(rtrim($withdrawalUrl, '/'), $known, true)) {
-                $links[] = ['label' => __('Withdrawal'), 'url' => $withdrawalUrl];
+                $links[] = ['label' => __('Withdraw from contract here'), 'url' => $withdrawalUrl];
             }
         }
 

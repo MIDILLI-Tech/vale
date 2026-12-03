@@ -1,6 +1,6 @@
 {% extends "layout.twig" %}
 
-{% block title %}{{ __('Withdrawal') }}{% endblock %}
+{% block title %}{{ __('Withdraw from contract here') }}{% endblock %}
 {% block meta_description %}{{ __('Declare your withdrawal from a contract online and receive a confirmation by email.') }}{% endblock %}
 
 {% block content %}
@@ -30,12 +30,16 @@
         {% endif %}
     </div>
     <div class="mt-6 rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-6 text-sm text-gray-600 dark:text-gray-400 space-y-2">
+        {% if withdrawal.late %}
+        <p>{{ __('Your declaration reached us after the regular withdrawal period. We will review it and confirm the outcome separately.') }}</p>
+        {% else %}
         <p>{{ __('Keep the confirmation email as proof that your declaration reached us before the withdrawal period expired.') }}</p>
+        {% endif %}
         <p>{{ __('We will confirm the refund and any return instructions separately. Refunds are issued with the same payment method used for the order.') }}</p>
         <a href="{{ url('withdrawal') }}" class="inline-block mt-2 font-medium text-gray-900 dark:text-gray-100 underline">{{ __('Submit another withdrawal') }}</a>
     </div>
     {% else %}
-    <h1 class="text-2xl font-bold text-gray-900 dark:text-gray-100 mb-2">{{ __('Withdrawal') }}</h1>
+    <h1 class="text-2xl font-bold text-gray-900 dark:text-gray-100 mb-2">{{ __('Withdraw from contract here') }}</h1>
     <p class="text-gray-600 dark:text-gray-400 mb-6">
         {{ __('Use this form to withdraw from your contract within :days days of receiving the goods. You do not need to give a reason.', {':days': withdrawal_days}) }}
         {% if return_policy_slug %}
@@ -49,7 +53,7 @@
     {% if deadline is defined and deadline.deadline %}
     <div class="mb-6 rounded-lg border {{ deadline.late ? 'border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200' : 'border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 text-gray-600 dark:text-gray-400' }} p-4 text-sm">
         <p>{{ __('Withdrawal period for this order: until :date.', {':date': deadline.deadline|date('d M Y')}) }}{% if deadline.estimated %} {{ __('(estimated from the payment date — the period starts when the goods arrive)') }}{% elseif deadline.provisional %} {{ __('Based on the delivery date recorded for this order.') }}{% endif %}</p>
-        {% if deadline.late %}
+        {% if deadline.late or deadline.expired %}
         <p class="mt-1 font-medium">{{ __('The regular withdrawal period has passed. You can still submit the declaration and we will review it.') }}</p>
         {% endif %}
     </div>
