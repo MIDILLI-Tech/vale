@@ -1099,11 +1099,20 @@ final class ShopController
 
     public function removeFromCart(ServerRequestInterface $request, ResponseInterface $response): ResponseInterface
     {
-        $body    = (array) $request->getParsedBody();
-        $cartKey = (string) ($body['cart_key'] ?? '');
+        $body     = (array) $request->getParsedBody();
+        $cartKeys = $body['cart_keys'] ?? $body['cart_key'] ?? [];
+        $cartKeys = is_array($cartKeys) ? $cartKeys : [$cartKeys];
 
-        $cart = $this->getCart();
-        unset($cart[$cartKey]);
+        $cart    = $this->getCart();
+        $removed = 0;
+        foreach ($cartKeys as $cartKey) {
+            if (!is_string($cartKey) || $cartKey === '' || !isset($cart[$cartKey])) {
+                continue;
+            }
+            unset($cart[$cartKey]);
+            $removed++;
+        }
+
         $this->session->set('cart', $cart);
         $this->syncCartCookie($cart);
 
@@ -1111,7 +1120,15 @@ final class ShopController
             return $this->getCartJson($request, $response);
         }
 
-        $this->session->flash('success', $this->translator->get('Item removed from cart.'));
+        if ($removed > 0) {
+            $this->session->flash(
+                'success',
+                $removed > 1
+                    ? $this->translator->get('Items removed from cart.')
+                    : $this->translator->get('Item removed from cart.'),
+            );
+        }
+
         return $response->withHeader('Location', site_url('/cart'))->withStatus(302);
     }
 

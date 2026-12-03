@@ -493,4 +493,51 @@ final class ShopControllerTest extends TestCase
         $this->assertNotNull($storedRedirect);
         $this->assertStringEndsWith('/checkout', $storedRedirect);
     }
+
+    public function testRemoveFromCartDeletesEverySelectedKey(): void
+    {
+        $cart = [
+            '10'   => ['qty' => 1, 'custom' => [], 'selected' => []],
+            '11_2' => ['qty' => 2, 'custom' => [], 'selected' => []],
+            '12'   => ['qty' => 1, 'custom' => [], 'selected' => []],
+        ];
+
+        $session = $this->createMock(SessionManager::class);
+        $session->method('get')->willReturnCallback(
+            static fn (string $key, $default = null) => $key === 'cart' ? $cart : $default,
+        );
+        $session->expects($this->once())->method('set')->with('cart', ['12' => $cart['12']]);
+        $session->expects($this->once())->method('flash')->with('success', 'Items removed from cart.');
+
+        $translator = $this->createStub(Translator::class);
+        $translator->method('get')->willReturnCallback(static fn (string $text) => $text);
+
+        $controller = new ShopController(
+            $this->createStub(Twig::class),
+            $this->createStub(ProductRepositoryInterface::class),
+            $this->createStub(ProductCategoryRepositoryInterface::class),
+            $this->createStub(ProductVoteRepositoryInterface::class),
+            $this->createStub(CommentRepositoryInterface::class),
+            $session,
+            $this->createStub(MediaRepositoryInterface::class),
+            $this->createStub(DbalSettingsRepository::class),
+            $this->createStub(SeoMetaRepositoryInterface::class),
+            $this->createStub(CountryTaxRateRepositoryInterface::class),
+            $translator,
+            new SeoState(),
+            $this->createStub(UserRepositoryInterface::class),
+            $this->createStub(OrderRepositoryInterface::class),
+            new DeliveryEstimateService($this->createStub(DbalSettingsRepository::class)),
+            $this->createStub(SubscriberRepositoryInterface::class),
+            new UnitPriceCalculator(),
+            $this->createStub(ProductPriceHistoryRepositoryInterface::class),
+        );
+
+        $request = (new ServerRequestFactory())->createServerRequest('POST', '/cart/remove')
+            ->withParsedBody(['cart_keys' => ['10', '11_2', 'unknown']]);
+        $response = $controller->removeFromCart($request, (new ResponseFactory())->createResponse());
+
+        $this->assertSame(302, $response->getStatusCode());
+        $this->assertStringEndsWith('/cart', $response->getHeaderLine('Location'));
+    }
 }
