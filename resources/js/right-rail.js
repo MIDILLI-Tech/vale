@@ -101,8 +101,24 @@ export function initRightRail() {
     // Sticky action bar — populated from the page's own form.
     const bar = document.querySelector('[data-rail-bar]');
     if (bar) {
+        // Expand is the only rail toggle while the rail is collapsed, so it is
+        // wired before the form lookup: read-only views (no form) still need it.
+        const barExpand = bar.querySelector('[data-rail-expand]');
+        if (barExpand) {
+            barExpand.addEventListener('click', function () {
+                setRailCollapsed(false);
+            });
+        }
+
         const form = rightRail.closest('form');
-        if (!form) return; // read-only views have no form to act on
+        if (!form) {
+            // Read-only view: there is nothing to mirror or submit.
+            ['[data-rail-status-wrap]', '[data-rail-publish]', '[data-rail-preview]', '[data-rail-submit]']
+                .forEach(function (selector) {
+                    bar.querySelectorAll(selector).forEach(function (el) { el.remove(); });
+                });
+            return;
+        }
         const statusSelect = form.querySelector('select[name="status"]');
         const canPublish = !!(statusSelect && statusSelect.querySelector('option[value="published"]'));
 
@@ -144,13 +160,6 @@ export function initRightRail() {
             });
         } else if (barPreview) {
             barPreview.remove();
-        }
-
-        const barExpand = bar.querySelector('[data-rail-expand]');
-        if (barExpand) {
-            barExpand.addEventListener('click', function () {
-                setRailCollapsed(false);
-            });
         }
     }
 

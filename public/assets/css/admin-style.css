@@ -1609,6 +1609,12 @@ html.rail-collapsed.has-edit-rail [data-panel-container="right"] {
   display: none !important;
 }
 
+/* One rail toggle at a time: while collapsed, the sticky action bar's expand
+   button is the toggle, so the title-row copy would only duplicate it. */
+html.rail-collapsed #vl-rail-toggle {
+  display: none;
+}
+
 @media (min-width: 1024px) {
   html.rail-collapsed.has-edit-rail [data-panel-container="left"] {
     grid-column: 1 / -1;

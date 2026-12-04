@@ -133,13 +133,16 @@
                 <h3 class="text-sm font-semibold text-gray-700 dark:text-gray-200 mb-3">{{ __('Send Settings') }}</h3>
                 <div class="mb-4">
                     <label class="block text-sm font-medium text-gray-700 mb-1">{{ __('From Name') }}</label>
+                    {# Empty means Settings → Mail; the placeholder shows that sender. #}
                     <input type="text" name="from_name" value="{{ campaign.fromName|default('') }}"
+                           placeholder="{{ default_from_name|default('') }}"
                            {{ readonly ? 'disabled' : '' }}
                            class="w-full rounded-lg border-gray-300 dark:border-gray-700 shadow-xs text-sm {{ readonly ? 'bg-gray-50 dark:bg-gray-800/50' : '' }}">
                 </div>
                 <div class="mb-4">
                     <label class="block text-sm font-medium text-gray-700 mb-1">{{ __('From Email') }}</label>
                     <input type="email" name="from_email" value="{{ campaign.fromEmail|default('') }}"
+                           placeholder="{{ default_from_email|default('') }}"
                            {{ readonly ? 'disabled' : '' }}
                            class="w-full rounded-lg border-gray-300 dark:border-gray-700 shadow-xs text-sm {{ readonly ? 'bg-gray-50 dark:bg-gray-800/50' : '' }}">
                 </div>

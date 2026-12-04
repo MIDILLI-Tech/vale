@@ -26,6 +26,7 @@ use ValeApp\Domain\Newsletter\Repository\AutomationRepositoryInterface;
 use ValeApp\Domain\Newsletter\Repository\CampaignRepositoryInterface;
 use ValeApp\Domain\Newsletter\Repository\SubscriberRepositoryInterface;
 use ValeApp\Domain\Seo\Repository\SeoMetaRepositoryInterface;
+use ValeApp\Domain\Shared\Repository\SettingsRepositoryInterface;
 use ValeApp\Domain\Shared\ValueObject\Slug;
 use ValeApp\Domain\Shop\Entity\Product;
 use ValeApp\Domain\Shop\Repository\CouponRepositoryInterface;
@@ -101,6 +102,7 @@ final class CsvFormulaInjectionTest extends TestCase
             $this->createStub(CategoryRepositoryInterface::class),
             $this->createStub(TagRepositoryInterface::class),
             new AdminSearchCache($this->createStub(CacheInterface::class)),
+            $this->createStub(SettingsRepositoryInterface::class),
         );
 
         $request = $this->createStub(ServerRequestInterface::class);

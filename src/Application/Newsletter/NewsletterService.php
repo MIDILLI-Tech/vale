@@ -273,8 +273,10 @@ final class NewsletterService
                 $body = $this->wrapLinksForTracking($body, $clickUrl, $unsubUrl);
             }
 
-            $fromName  = $campaign->getFromName()  ?? 'Newsletter';
-            $fromEmail = $campaign->getFromEmail() ?? 'newsletter@' . parse_url($this->appUrl, PHP_URL_HOST);
+            // An empty sender falls through to Settings → Mail: the mail driver
+            // fills its own From when the message carries none.
+            $fromName  = $campaign->getFromName() ?: null;
+            $fromEmail = $campaign->getFromEmail() ?: null;
 
             $messages[] = new MailMessage(
                 to: $subscriber->getEmail(),

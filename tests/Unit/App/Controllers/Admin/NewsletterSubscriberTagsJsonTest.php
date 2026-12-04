@@ -19,6 +19,7 @@ use ValeApp\Domain\Form\Repository\FormRepositoryInterface;
 use ValeApp\Domain\Membership\Repository\PlanRepositoryInterface;
 use ValeApp\Domain\Newsletter\Repository\CampaignRepositoryInterface;
 use ValeApp\Domain\Newsletter\Repository\SubscriberRepositoryInterface;
+use ValeApp\Domain\Shared\Repository\SettingsRepositoryInterface;
 use ValeApp\Domain\User\Repository\UserRepositoryInterface;
 use ValeApp\Infrastructure\Cache\AdminSearchCache;
 use ValeApp\Infrastructure\Persistence\DbalSettingsRepository;
@@ -48,6 +49,7 @@ final class NewsletterSubscriberTagsJsonTest extends TestCase
             $this->createStub(CategoryRepositoryInterface::class),
             $this->createStub(TagRepositoryInterface::class),
             $withoutConstructor(AdminSearchCache::class),
+            $this->createStub(SettingsRepositoryInterface::class),
             $withoutConstructor(SubscriptionService::class),
             $this->createStub(UserRepositoryInterface::class),
             $this->createStub(PlanRepositoryInterface::class),

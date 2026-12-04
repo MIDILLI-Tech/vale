@@ -20,6 +20,7 @@ use ValeApp\Domain\Newsletter\Entity\Campaign;
 use ValeApp\Domain\Newsletter\Entity\Subscriber;
 use ValeApp\Domain\Newsletter\Repository\CampaignRepositoryInterface;
 use ValeApp\Domain\Newsletter\Repository\SubscriberRepositoryInterface;
+use ValeApp\Domain\Shared\Repository\SettingsRepositoryInterface;
 use ValeApp\Domain\Shared\ValueObject\Pagination;
 use ValeApp\Domain\User\Repository\UserRepositoryInterface;
 use ValeApp\Infrastructure\Cache\AdminSearchCache;
@@ -44,6 +45,7 @@ final class NewsletterController
         private readonly CategoryRepositoryInterface $categories,
         private readonly TagRepositoryInterface $tags,
         private readonly AdminSearchCache $searchCache,
+        private readonly SettingsRepositoryInterface $settings,
         private readonly ?SubscriptionService $subscriptionService = null,
         private readonly ?UserRepositoryInterface $users = null,
     ) {
@@ -774,7 +776,37 @@ final class NewsletterController
             'allTags'        => $this->subscribers->getAllTags(),
             'allCategories'  => $this->categories->findAll(),
             'allContentTags' => $this->tags->findAll(),
-        ]);
+        ] + $this->senderDefaults());
+    }
+
+    /**
+     * Placeholder for a campaign without its own From Name / From Email: the
+     * mail settings (Settings → Mail) are the site-wide default, and the mail
+     * driver sends with them when the campaign fields are left empty.
+     *
+     * @return array{default_from_name: string, default_from_email: string}
+     */
+    private function senderDefaults(): array
+    {
+        $name = trim((string) ($this->settings->get('mail_from_name') ?? ''));
+        if ($name === '') {
+            // No sender name configured for mail: the site name is what the
+            // newsletter is branded with, and what the send then uses.
+            $name = trim((string) ($this->settings->get('site_name') ?? ''));
+        }
+
+        $email = trim((string) ($this->settings->get('mail_from_address') ?? ''));
+        if ($email === '') {
+            // Same final fallback NewsletterService sends with, so the field
+            // shows the address the campaign would actually leave from.
+            $host  = parse_url(site_url(), PHP_URL_HOST) ?: 'localhost';
+            $email = 'newsletter@' . $host;
+        }
+
+        return [
+            'default_from_name'  => $name,
+            'default_from_email' => $email,
+        ];
     }
 
     public function storeCampaign(Request $request, Response $response): Response
@@ -841,7 +873,7 @@ final class NewsletterController
             'allTags'        => $this->subscribers->getAllTags(),
             'allCategories'  => $this->categories->findAll(),
             'allContentTags' => $this->tags->findAll(),
-        ]);
+        ] + $this->senderDefaults());
     }
 
     public function editCampaign(Request $request, Response $response, array $args): Response
@@ -858,7 +890,7 @@ final class NewsletterController
             'allTags'        => $this->subscribers->getAllTags(),
             'allCategories'  => $this->categories->findAll(),
             'allContentTags' => $this->tags->findAll(),
-        ]);
+        ] + $this->senderDefaults());
     }
 
     public function updateCampaign(Request $request, Response $response, array $args): Response
