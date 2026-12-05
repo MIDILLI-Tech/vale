@@ -6,6 +6,222 @@ Versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.90.0] - 2026-12-05
+
+Getting closer to the first version. This version brings lots of compliance features which helps you be compliant with the rules by selecting a profile from the settings. Also, we made a huge scan of hardcoded strings and added multiple admin and site languages. Enjoy!
+
+### Added
+- add a page template skill for admin-only theme editing
+- select cart items with checkboxes and remove them together
+- merge IP privacy into the Privacy & Data Rights tab
+- gate provider captchas behind cookie consent and move privacy tabs to Legal
+- close PayPal agreements before a scheduled plan change can charge
+- add a resizable admin sidebar with an icon rail
+- email the subscriber when a scheduled plan change is due
+- schedule PayPal plan changes for the next billing period
+- offer plan switching on the membership page
+- let Stripe subscribers switch plans with proration
+- email the customer when a free trial starts
+- record a zero-amount order when a free trial starts
+- flag orders with a withdrawal declaration in the admin list
+- show withdrawal declarations on the order detail page
+- add an online cancellation button for subscriptions
+- add central data retention settings with a manual sweep
+- add shop-wide, per-product and per-variation warranty
+- return to the caret position after saving a post
+- add warranty and guarantee information to the compliance checklist
+- pasting markdown text automatically formats the contents
+- treat status-derived delivery dates as estimates, not proof of delivery
+- record the delivery date when an order is completed
+- start the withdrawal period from the delivery date
+- surface business orders in the admin order list
+- flag business orders on the admin order page
+- adapt the business tax field to the billing country
+- normalize VAT number inputs as they are typed
+- add age gates and review anchors to product pages
+- hide out-of-stock products by default in shop listings
+- complete B2B checkout validation and digital delivery rules
+- add B2B checkout with VIES validation and reverse charge
+- add compliance tooling for legal, products and orders
+- include the withdrawal page in the legal footer
+- create the legal footer menu from the compliance screen
+- add verified review compliance item and return shipping disclosure
+- add online withdrawal function
+- add per-variation product documents
+- per-variation unit price and 30-day lowest price
+- label each manual document and show them on order pages
+- support several manual links, unit price, 30-day lowest price and checkout waiver
+- add product compliance fields, digital waiver and product page tabs
+- add legal compliance profile, dashboard advisories and footer legal links
+- add cookie consent banner with gated scripts, comments and embeds
+- logo and sitename as default header to all mail templates
+- toggle the dashboard cards from their headers
+- translate the CPT label in the sidebar and permission groups
+- translate the renamed sidebar entries
+- translate the role, permission and group labels
+- add a compact admin density setting
+- remember the editor fullscreen mode across reloads
+- compare a revision with any other revision
+- show who saved a post or page last and when
+- recover unsaved collaboration edits after a reload or a closed tab
+- bulk-select every matching post, page and product
+- add progressive web app support
+- open editor links in a new tab with Ctrl/Cmd+Click
+- render URL-less menu items as headings and footer columns
+
+### Fixed
+- show one rail toggle on mobile and placeholder campaign sender
+- keep guest reviews open while verified buyers only binds logged-in users
+- accept late withdrawal statements and use the EU button wording
+- require the consumer's name on the online withdrawal statement
+- stack cart columns into a card row and clamp checkout fields on mobile
+- keep the shop search box and variation fields inside their column
+- keep dark-mode primary buttons visible and rename sequences to automations
+- keep settings links and the sidebar resize tooltip in place
+- show a tooltip when an admin quick action label is truncated
+- enforce verified buyer reviews without requiring an account
+- roll back a plan change when Stripe cannot collect the proration invoice
+- separate the scheduled plan notice from the cancel button
+- make terminate end trials and start billing on paid plans
+- keep a failed PayPal termination visible as cancelling
+- re-ask the age gate after a 24-hour confirmation window
+- label trial and past-due rows in the subscriber list
+- show the running trial subscription in the subscriber list
+- fall back to a fresh Stripe price for archived products
+- make Stripe plan changes work with archived products
+- raise the secondary text contrast on the subscriber list
+- add breathing room above the subscribe button
+- list each newsletter subscriber once despite multiple subscriptions
+- harmonise the subscription card typography across themes
+- terminate cancels the Stripe agreement immediately
+- keep the newsletter subscribers page readable in dark mode
+- handle Stripe invoice.paid and expose the subscription endpoint
+- roll the membership period forward when a trial converts
+- hydrate subscribers whose email or token is NULL
+- translate the membership status shown to customers
+- allow the Checkout.com sandbox page in form-action
+- fail the membership signup log without an order, not the signup
+- drop the trailing colon from the Turkish reply-to label
+- allow the Stripe Checkout handoff in form-action
+- tolerate comments without an author email
+- never confirm a cancellation the gateway refused
+- accept any age restriction from 1 to 99 instead of only 16 and 18
+- issue invoices in the store's default frontend language
+- escape translated captcha toggle labels used in Alpine
+- insert pasted markdown even when a node is unsupported
+- gate the VAT check on the business fields and animate it
+- reuse the order button's spinner for the VAT check
+- require the business details and tidy the VAT check button
+- make the checkout order step and order emails compliance-ready
+- fit the B2B checkout fields on one row
+- correct outdated next steps in the installer
+- translate the theme metadata labels
+- keep the Nova preview bar below the fixed header
+- reduce excess top spacing on content and account pages
+- tighten blog and page spacing across themes
+- keep out-of-stock products visible by default in shop listings
+- refine legal settings layout and refund defaults
+- use the default content language in admin pickers
+- prevent duplicate withdrawal submissions
+- keep the footer menu action outside the settings form
+- render admin flash messages once and honour the admin density
+- keep content language separate from the admin interface language
+- unregister service worker and clear PWA caches when disabled
+- hardcoded strings now fully translateable
+- apply the admin density on screens with their own settings array
+- expire theme previews and keep shop search on one line
+- put the shop page size number into the translated string
+- translate the coupon count and type labels
+- translate the coupon create and edit dialogs
+- center the empty category rows
+- translate the save shortcut tooltips
+- translate post status badges
+- translate product status badges
+- translate the form builder's required label
+- use the shared copy button in the form builder
+- translate the form builder field types and empty state
+- translate the remaining admin input placeholders
+- translate the content type URL placeholders
+- translate the custom field builder and support flags
+- name the user search fields in its hint
+- align the admin search hints with what each list matches
+- translate the product form title and submit button
+- translate the product shipping labels and size the mode pickers
+- translate the order detail screen
+- translate the date presets and order screen labels
+- widen the role search hint
+- translate the post list titles and type names
+- stop the admin panel from being served stale
+- translate the quick action labels
+- give the roles search box its own translated placeholder
+- translate the media select-all counter
+- translate the media sort direction options
+- translate the last hardcoded editor labels
+- translate the shared table headers and search boxes
+- translate the editor toolbar and picker strings
+- register every editor string in window.VL_I18N
+- keep sentence parts in one translatable string
+- compose "Edit/Create <type>" titles through one placeholder
+- translate the table pagination bar
+- translate the webhook event labels
+- rewrite the Turkish webhook payload copy
+- correct the Turkish REST API description
+- size the country dropdown in Country Tax Rates to its label
+- describe webhooks as HTTP hooks for every event
+- localize the dashboard system notices
+- centre the panel reorder arrows on their card heading
+- keep the collaboration strip on screen while the toolbar is pinned
+- list every translation file in the default language dropdown
+- show the save state beside the status select in the rail bar
+- keep the collaboration strip inside the editor toolbar
+- send the mail logo and links as absolute URLs
+- serialise the rate limiter counter under a file lock
+- follow collaborators inside composite blocks and between tabs
+- merge a user's tabs into one collaboration presence entry
+- remove doubled top padding above pages with a flash message
+- stop staff from deleting their own account on the storefront
+- let the media bulk bar select every file in the listing
+- keep hover state on initially active settings tabs
+- center footer columns regardless of their count
+- center the footer menu columns
+
+### Security
+- neutralise CSV formula injection in every export
+- require the current password before enabling or rotating 2FA
+- harden login, email change and API token auth
+- replace inline script allowance with a per-request CSP nonce
+
+### Changed
+- give every admin link one shared colour style
+- sync missing translation keys across locales
+- update dependency versions
+- align the withdrawals list with the comments screen
+- translate the legal compliance additions
+- developers can change the position of the tooltip arrow
+- localization overhaul
+- translate the remaining hardcoded admin labels
+- pass every table macro label through __()
+- complete the Turkish translations
+- bump twig/twig to 3.31.0 and chart.js to 4.6.2
+- group routine dependabot updates per ecosystem
+- sync the translation catalog
+- rename the plugin kill switch env var to DISABLE_PLUGINS
+- update npm and composer dependencies
+
+### Documentation
+- teach the translations skill about the editor dictionary
+
+### Testing
+- cover a withdrawal declaration that arrives after the long stop
+- cover scheduled PayPal plan changes end to end
+- pin subscriber pagination and totals with the subscription join
+- cover the Stripe and PayPal membership return paths
+- keep the expiry and sale-date tests independent of today
+- align hide-title spacing expectations with compact page layouts
+
+### Removed
+- combine unreleased migration files and use single one
+
 ## [0.79.0] - 2026-11-23
 
 This version adds profile pages, new field types on custom contents and forms, new interface languages, and fixes some issues on cron, email sending, and editor.
