@@ -2066,8 +2066,17 @@
                 });
             }
         };
-        scope.addEventListener('input', api.mark, true);
-        scope.addEventListener('change', api.mark, true);
+        // Inputs that only drive a view (search boxes, filters) opt out with
+        // data-no-dirty; they never touch persisted form data.
+        var skipViewOnly = function (e) {
+            return !!(e.target.closest && e.target.closest('[data-no-dirty]'));
+        };
+        scope.addEventListener('input', function (e) {
+            if (!skipViewOnly(e)) api.mark();
+        }, true);
+        scope.addEventListener('change', function (e) {
+            if (!skipViewOnly(e)) api.mark();
+        }, true);
         if (opts.clicks) {
             scope.addEventListener('click', function (e) {
                 if (e.target.closest && e.target.closest('button[type="button"]:not([data-no-dirty])')) api.mark();

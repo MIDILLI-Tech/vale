@@ -12,6 +12,7 @@
   --vl-btn-primary-bg: #111827;
   --vl-btn-primary-bg-hover: #1f2937;
   --vl-btn-primary-text: #ffffff;
+  --vl-btn-primary-border: transparent;
 
   /* Secondary Button */
   --vl-btn-secondary-bg: #ffffff;
@@ -96,10 +97,12 @@
   --vl-overlay-bg: rgba(0, 0, 0, 0.7);
 
   /* Primary Button / Accent — a contained dark fill in dark mode; a light
-     fill would glare against the dark canvas */
-  --vl-btn-primary-bg: #1f2937;
+     fill would glare against the dark canvas. The lighter fill and border
+     keep the button readable on the dark card surface. */
+  --vl-btn-primary-bg: #374151;
   --vl-btn-primary-bg-hover: #4b5563;
-  --vl-btn-primary-text: #f3f4f6;
+  --vl-btn-primary-text: #f9fafb;
+  --vl-btn-primary-border: #4b5563;
 
   /* Secondary Button */
   --vl-btn-secondary-bg: #1f2937;
@@ -617,7 +620,7 @@ audio.vl-media-facade-player {
 .vl-btn-primary {
   background: var(--vl-btn-primary-bg);
   color: var(--vl-btn-primary-text);
-  border: none;
+  border: 1px solid var(--vl-btn-primary-border);
 }
 .vl-btn-primary:hover { background: var(--vl-btn-primary-bg-hover); }
 
