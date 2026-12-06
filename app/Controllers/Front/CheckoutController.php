@@ -3650,7 +3650,7 @@ final class CheckoutController
                     $adminEmail,
                     $this->mailSubject('New Order — #:number', [':number' => $order->getOrderNumber()], $adminLocale),
                     'mail/order-confirmation',
-                    $templateData,
+                    $templateData + ['is_admin' => true],
                     locale: $adminLocale,
                     recipientType: 'admin'
                 );
