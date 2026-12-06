@@ -291,20 +291,20 @@
 <div class="mt-8 rounded-xl border bg-white dark:bg-gray-900 p-5 shadow-xs">
     <h2 class="text-sm font-semibold text-gray-700 mb-3">{{ __('Technical details') }}</h2>
     <dl class="grid gap-2 text-sm">
-        <div class="flex gap-3">
-            <dt class="w-44 text-gray-500 dark:text-gray-400">{{ __('Manifest URL') }}</dt>
+        <div class="flex flex-col gap-1 sm:flex-row sm:gap-3">
+            <dt class="text-gray-500 dark:text-gray-400 sm:w-44 sm:shrink-0">{{ __('Manifest URL') }}</dt>
             <dd class="text-gray-800 font-mono text-xs break-all">
                 {{ manifest_url ?: __('(not configured)') }}
             </dd>
         </div>
         {% if manifest and manifest_has_sha256 %}
-        <div class="flex gap-3">
-            <dt class="w-44 text-gray-500 dark:text-gray-400">{{ __('Release SHA-256') }}</dt>
+        <div class="flex flex-col gap-1 sm:flex-row sm:gap-3">
+            <dt class="text-gray-500 dark:text-gray-400 sm:w-44 sm:shrink-0">{{ __('Release SHA-256') }}</dt>
             <dd class="text-gray-800 font-mono text-xs break-all">{{ manifest.sha256 }}</dd>
         </div>
         {% elseif manifest %}
-        <div class="flex gap-3">
-            <dt class="w-44 text-gray-500 dark:text-gray-400">{{ __('Release SHA-256') }}</dt>
+        <div class="flex flex-col gap-1 sm:flex-row sm:gap-3">
+            <dt class="text-gray-500 dark:text-gray-400 sm:w-44 sm:shrink-0">{{ __('Release SHA-256') }}</dt>
             <dd>
                 <span class="inline-flex items-center gap-1 rounded-full bg-red-50 border border-red-200 px-2 py-0.5 text-xs font-medium text-red-700">
                     <svg class="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -316,9 +316,9 @@
         </div>
         {% endif %}
         {% if manifest and manifest_has_signature %}
-        <div class="flex gap-3">
-            <dt class="w-44 text-gray-500 dark:text-gray-400">{{ __('Signature') }}</dt>
-            <dd>
+        <div class="flex flex-col gap-1 sm:flex-row sm:gap-3">
+            <dt class="text-gray-500 dark:text-gray-400 sm:w-44 sm:shrink-0">{{ __('Signature') }}</dt>
+            <dd class="flex flex-wrap items-center gap-1">
                 {% if manifest.signatures.ed25519 is defined %}
                 <span class="inline-flex items-center gap-1 rounded-full bg-green-50 border border-green-200 px-2 py-0.5 text-xs font-medium text-green-700">
                     <svg class="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
@@ -334,8 +334,8 @@
             </dd>
         </div>
         {% elseif manifest and signature_required %}
-        <div class="flex gap-3">
-            <dt class="w-44 text-gray-500 dark:text-gray-400">{{ __('Signature') }}</dt>
+        <div class="flex flex-col gap-1 sm:flex-row sm:gap-3">
+            <dt class="text-gray-500 dark:text-gray-400 sm:w-44 sm:shrink-0">{{ __('Signature') }}</dt>
             <dd>
                 <span class="inline-flex items-center gap-1 rounded-full bg-red-50 border border-red-200 px-2 py-0.5 text-xs font-medium text-red-700">
                     <svg class="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -347,14 +347,14 @@
             </dd>
         </div>
         {% elseif manifest %}
-        <div class="flex gap-3">
-            <dt class="w-44 text-gray-500 dark:text-gray-400">{{ __('Signature') }}</dt>
+        <div class="flex flex-col gap-1 sm:flex-row sm:gap-3">
+            <dt class="text-gray-500 dark:text-gray-400 sm:w-44 sm:shrink-0">{{ __('Signature') }}</dt>
             <dd><span class="text-xs text-gray-400">{{ __('None in manifest') }}</span></dd>
         </div>
         {% endif %}
         {% if manifest and manifest.download_url is defined %}
-        <div class="flex gap-3">
-            <dt class="w-44 text-gray-500 dark:text-gray-400">{{ __('Download URL') }}</dt>
+        <div class="flex flex-col gap-1 sm:flex-row sm:gap-3">
+            <dt class="text-gray-500 dark:text-gray-400 sm:w-44 sm:shrink-0">{{ __('Download URL') }}</dt>
             <dd class="text-gray-800 font-mono text-xs break-all">{{ manifest.download_url }}</dd>
         </div>
         {% endif %}

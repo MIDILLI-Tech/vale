@@ -185,10 +185,16 @@ final class UpdateController
                 ]
             );
             if ($result->backupDir !== '') {
-                $msg .= ' Backup saved at: ' . basename($result->backupDir) . '.';
+                $msg .= ' ' . $this->translator->get(
+                    'Backup saved at: :name.',
+                    [':name' => basename($result->backupDir)],
+                );
             }
             if ($result->verifiedSignatureMethod !== '' && $result->verifiedSignatureMethod !== 'none') {
-                $msg .= ' Signature verified via: ' . strtoupper($result->verifiedSignatureMethod) . '.';
+                $msg .= ' ' . $this->translator->get(
+                    'Signature verified via :method.',
+                    [':method' => strtoupper($result->verifiedSignatureMethod)],
+                );
             }
             $this->session->flash('success', $msg);
         } catch (\Throwable $e) {

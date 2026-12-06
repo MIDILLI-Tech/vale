@@ -93,6 +93,15 @@ final class UpdateService
         if (!file_exists($versionFile)) {
             return '0.0.0';
         }
+
+        // An in-place update rewrites this file while the current process is
+        // still running; without the invalidation opcache keeps serving the
+        // previous version until the next restart.
+        if (function_exists('opcache_invalidate')) {
+            @opcache_invalidate($versionFile, true);
+        }
+        clearstatcache(true, $versionFile);
+
         $v = require $versionFile;
         return is_string($v) ? $v : '0.0.0';
     }
@@ -361,7 +370,12 @@ final class UpdateService
             $result->migrationOutput = $this->runMigrations();
 
             // 9. Bump version / clear available flag ───────────────────
-            $newVersion = $this->getCurrentVersion();
+            // The manifest is authoritative for what was just installed: a
+            // stale opcache entry must not report the pre-update version.
+            $newVersion = (string) ($manifest['version'] ?? '');
+            if ($newVersion === '') {
+                $newVersion = $this->getCurrentVersion();
+            }
             $this->settings->set(self::KEY_AVAILABLE, '');
             $result->newVersion = $newVersion;
 
