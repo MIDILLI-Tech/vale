@@ -18,6 +18,7 @@ use ValeApp\Domain\Shared\Exception\Redirect302Exception;
 use ValeApp\Domain\Shared\ValueObject\Slug;
 use ValeApp\Domain\Shop\Repository\ProductRepositoryInterface;
 use ValeApp\Infrastructure\Persistence\DbalSettingsRepository;
+use ValeApp\Infrastructure\Security\CspNonce;
 use ValeApp\Infrastructure\Security\CsrfManager;
 use ValeApp\Infrastructure\Session\SessionManager;
 
@@ -1092,7 +1093,7 @@ final class ShortcodeProcessor
         $html .= '</div>';
 
         // Inline AJAX handler so embedded form submits without page redirect
-        $html .= '<script>';
+        $html .= '<script nonce="' . CspNonce::PLACEHOLDER . '">';
         $html .= '(function(){';
         $html .= 'var f=document.getElementById(' . json_encode($formId) . ');';
         $html .= 'if(!f)return;';
@@ -1295,7 +1296,7 @@ final class ShortcodeProcessor
         return $wrapper
             . '<input type="hidden" name="g-recaptcha-response" id="' . $tokenId . '">'
             . '<script src="' . htmlspecialchars(CaptchaUrls::fromFile()->scriptUrl('recaptcha'), ENT_QUOTES, 'UTF-8') . '?render=' . $key . '"></script>'
-            . '<script>'
+            . '<script nonce="' . CspNonce::PLACEHOLDER . '">'
             . 'grecaptcha.ready(function(){'
             . 'try{'
             . 'grecaptcha.execute(' . json_encode($siteKey) . ',{action:"form_submission"})'
@@ -1586,7 +1587,7 @@ final class ShortcodeProcessor
             $html .= '<input type="hidden" name="g-recaptcha-response" id="' . $tokenId . '">';
             $html .= '<script src="' . htmlspecialchars(CaptchaUrls::fromFile()->scriptUrl('recaptcha'), ENT_QUOTES, 'UTF-8') . '?render='
                 . $key . '"></script>';
-            $html .= '<script>';
+            $html .= '<script nonce="' . CspNonce::PLACEHOLDER . '">';
             $html .= 'grecaptcha.ready(function(){try{';
             $html .= 'grecaptcha.execute(' . json_encode($siteKey)
                 . ',{action:"form_submission"})';
@@ -1828,7 +1829,7 @@ final class ShortcodeProcessor
         // render as informational boxes with a manual link.
         if (!$this->redirectRendered) {
             $this->redirectRendered = true;
-            $html .= '<script>(function(){var u=' . json_encode($url, JSON_UNESCAPED_SLASHES) . ',s=' . $seconds . ';';
+            $html .= '<script nonce="' . CspNonce::PLACEHOLDER . '">(function(){var u=' . json_encode($url, JSON_UNESCAPED_SLASHES) . ',s=' . $seconds . ';';
             $html .= 'function go(){window.location.replace(u);}';
             if ($seconds > 0) {
                 // Every box shows its own countdown — update all of them.

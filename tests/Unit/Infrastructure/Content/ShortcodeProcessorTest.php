@@ -21,6 +21,7 @@ use ValeApp\Domain\Shop\Entity\Product;
 use ValeApp\Domain\Shop\Repository\ProductRepositoryInterface;
 use ValeApp\Infrastructure\Content\ShortcodeProcessor;
 use ValeApp\Infrastructure\Persistence\DbalSettingsRepository;
+use ValeApp\Infrastructure\Security\CspNonce;
 use ValeApp\Infrastructure\Security\CsrfManager;
 use ValeApp\Infrastructure\Session\SessionManager;
 
@@ -3023,6 +3024,7 @@ class ShortcodeProcessorTest extends TestCase
         self::assertStringContainsString('data-vl-redirect-count', $processed);
         self::assertStringContainsString('href="https://example.com"', $processed);
         self::assertStringContainsString('window.location.replace', $processed);
+        self::assertStringContainsString('<script nonce="' . CspNonce::PLACEHOLDER . '">', $processed);
         self::assertStringNotContainsString('[redirect', $processed);
         self::assertTrue($this->processor->hadShortcodes());
     }
