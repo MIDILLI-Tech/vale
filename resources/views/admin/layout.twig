@@ -2307,6 +2307,11 @@
                  title="{{ __('Drag to resize the sidebar. Double-click to reset the width.') }}"></div>
         </aside>
 
+        {# ── Mobile backdrop: tapping outside the sidebar closes it ── #}
+        <div x-show="sidebarOpen" x-cloak @click="closeSidebar()"
+             class="fixed inset-0 z-20 bg-black/50 lg:hidden"
+             aria-hidden="true"></div>
+
         {# ── Main area (overflow-x: clip keeps sticky inside working; min-w-0 guards the flex child) ── #}
         <div class="flex-1 min-w-0" style="overflow-x: clip">
 
