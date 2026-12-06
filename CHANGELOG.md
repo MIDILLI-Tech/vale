@@ -6,6 +6,21 @@ Versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.90.1] - 2026-12-06
+
+Minor regression fixes following the security overhaul and expanded testing.
+
+### Fixed
+- close the admin sidebar when tapping outside on mobile
+- make order status badges readable in dark mode
+- report the applied version in the update success message
+- announce new orders to admins in the order email
+- improve the order admin screen in dark mode and on mobile
+- apply CSP nonce to shortcode-generated inline scripts
+
+### Changed
+- add translations for order and update messages
+
 ## [0.90.0] - 2026-12-05
 
 Getting closer to the first version. This version brings lots of compliance features which helps you be compliant with the rules by selecting a profile from the settings. Also, we made a huge scan of hardcoded strings and added multiple admin and site languages. Enjoy!
