@@ -2056,6 +2056,8 @@ final class OrderController
                 'email'        => (string) ($this->settings->get('shop_email', '') ?? ''),
                 'vat_number'   => (string) ($this->settings->get('shop_vat_number', '') ?? ''),
                 'tax_number'   => (string) ($this->settings->get('shop_tax_number', '') ?? ''),
+                // XRechnung needs the payee account next to the credit transfer code.
+                'banktransfer_iban' => (string) ($this->settings->get('banktransfer_iban', '') ?? ''),
             ],
             'vat_breakdown'   => (new InvoiceVatBreakdown())->build($order, $taxRate),
             'billing'         => $order->getBilling(),

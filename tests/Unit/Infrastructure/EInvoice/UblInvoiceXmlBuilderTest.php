@@ -70,7 +70,7 @@ final class UblInvoiceXmlBuilderTest extends TestCase
         $xml = (new UblInvoiceXmlBuilder())->build(self::invoice());
 
         self::assertStringContainsString(
-            '<cbc:CustomizationID>urn:cen.eu:en16931:2017#compliant#urn:xoev-de:kosit:standard:xrechnung_3.0</cbc:CustomizationID>',
+            '<cbc:CustomizationID>urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0</cbc:CustomizationID>',
             $xml,
         );
         self::assertStringContainsString('<cbc:ID>INV-ORD-2026-1001</cbc:ID>', $xml);

@@ -33,6 +33,7 @@ final class En16931Invoice
         public readonly string $invoiceNumber,
         public readonly string $issueDate,
         public readonly ?string $dueDate,
+        public readonly ?string $deliveryDate,
         public readonly string $currency,
         public readonly string $buyerReference,
         public readonly ?string $orderReference,
@@ -98,6 +99,10 @@ final class En16931Invoice
             $invoiceNumber,
             $issueDate,
             null,
+            // BT-72: XRechnung asks for a delivery date on every invoice. The
+            // order's delivery stamp is authoritative; a not-yet-shipped order
+            // falls back to the issue date rather than emitting nothing.
+            self::datePart($snapshot['delivery_date'] ?? $snapshot['delivered_at'] ?? null) ?? $issueDate,
             $currency,
             $orderNumber,
             $orderNumber !== '' ? $orderNumber : null,
@@ -123,6 +128,34 @@ final class En16931Invoice
                 ? ''
                 : sprintf('Corrects invoice %s', $precedingInvoiceNumber),
         );
+    }
+
+    /**
+     * The category that carries most of the taxable amount, used for the VAT
+     * breakdown of document level allowances and charges.
+     *
+     * @return array{category: string, rate: float}
+     */
+    public function dominantTaxCategory(): array
+    {
+        $dominant = ['category' => $this->vatCategory, 'rate' => 0.0];
+        $largest  = -1.0;
+
+        foreach ($this->taxSubtotals as $subtotal) {
+            if ($subtotal['taxable_amount'] > $largest) {
+                $largest  = $subtotal['taxable_amount'];
+                $dominant = ['category' => $subtotal['category'], 'rate' => $subtotal['rate']];
+            }
+        }
+
+        return $dominant;
+    }
+
+    private static function datePart(mixed $value): ?string
+    {
+        $date = substr(trim((string) $value), 0, 10);
+
+        return preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) === 1 ? $date : null;
     }
 
     /** True when both parties are established in the EU and in different countries. */
@@ -257,6 +290,7 @@ final class En16931Invoice
             'tax_id'   => trim((string) ($party['tax_number'] ?? '')),
             'email'    => trim((string) ($party['email'] ?? '')),
             'phone'    => trim((string) ($party['phone'] ?? '')),
+            'iban'     => preg_replace('/\s+/', '', trim((string) ($party['banktransfer_iban'] ?? ''))) ?? '',
         ];
     }
 
