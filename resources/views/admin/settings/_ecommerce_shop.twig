@@ -48,33 +48,6 @@
                 </div>
             </div>
 
-            {# E-invoicing only applies to shops established in the EU (Germany
-               from 2027, cross-border EU from 2030), so the card stays hidden
-               elsewhere. The prefix field only opens once the feature is on. #}
-            {% set _invoiceCountry = settings.shop_country|default('')|upper %}
-            {% if _invoiceCountry is not empty and _invoiceCountry in eu_countries %}
-            <div class="rounded-lg border border-gray-200 dark:border-gray-700 p-3"
-                 x-data="{ einvoice: {{ settings.invoice_einvoicing_enabled|default('0') == '1' ? 'true' : 'false' }} }">
-                <label class="flex items-start gap-3">
-                    <input type="hidden" name="invoice_einvoicing_enabled" value="0">
-                    <input type="checkbox" name="invoice_einvoicing_enabled" value="1"
-                           x-model="einvoice"
-                           {{ settings.invoice_einvoicing_enabled|default('0') == '1' ? 'checked' }}
-                           class="mt-0.5 rounded border-gray-300 dark:border-gray-600">
-                    <span>
-                        <span class="block text-sm font-medium text-gray-700 dark:text-gray-300">{{ __('Issue EN 16931 e-invoices') }}</span>
-                        <span class="block text-xs text-gray-500 dark:text-gray-400">{{ __('Adds XRechnung XML and ZUGFeRD PDF downloads to issued invoices. Required for domestic business invoices in Germany from 2027 and for cross-border EU business invoices from 2030.') }}</span>
-                    </span>
-                </label>
-                <div class="mt-3" x-show="einvoice" x-cloak>
-                    <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ __('Invoice number prefix') }}</label>
-                    <input type="text" name="invoice_number_prefix" value="{{ settings.invoice_number_prefix|default('INV') }}" maxlength="16"
-                           class="w-full rounded-lg border-gray-300 dark:border-gray-700 text-sm uppercase">
-                    <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ __('Numbers stay random and unique, for example INV-9F3A1C7E5B2D4A68. The law requires every invoice number to be unique, not a gapless run.') }}</p>
-                </div>
-            </div>
-            {% endif %}
-
             {# Line 2: Address Line 1 | Address Line 2 #}
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div {{ vl.attrs('ecommerce', __('Address Line 1'), 'shop_address_1', 'shop', __('Shop'), 'address street') }}>
