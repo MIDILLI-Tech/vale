@@ -349,6 +349,8 @@ return function (App $app): void {
             $g->get('/withdrawals/{id:[0-9]+}', [WithdrawalController::class, 'show'])->setName('admin.withdrawals.show');
             $g->get('/orders/{id}/invoice', [OrderController::class, 'viewInvoice']);
             $g->get('/orders/{id}/invoice/pdf', [OrderController::class, 'downloadPdf']);
+            $g->get('/orders/{id}/invoice/xml', [OrderController::class, 'downloadXml']);
+            $g->get('/orders/{id}/invoice/zugferd', [OrderController::class, 'downloadZugferd']);
         })->add(new PermissionMiddleware($session, ['orders.list']));
 
         $group->group('', function (RouteCollectorProxy $g): void {

@@ -106,14 +106,16 @@ final class CiiInvoiceXmlBuilder
             . '<ram:CountryID>' . self::esc($party['country']) . '</ram:CountryID>'
             . '</ram:PostalTradeAddress>';
 
+        // CII sequences the party children: URIUniversalCommunication comes
+        // before SpecifiedTaxRegistration, and the XSD rejects any other order.
+        if ($party['email'] !== '') {
+            $xml .= '<ram:URIUniversalCommunication><ram:URIID schemeID="EM">' . self::esc($party['email']) . '</ram:URIID></ram:URIUniversalCommunication>';
+        }
+
         if ($party['vat_id'] !== '') {
             $xml .= '<ram:SpecifiedTaxRegistration><ram:ID schemeID="VA">' . self::esc($party['vat_id']) . '</ram:ID></ram:SpecifiedTaxRegistration>';
         } elseif ($party['tax_id'] !== '') {
             $xml .= '<ram:SpecifiedTaxRegistration><ram:ID schemeID="FC">' . self::esc($party['tax_id']) . '</ram:ID></ram:SpecifiedTaxRegistration>';
-        }
-
-        if ($party['email'] !== '') {
-            $xml .= '<ram:URIUniversalCommunication><ram:URIID schemeID="EM">' . self::esc($party['email']) . '</ram:URIID></ram:URIUniversalCommunication>';
         }
 
         return $xml . '</ram:' . $element . '>';

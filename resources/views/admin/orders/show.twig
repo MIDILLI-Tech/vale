@@ -802,6 +802,14 @@
                         </a>
                         <a href="{{ url('/admin/orders/' ~ order.id ~ '/invoice/pdf?log=' ~ v.log_id) }}"
                            class="flex-1 rounded-lg border border-gray-300 dark:border-gray-700 px-2 py-1.5 text-center text-xs text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-800">{{ __('PDF') }}</a>
+                        {% if einvoicing_enabled|default(false) %}
+                        <a href="{{ url('/admin/orders/' ~ order.id ~ '/invoice/xml?log=' ~ v.log_id) }}"
+                           title="{{ __('XRechnung XML') }}"
+                           class="flex-1 rounded-lg border border-gray-300 dark:border-gray-700 px-2 py-1.5 text-center text-xs text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-800">{{ __('XML') }}</a>
+                        <a href="{{ url('/admin/orders/' ~ order.id ~ '/invoice/zugferd?log=' ~ v.log_id) }}"
+                           title="{{ __('ZUGFeRD PDF') }}"
+                           class="flex-1 rounded-lg border border-gray-300 dark:border-gray-700 px-2 py-1.5 text-center text-xs text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-800">{{ __('ZUGFeRD') }}</a>
+                        {% endif %}
                         <form method="POST" action="{{ url('/admin/orders/' ~ order.id ~ '/invoice/send?log=' ~ v.log_id) }}" class="flex-1">
                             {{ csrf_field() }}
                             <button type="submit" class="w-full rounded-lg border border-gray-300 dark:border-gray-700 px-2 py-1.5 text-xs text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-800">
@@ -825,6 +833,14 @@
                    class="w-full vl-btn vl-btn-secondary">
                     {{ __('View Invoice') }}
                 </a>
+                {% if einvoicing_enabled|default(false) %}
+                <div class="flex gap-2">
+                    <a href="{{ url('/admin/orders/' ~ order.id ~ '/invoice/xml') }}"
+                       class="flex-1 rounded-lg border border-gray-300 dark:border-gray-700 px-2 py-1.5 text-center text-xs text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-800">{{ __('XML') }}</a>
+                    <a href="{{ url('/admin/orders/' ~ order.id ~ '/invoice/zugferd') }}"
+                       class="flex-1 rounded-lg border border-gray-300 dark:border-gray-700 px-2 py-1.5 text-center text-xs text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-800">{{ __('ZUGFeRD') }}</a>
+                </div>
+                {% endif %}
                 <form method="POST" action="{{ url('/admin/orders/' ~ order.id ~ '/invoice/send') }}">
                     {{ csrf_field() }}
                     <button type="submit" class="w-full vl-btn vl-btn-primary">

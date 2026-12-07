@@ -13,14 +13,17 @@ use ValeApp\App\Controllers\Admin\OrderController;
 use ValeApp\Application\Webhook\OutboundWebhookService;
 use ValeApp\Domain\Shared\Event\EventDispatcherInterface;
 use ValeApp\Domain\Shared\Repository\WebhookRepositoryInterface;
+use ValeApp\Domain\Shop\Entity\Invoice;
 use ValeApp\Domain\Shop\Entity\Order;
 use ValeApp\Domain\Shop\Entity\OrderLog;
 use ValeApp\Domain\Shop\Repository\CountryTaxRateRepositoryInterface;
 use ValeApp\Domain\Shop\Repository\CouponRepositoryInterface;
+use ValeApp\Domain\Shop\Repository\InvoiceRepositoryInterface;
 use ValeApp\Domain\Shop\Repository\OrderLogRepositoryInterface;
 use ValeApp\Domain\Shop\Repository\OrderRepositoryInterface;
 use ValeApp\Domain\Shop\Repository\ProductRepositoryInterface;
 use ValeApp\Infrastructure\Cache\AdminSearchCache;
+use ValeApp\Infrastructure\EInvoice\UblInvoiceXmlBuilder;
 use ValeApp\Infrastructure\Persistence\DbalSettingsRepository;
 use ValeApp\Infrastructure\Session\SessionManager;
 use ValeApp\Infrastructure\Translation\Translator;
@@ -81,8 +84,14 @@ final class OrderInvoiceVersioningTest extends TestCase
     /**
      * @return array{controller:OrderController,added:\ArrayObject<int,array{event:string,note:string}>,flashes:\ArrayObject<string,mixed>,rendered:\ArrayObject<string,mixed>,orderLogs:OrderLogRepositoryInterface&\PHPUnit\Framework\MockObject\MockObject}
      */
-    private function makeController(Order $order, array $logs, bool $expectAdd = false): array
-    {
+    private function makeController(
+        Order $order,
+        array $logs,
+        bool $expectAdd = false,
+        ?InvoiceRepositoryInterface $invoices = null,
+        ?UblInvoiceXmlBuilder $ublBuilder = null,
+        array $settingOverrides = [],
+    ): array {
         $orders = $this->createStub(OrderRepositoryInterface::class);
         $orders->method('findById')->willReturn($order);
 
@@ -101,7 +110,7 @@ final class OrderInvoiceVersioningTest extends TestCase
 
         $settings = $this->createStub(DbalSettingsRepository::class);
         $settings->method('get')->willReturnCallback(
-            static fn (string $key, mixed $default = null): mixed => match ($key) {
+            static fn (string $key, mixed $default = null): mixed => $settingOverrides[$key] ?? match ($key) {
                 'tax_rate'         => '19',
                 'tax_default_rate' => '19',
                 'tax_regime'       => 'normal_vat',
@@ -168,6 +177,8 @@ final class OrderInvoiceVersioningTest extends TestCase
             orderEstimator: $collaborators['estimator'],
             carrierCatalog: $collaborators['carriers'],
             searchCache: new AdminSearchCache($this->createStub(CacheInterface::class)),
+            invoices: $invoices,
+            ublBuilder: $ublBuilder,
         );
 
         return compact('controller', 'added', 'flashes', 'rendered', 'orderLogs');
@@ -257,5 +268,132 @@ final class OrderInvoiceVersioningTest extends TestCase
         self::assertSame(200, $response->getStatusCode());
         self::assertSame('INV-ORD-2026-1003', $ctx['rendered']['invoice']['invoice_number']);
         self::assertTrue($ctx['rendered']['is_latest']);
+    }
+
+    private function ledger(\ArrayObject $saved, string $number): InvoiceRepositoryInterface
+    {
+        $invoices = $this->createMock(InvoiceRepositoryInterface::class);
+        $invoices->method('nextInvoiceNumber')->willReturn($number);
+        $invoices->expects($this->once())->method('save')->willReturnCallback(
+            static function (Invoice $invoice) use ($saved): Invoice {
+                $invoice->setId(77);
+                $saved[] = $invoice;
+
+                return $invoice;
+            }
+        );
+
+        return $invoices;
+    }
+
+    public function testIssueWritesALedgerRowWithItsOwnNumber(): void
+    {
+        $order = $this->makeOrder();
+        $saved = new \ArrayObject();
+        $ctx   = $this->makeController($order, [], true, $this->ledger($saved, 'INV-TEST0001'), new UblInvoiceXmlBuilder());
+
+        $request = (new ServerRequestFactory())->createServerRequest('POST', '/admin/orders/3/invoice/issue');
+        $ctx['controller']->issueInvoice($request, (new ResponseFactory())->createResponse(), ['id' => '3']);
+
+        self::assertCount(1, $saved);
+        $invoice = $saved[0];
+        self::assertSame('INV-TEST0001', $invoice->getInvoiceNumber());
+        self::assertSame(3, $invoice->getOrderId());
+        self::assertSame(1, $invoice->getRevision());
+        self::assertFalse($invoice->isCorrection());
+        self::assertNull($invoice->getXml());
+
+        $snapshot = json_decode($ctx['added'][0]['note'], true);
+        self::assertSame('INV-TEST0001', $snapshot['invoice_number']);
+        self::assertSame(77, $snapshot['invoice_id']);
+        self::assertTrue($snapshot['number_final']);
+        self::assertNull($snapshot['supersedes']);
+    }
+
+    public function testIssueStoresTheXrechnungXmlWhenEinvoicingIsEnabled(): void
+    {
+        $order = $this->makeOrder();
+        $saved = new \ArrayObject();
+        $ctx   = $this->makeController(
+            $order,
+            [],
+            true,
+            $this->ledger($saved, 'INV-TEST0002'),
+            new UblInvoiceXmlBuilder(),
+            ['invoice_einvoicing_enabled' => '1'],
+        );
+
+        $request = (new ServerRequestFactory())->createServerRequest('POST', '/admin/orders/3/invoice/issue');
+        $ctx['controller']->issueInvoice($request, (new ResponseFactory())->createResponse(), ['id' => '3']);
+
+        $xml = $saved[0]->getXml();
+        self::assertIsString($xml);
+        self::assertStringContainsString('<cbc:ID>INV-TEST0002</cbc:ID>', $xml);
+        self::assertStringContainsString('urn:cen.eu:en16931:2017', $xml);
+        self::assertStringContainsString('<cbc:InvoiceTypeCode>380</cbc:InvoiceTypeCode>', $xml);
+        self::assertSame(hash('sha256', $xml), $saved[0]->getHash());
+    }
+
+    public function testReissueWithTheLedgerRecordsWhatItSupersedes(): void
+    {
+        $order = $this->makeOrder();
+        $saved = new \ArrayObject();
+        $ctx   = $this->makeController(
+            $order,
+            [$this->makeLog(11, 'invoice_issued', $this->baseSnapshot())],
+            true,
+            $this->ledger($saved, 'INV-TEST0003'),
+            new UblInvoiceXmlBuilder(),
+            ['invoice_einvoicing_enabled' => '1'],
+        );
+
+        $request = (new ServerRequestFactory())->createServerRequest('POST', '/admin/orders/3/invoice/issue');
+        $ctx['controller']->issueInvoice($request, (new ResponseFactory())->createResponse(), ['id' => '3']);
+
+        $invoice = $saved[0];
+        self::assertSame(2, $invoice->getRevision());
+        self::assertTrue($invoice->isCorrection());
+        self::assertSame('INV-ORD-2026-1003', $invoice->getSnapshot()['supersedes']);
+        $xml = (string) $invoice->getXml();
+        self::assertStringContainsString('<cbc:InvoiceTypeCode>384</cbc:InvoiceTypeCode>', $xml);
+        self::assertStringContainsString('<cbc:ID>INV-ORD-2026-1003</cbc:ID>', $xml);
+    }
+
+    public function testXmlDownloadIsGatedByTheEinvoicingSetting(): void
+    {
+        $order = $this->makeOrder();
+        $ctx   = $this->makeController($order, [$this->makeLog(11, 'invoice_issued', $this->baseSnapshot())]);
+
+        $request  = (new ServerRequestFactory())->createServerRequest('GET', '/admin/orders/3/invoice/xml');
+        $response = $ctx['controller']->downloadXml($request, (new ResponseFactory())->createResponse(), ['id' => '3']);
+
+        self::assertSame(404, $response->getStatusCode());
+    }
+
+    public function testXmlDownloadReturnsTheXrechnungDocument(): void
+    {
+        $order = $this->makeOrder();
+        $ctx   = $this->makeController(
+            $order,
+            [$this->makeLog(11, 'invoice_issued', $this->baseSnapshot() + [
+                'order_number'  => 'ORD-2026-1003',
+                'items'         => [['name' => 'Demo', 'quantity' => 1, 'price' => 42.02, 'tax_rate' => 19.0]],
+                'vat_breakdown' => [['rate' => 19.0, 'net' => 42.02, 'tax' => 7.98]],
+            ])],
+            false,
+            null,
+            new UblInvoiceXmlBuilder(),
+            ['invoice_einvoicing_enabled' => '1'],
+        );
+
+        $request  = (new ServerRequestFactory())->createServerRequest('GET', '/admin/orders/3/invoice/xml')
+            ->withQueryParams(['log' => 11]);
+        $response = $ctx['controller']->downloadXml($request, (new ResponseFactory())->createResponse(), ['id' => '3']);
+
+        self::assertSame(200, $response->getStatusCode());
+        self::assertSame('application/xml; charset=UTF-8', $response->getHeaderLine('Content-Type'));
+        $body = (string) $response->getBody();
+        self::assertStringContainsString('<cbc:ID>INV-ORD-2026-1003</cbc:ID>', $body);
+        self::assertNotFalse(simplexml_load_string($body));
     }
 }

@@ -106,7 +106,21 @@ final class DbalInvoiceRepository implements InvoiceRepositoryInterface
                 }
 
                 $invoice->setInvoiceNumber($this->nextInvoiceNumber($invoice->getSeries()));
+
+                // The stored XML carries the old number inside its ID element, so
+                // dropping it is safer than persisting a document that contradicts
+                // the row it is attached to.
+                $invoice->setXml(null);
+                $invoice->setHash(null);
+
+                $snapshot                   = $invoice->getSnapshot();
+                $snapshot['invoice_number'] = $invoice->getInvoiceNumber();
+                $invoice->setSnapshot($snapshot);
+
                 $data['invoice_number'] = $invoice->getInvoiceNumber();
+                $data['xml']            = null;
+                $data['hash']           = null;
+                $data['snapshot']       = json_encode($snapshot, JSON_UNESCAPED_SLASHES) ?: null;
             }
         }
     }

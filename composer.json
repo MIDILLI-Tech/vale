@@ -14,6 +14,7 @@
         "doctrine/dbal": "^4.2",
         "dompdf/dompdf": "^3.0",
         "enshrined/svg-sanitize": "^1.0",
+        "horstoeko/zugferd": "^1.0",
         "php-di/php-di": "^7.0",
         "phpmailer/phpmailer": "^7.0",
         "robmorgan/phinx": "~0.16",

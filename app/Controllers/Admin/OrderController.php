@@ -11,6 +11,7 @@ use ValeApp\Application\Mail\MailService;
 use ValeApp\Application\Membership\SubscriptionService;
 use ValeApp\Application\Shop\BankTransferDetailsService;
 use ValeApp\Application\Shop\ChangeOrderStatusUseCase;
+use ValeApp\Application\Shop\EInvoice\En16931Invoice;
 use ValeApp\Application\Shop\InvoiceVatBreakdown;
 use ValeApp\Application\Shop\OrderShippingEstimator;
 use ValeApp\Application\Shop\OrderStatusEffects;
@@ -19,17 +20,21 @@ use ValeApp\Application\Shop\VariationPrice;
 use ValeApp\Application\Webhook\OutboundWebhookService;
 use ValeApp\Domain\Shared\Event\EventDispatcherInterface;
 use ValeApp\Domain\Shared\ValueObject\Pagination;
+use ValeApp\Domain\Shop\Entity\Invoice;
 use ValeApp\Domain\Shop\Entity\Order;
 use ValeApp\Domain\Shop\Entity\OrderLog;
 use ValeApp\Domain\Shop\OrderStatus;
 use ValeApp\Domain\Shop\Repository\CountryTaxRateRepositoryInterface;
 use ValeApp\Domain\Shop\Repository\CouponRepositoryInterface;
 use ValeApp\Domain\Shop\Repository\DownloadRepositoryInterface;
+use ValeApp\Domain\Shop\Repository\InvoiceRepositoryInterface;
 use ValeApp\Domain\Shop\Repository\OrderLogRepositoryInterface;
 use ValeApp\Domain\Shop\Repository\OrderRepositoryInterface;
 use ValeApp\Domain\Shop\Repository\ProductRepositoryInterface;
 use ValeApp\Domain\Shop\Repository\WithdrawalRequestRepositoryInterface;
 use ValeApp\Infrastructure\Cache\AdminSearchCache;
+use ValeApp\Infrastructure\EInvoice\UblInvoiceXmlBuilder;
+use ValeApp\Infrastructure\EInvoice\ZugferdPdfBuilder;
 use ValeApp\Infrastructure\Payment\CheckoutComGateway;
 use ValeApp\Infrastructure\Payment\MollieGateway;
 use ValeApp\Infrastructure\Payment\PayPalGateway;
@@ -72,6 +77,9 @@ final class OrderController
         private readonly ?BankTransferDetailsService $bankTransferDetails = null,
         private readonly ?AdminSearchCache $searchCache = null,
         private readonly ?WithdrawalRequestRepositoryInterface $withdrawals = null,
+        private readonly ?InvoiceRepositoryInterface $invoices = null,
+        private readonly ?UblInvoiceXmlBuilder $ublBuilder = null,
+        private readonly ?ZugferdPdfBuilder $zugferdBuilder = null,
     ) {
     }
 
@@ -265,6 +273,7 @@ final class OrderController
             'refund_id'                     => $this->extractRefundIdFromLogs($logs),
             'invoice_snapshot'              => $this->extractInvoiceSnapshotFromLogs($logs),
             'invoice_versions'              => $invoiceVersions,
+            'einvoicing_enabled'            => $this->einvoicingEnabled(),
             'withdrawal_deadline'           => $withdrawalDeadline,
             'withdrawal_deadline_estimated' => !$order->hasConfirmedDelivery(),
             'withdrawal_days'               => $withdrawalDays,
@@ -1446,13 +1455,48 @@ final class OrderController
             return $response->withStatus(404);
         }
 
-        $logs                       = $this->orderLogs->findByOrderId($order->getId());
-        $snapshot                   = $this->buildInvoiceSnapshot($order, $logs);
-        $isFirst                    = $this->extractInvoiceSnapshotFromLogs($logs) === null;
-        $revision                   = count($this->extractAllInvoiceVersions($logs)) + 1;
+        $logs     = $this->orderLogs->findByOrderId($order->getId());
+        $versions = $this->extractAllInvoiceVersions($logs);
+        $previous = $versions === [] ? null : end($versions);
+        $revision = count($versions) + 1;
+        $event    = $previous === null ? 'invoice_issued' : 'invoice_reissued';
+
+        $snapshot = $this->buildInvoiceSnapshot($order, $logs);
+
+        $precedingNumber = $previous !== null
+            ? (string) ($previous['snapshot']['invoice_number'] ?? '')
+            : '';
+
         $snapshot['revision']       = $revision;
-        $snapshot['invoice_number'] = $this->versionedInvoiceNumber($snapshot['invoice_number'], $revision);
-        $event                      = $isFirst ? 'invoice_issued' : 'invoice_reissued';
+        $snapshot['invoice_number'] = $this->invoices !== null
+            ? $this->invoices->nextInvoiceNumber($this->invoiceNumberPrefix())
+            : $this->versionedInvoiceNumber((string) $snapshot['invoice_number'], $revision);
+        $snapshot['number_final']   = true;
+        $snapshot['supersedes']     = $precedingNumber !== '' ? $precedingNumber : null;
+
+        if ($this->invoices !== null) {
+            $invoice = new Invoice($snapshot['invoice_number'], (int) $order->getId(), $order->getOrderNumber());
+            $invoice->setSeries($this->invoiceNumberPrefix());
+            $invoice->setRevision($revision);
+            $invoice->setCurrency($order->getCurrency());
+            $invoice->setTotal((float) ($snapshot['total'] ?? $order->getTotal()));
+            $invoice->setTax((float) ($snapshot['tax'] ?? $order->getTax()));
+            $invoice->setIssuedAt(new \DateTimeImmutable((string) ($snapshot['issued_at'] ?? 'now')));
+            $invoice->setSnapshot($snapshot);
+
+            if ($this->einvoicingEnabled()) {
+                $xml = $this->renderInvoiceXml($snapshot, $snapshot['supersedes']);
+                if ($xml !== null) {
+                    $invoice->setXml($xml);
+                    $invoice->setHash(hash('sha256', $xml));
+                }
+            }
+
+            $this->invoices->save($invoice);
+
+            $snapshot['invoice_id']     = $invoice->getId();
+            $snapshot['invoice_number'] = $invoice->getInvoiceNumber();
+        }
         $this->orderLogs->add(
             $order->getId(),
             $event,
@@ -1568,6 +1612,142 @@ final class OrderController
             ->withHeader('Content-Type', 'application/pdf')
             ->withHeader('Content-Disposition', 'attachment; filename="' . $filename . '"')
             ->withHeader('Content-Length', (string) strlen($pdfBinary));
+    }
+
+    /** GET /admin/orders/{id}/invoice/xml */
+    public function downloadXml(Request $request, Response $response, array $args): Response
+    {
+        if (!$this->einvoicingEnabled() || $this->ublBuilder === null) {
+            return $response->withStatus(404);
+        }
+
+        $order = $this->orders->findById((int) $args['id']);
+        if ($order === null) {
+            return $response->withStatus(404);
+        }
+
+        $versions = $this->extractAllInvoiceVersions($this->orderLogs->findByOrderId($order->getId()));
+        if ($versions === []) {
+            $this->session->flash('error', $this->translator->get('Issue invoice first.'));
+
+            return $response->withHeader('Location', admin_url('/orders/' . $args['id']))->withStatus(302);
+        }
+
+        $snapshot = $this->enrichInvoiceSnapshot(
+            $this->resolveInvoiceVersion($versions, (int) ($request->getQueryParams()['log'] ?? 0))['snapshot'],
+            $order,
+        );
+        $xml = $this->renderInvoiceXml($snapshot, $snapshot['supersedes'] ?? null);
+
+        if ($xml === null) {
+            $this->session->flash('error', $this->translator->get('Could not generate the e-invoice XML.'));
+
+            return $response->withHeader('Location', admin_url('/orders/' . $args['id']))->withStatus(302);
+        }
+
+        $filename = preg_replace('/[^A-Za-z0-9._-]+/', '', (string) ($snapshot['invoice_number'] ?? 'invoice')) . '.xml';
+
+        $response->getBody()->write($xml);
+
+        return $response
+            ->withHeader('Content-Type', 'application/xml; charset=UTF-8')
+            ->withHeader('Content-Disposition', 'attachment; filename="' . $filename . '"')
+            ->withHeader('Content-Length', (string) strlen($xml));
+    }
+
+    /** GET /admin/orders/{id}/invoice/zugferd */
+    public function downloadZugferd(Request $request, Response $response, array $args): Response
+    {
+        if (!$this->einvoicingEnabled() || $this->zugferdBuilder === null) {
+            return $response->withStatus(404);
+        }
+
+        $order = $this->orders->findById((int) $args['id']);
+        if ($order === null) {
+            return $response->withStatus(404);
+        }
+
+        $logs     = $this->orderLogs->findByOrderId($order->getId());
+        $versions = $this->extractAllInvoiceVersions($logs);
+        if ($versions === []) {
+            $this->session->flash('error', $this->translator->get('Issue invoice first.'));
+
+            return $response->withHeader('Location', admin_url('/orders/' . $args['id']))->withStatus(302);
+        }
+
+        if ($this->pdfGenerator === null || !$this->pdfGenerator->isAvailable()) {
+            $this->session->flash('error', $this->translator->get('PDF generation is not available — missing PHP extension (dom). Install php-xml package and restart your web server.'));
+
+            return $response->withHeader('Location', admin_url('/orders/' . $args['id']))->withStatus(302);
+        }
+
+        $resolved = $this->resolveInvoiceVersion($versions, (int) ($request->getQueryParams()['log'] ?? 0));
+        $snapshot = $this->enrichInvoiceSnapshot($resolved['snapshot'], $order);
+        $latest   = end($versions);
+        $isLatest = $resolved['log_id'] === $latest['log_id'];
+
+        $originalLocale = $this->applyStorefrontLocale();
+        try {
+            $html = $this->twig->getEnvironment()->render('pdf/invoice.twig', [
+                'order'          => $order,
+                'invoice'        => $snapshot,
+                'logo_data_uri'  => $this->invoiceLogoDataUri(),
+                'is_latest'      => $isLatest,
+                'latest_invoice' => $isLatest ? null : $latest['snapshot'],
+                'prev_number'    => $this->previousInvoiceNumber($snapshot),
+            ]);
+        } finally {
+            $this->translator->setLocale($originalLocale);
+        }
+
+        try {
+            $hybrid = $this->zugferdBuilder->build(
+                En16931Invoice::fromSnapshot($snapshot, $this->previousInvoiceNumber($snapshot)),
+                $this->pdfGenerator->generate($html),
+            );
+        } catch (\Throwable $e) {
+            error_log('[Order] ZUGFeRD build failed: ' . $e->getMessage());
+            $this->session->flash('error', $this->translator->get('Could not build the ZUGFeRD PDF.'));
+
+            return $response->withHeader('Location', admin_url('/orders/' . $args['id']))->withStatus(302);
+        }
+
+        $filename = preg_replace('/[^A-Za-z0-9._-]+/', '', (string) ($snapshot['invoice_number'] ?? 'invoice')) . '-zugferd.pdf';
+
+        $response->getBody()->write($hybrid);
+
+        return $response
+            ->withHeader('Content-Type', 'application/pdf')
+            ->withHeader('Content-Disposition', 'attachment; filename="' . $filename . '"')
+            ->withHeader('Content-Length', (string) strlen($hybrid));
+    }
+
+    private function invoiceNumberPrefix(): string
+    {
+        $prefix = strtoupper(trim((string) ($this->settings->get('invoice_number_prefix', 'INV') ?? 'INV')));
+
+        return $prefix !== '' ? $prefix : 'INV';
+    }
+
+    private function einvoicingEnabled(): bool
+    {
+        return (string) ($this->settings->get('invoice_einvoicing_enabled', '0') ?? '0') === '1';
+    }
+
+    /** @param array<string, mixed> $snapshot */
+    private function renderInvoiceXml(array $snapshot, ?string $precedingNumber): ?string
+    {
+        if ($this->ublBuilder === null) {
+            return null;
+        }
+
+        try {
+            return $this->ublBuilder->build(En16931Invoice::fromSnapshot($snapshot, $precedingNumber));
+        } catch (\Throwable $e) {
+            error_log('[Order] Invoice XML generation failed: ' . $e->getMessage());
+
+            return null;
+        }
     }
 
     /** POST /admin/orders/{id}/invoice/send */
@@ -1752,10 +1932,9 @@ final class OrderController
             }
             $revision                  = count($versions) + 1;
             $decoded['revision']       = $revision;
-            $decoded['invoice_number'] = $this->versionedInvoiceNumber(
-                (string) ($decoded['invoice_number'] ?? 'INV-'),
-                $revision
-            );
+            $decoded['invoice_number'] = !empty($decoded['number_final'])
+                ? (string) ($decoded['invoice_number'] ?? '')
+                : $this->versionedInvoiceNumber((string) ($decoded['invoice_number'] ?? 'INV-'), $revision);
             $versions[] = [
                 'log_id'     => (int) $log->getId(),
                 'revision'   => $revision,
@@ -1797,6 +1976,10 @@ final class OrderController
     /** @param array<string,mixed> $snapshot */
     private function previousInvoiceNumber(array $snapshot): ?string
     {
+        if (!empty($snapshot['supersedes'])) {
+            return (string) $snapshot['supersedes'];
+        }
+
         $revision = (int) ($snapshot['revision'] ?? 1);
         if ($revision <= 1) {
             return null;
