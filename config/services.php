@@ -141,6 +141,7 @@ use ValeApp\Domain\Shop\Entity\Product;
 use ValeApp\Domain\Shop\Repository\CountryTaxRateRepositoryInterface;
 use ValeApp\Domain\Shop\Repository\CouponRepositoryInterface;
 use ValeApp\Domain\Shop\Repository\DownloadRepositoryInterface;
+use ValeApp\Domain\Shop\Repository\InvoiceRepositoryInterface;
 use ValeApp\Domain\Shop\Repository\OrderLogRepositoryInterface;
 use ValeApp\Domain\Shop\Repository\OrderRepositoryInterface;
 use ValeApp\Domain\Shop\Repository\ProductCategoryRepositoryInterface;
@@ -195,6 +196,7 @@ use ValeApp\Infrastructure\Persistence\DbalCountryTaxRateRepository;
 use ValeApp\Infrastructure\Persistence\DbalCouponRepository;
 use ValeApp\Infrastructure\Persistence\DbalDownloadRepository;
 use ValeApp\Infrastructure\Persistence\DbalFormRepository;
+use ValeApp\Infrastructure\Persistence\DbalInvoiceRepository;
 use ValeApp\Infrastructure\Persistence\DbalMediaRepository;
 use ValeApp\Infrastructure\Persistence\DbalMembershipPlanRepository;
 use ValeApp\Infrastructure\Persistence\DbalMenuRepository;
@@ -1874,6 +1876,10 @@ return [
             $c->get(DbalConnection::class),
             env('ENCRYPT_PII', false) ? $c->get(Encrypter::class) : null,
         );
+    }),
+
+    InvoiceRepositoryInterface::class => factory(function ($c) {
+        return new DbalInvoiceRepository($c->get(DbalConnection::class));
     }),
 
     CouponRepositoryInterface::class => factory(function ($c) {
