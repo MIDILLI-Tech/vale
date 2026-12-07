@@ -6,6 +6,7 @@ namespace ValeApp\Infrastructure\Persistence;
 
 use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\ParameterType;
 use ValeApp\Domain\Shared\ValueObject\Pagination;
 use ValeApp\Domain\Shop\Entity\Order;
@@ -23,6 +24,12 @@ final class DbalOrderRepository implements OrderRepositoryInterface
      * are covered so either shape is encrypted.
      */
     private const ENCRYPTED_FIELDS = ['address', 'address_2', 'address_1', 'first_name', 'last_name', 'phone', 'company'];
+
+    /** Free-number lookups before giving up on a random candidate. */
+    private const ORDER_NUMBER_ATTEMPTS = 10;
+
+    /** Insert attempts when a concurrent request claimed the number first. */
+    private const INSERT_ATTEMPTS = 3;
 
     public function __construct(
         private readonly Connection $db,
@@ -130,8 +137,7 @@ final class DbalOrderRepository implements OrderRepositoryInterface
 
         if ($order->getId() === null) {
             $data['created_at'] = $now;
-            $this->db->insert(VL_DB_PREFIX . 'orders', $data);
-            $order->setId((int) $this->db->lastInsertId());
+            $this->insertNewOrder($order, $data);
 
             // Persist order items on first save
             foreach ($order->getItems() as $item) {
@@ -164,9 +170,51 @@ final class DbalOrderRepository implements OrderRepositoryInterface
         return $order;
     }
 
+    /**
+     * The UNIQUE index on `order_number` is the final arbiter: a concurrent
+     * request can claim the number between generation and insert, so the insert
+     * retries with a fresh number instead of failing the whole checkout.
+     *
+     * @param array<string, mixed> $data
+     */
+    private function insertNewOrder(Order $order, array $data): void
+    {
+        for ($attempt = 1;; $attempt++) {
+            try {
+                $this->db->insert(VL_DB_PREFIX . 'orders', $data);
+                $order->setId((int) $this->db->lastInsertId());
+
+                return;
+            } catch (UniqueConstraintViolationException $e) {
+                if ($attempt >= self::INSERT_ATTEMPTS) {
+                    throw $e;
+                }
+
+                $order->setOrderNumber($this->generateOrderNumber());
+                $data['order_number'] = $order->getOrderNumber();
+            }
+        }
+    }
+
     public function generateOrderNumber(): string
     {
-        return 'ORD-' . strtoupper(substr(md5(uniqid('', true)), 0, 8));
+        for ($attempt = 0; $attempt < self::ORDER_NUMBER_ATTEMPTS; $attempt++) {
+            $candidate = 'ORD-' . strtoupper(bin2hex(random_bytes(8)));
+            if (!$this->orderNumberExists($candidate)) {
+                return $candidate;
+            }
+        }
+
+        throw new \RuntimeException('Unable to generate a unique order number.');
+    }
+
+    private function orderNumberExists(string $orderNumber): bool
+    {
+        return $this->db->fetchOne(
+            'SELECT 1 FROM ' . VL_DB_PREFIX . 'orders WHERE order_number = ?',
+            [$orderNumber],
+            [ParameterType::STRING],
+        ) !== false;
     }
 
     public function delete(int $id): void

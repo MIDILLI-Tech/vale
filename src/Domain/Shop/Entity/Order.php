@@ -62,6 +62,12 @@ class Order extends BaseEntity
     {
         return $this->orderNumber;
     }
+
+    /** Re-assigned by the storage layer only when a unique collision forces a retry. */
+    public function setOrderNumber(string $orderNumber): void
+    {
+        $this->orderNumber = $orderNumber;
+    }
     public function getUserId(): ?int
     {
         return $this->userId;
