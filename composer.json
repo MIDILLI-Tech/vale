@@ -52,6 +52,7 @@
         "test:feature": "@php vendor/bin/phpunit --testsuite Feature",
         "test:deprecations": "@php vendor/bin/phpunit --display-deprecations --display-notices --fail-on-deprecation --fail-on-notice",
         "audit:eol": "php scripts/audit-eol.php",
+        "einvoice:validate": "php scripts/validate-einvoices.php",
         "lint": "php-cs-fixer fix --config=scripts/lint/.php-cs-fixer.dist.php --dry-run --diff",
         "lint:changed": "php scripts/lint/lint-changed.php",
         "lint:twig": "php scripts/lint/twig-lint.php",

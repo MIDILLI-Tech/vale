@@ -1,0 +1,64 @@
+name: Validate e-invoices
+
+# Optional check: the official KoSIT validator runs the EN 16931 and XRechnung
+# Schematron rules our own XSD test does not cover. It is not a required gate —
+# it runs on demand, weekly, and on pull requests that touch the e-invoice code.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 4 * * 1'
+  pull_request:
+    paths:
+      - 'src/Application/Shop/EInvoice/**'
+      - 'src/Infrastructure/EInvoice/**'
+      - 'scripts/validate-einvoices.php'
+      - '.github/workflows/einvoice-validate.yml'
+
+env:
+  KOSIT_VALIDATOR_VERSION: '1.6.3'
+  KOSIT_CONFIG_VERSION: '2026-08-31'
+
+permissions:
+  contents: read
+
+jobs:
+  kosit:
+    name: KoSIT XRechnung rules
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: dom, mbstring, zip
+          coverage: none
+
+      - name: Install dependencies
+        run: composer install --no-interaction --no-progress --prefer-dist
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Cache the validator and its configuration
+        uses: actions/cache@v4
+        with:
+          path: storage/.kosit
+          key: kosit-${{ env.KOSIT_VALIDATOR_VERSION }}-${{ env.KOSIT_CONFIG_VERSION }}
+
+      - name: Validate generated invoices
+        run: |
+          php scripts/validate-einvoices.php --fetch
+          php scripts/validate-einvoices.php
+
+      - name: Upload the validation reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kosit-reports
+          path: storage/.kosit/reports
+          if-no-files-found: ignore
