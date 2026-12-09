@@ -165,6 +165,8 @@ use ValeApp\Infrastructure\Content\ReadingTimeService;
 use ValeApp\Infrastructure\Content\RedirectService;
 use ValeApp\Infrastructure\Content\ShortcodeProcessor;
 use ValeApp\Infrastructure\Content\SlugService;
+use ValeApp\Infrastructure\EInvoice\UblInvoiceXmlBuilder;
+use ValeApp\Infrastructure\EInvoice\ZugferdPdfBuilder;
 use ValeApp\Infrastructure\Event\EventDispatcher;
 use ValeApp\Infrastructure\ExchangeRate\ExchangeRateService;
 use ValeApp\Infrastructure\Http\SafeRemoteFetcher;
@@ -1918,7 +1920,10 @@ return [
         ->constructorParameter('checkoutComGateway', get(CheckoutComGateway::class))
         ->constructorParameter('subscriptionService', get(SubscriptionService::class))
         ->constructorParameter('bankTransferDetails', get(BankTransferDetailsService::class))
-        ->constructorParameter('withdrawals', get(WithdrawalRequestRepositoryInterface::class)),
+        ->constructorParameter('withdrawals', get(WithdrawalRequestRepositoryInterface::class))
+        ->constructorParameter('invoices', get(InvoiceRepositoryInterface::class))
+        ->constructorParameter('ublBuilder', get(UblInvoiceXmlBuilder::class))
+        ->constructorParameter('zugferdBuilder', get(ZugferdPdfBuilder::class)),
 
     // Order status / tracking orchestration shared by admin panel and REST API
     OrderStatusEffects::class => autowire()
