@@ -63,6 +63,19 @@ final class CommentSystemIntegrityTest extends TestCase
     }
 
     #[DataProvider('commentsPartialProvider')]
+    public function testCookieSettingCommentSystemsRequireMarketingConsent(string $path): void
+    {
+        $content = file_get_contents($path);
+        self::assertNotFalse($content);
+
+        self::assertStringContainsString("consent_allowed('marketing')", $content);
+        self::assertStringContainsString('data-vl-open-consent', $content);
+        self::assertStringContainsString("third_party_comments('Disqus', comments_inner, true)", $content);
+        self::assertStringContainsString("third_party_comments('Facebook', comments_inner, true)", $content);
+        self::assertStringContainsString("third_party_comments('Giscus', comments_inner)", $content);
+    }
+
+    #[DataProvider('commentsPartialProvider')]
     public function testCommentsPartialReadsTheSdkUrlFromTheCatalogOnly(string $path): void
     {
         $content = file_get_contents($path);

@@ -69,7 +69,7 @@ foreach ([
     'site_url', 'absolute_url', 'get_media_url', 'avatar_url', 'user_avatar_url', 'user_public_name',
     'asset', 'env',
     'vale_version', 'format_bytes', 'admin_url', 'table', 'vl_setting',
-    'flash', 'icon',
+    'flash', 'icon', 'consent_allowed',
 ] as $function) {
     $twig->addFunction(new TwigFunction($function, $stubAny));
 }

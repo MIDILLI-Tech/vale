@@ -7,7 +7,21 @@
 
 {# Third-party comment services load only after a click — see the core
    partial for the full rationale. #}
-{% macro third_party_comments(provider, inner) %}
+{% macro third_party_comments(provider, inner, requires_consent = false) %}
+{% if requires_consent and consent_enabled|default(false) and not consent_allowed('marketing') %}
+<div class="rounded-xl border border-white/10 bg-white/5 p-6 text-center" data-vl-comments-consent>
+    <p class="text-sm font-semibold text-slate-100">
+        {{ __('Comments are provided by :provider', {':provider': provider}) }}
+    </p>
+    <p class="mt-1 text-xs text-slate-400">
+        {{ __(':provider loads only with your consent.', {':provider': provider}) }}
+    </p>
+    <button type="button" data-vl-open-consent
+            class="mt-4 inline-flex items-center gap-2 rounded-lg bg-white px-4 py-2 text-sm font-semibold text-slate-900 transition-colors hover:bg-slate-200">
+        {{ __('Cookie settings') }}
+    </button>
+</div>
+{% else %}
 <div class="rounded-xl border border-white/10 bg-white/5 p-6 text-center" data-vl-comments-gate>
     <p class="text-sm font-semibold text-slate-100">
         {{ __('Comments are provided by :provider', {':provider': provider}) }}
@@ -22,6 +36,7 @@
     </button>
     <template data-vl-comments-template>{{ inner|raw }}</template>
 </div>
+{% endif %}
 {% endmacro %}
 
 {% if effective_on %}
@@ -52,7 +67,7 @@
                     })();
                 </script>
                 {% endset %}
-                {{ _self.third_party_comments('Disqus', comments_inner) }}
+                {{ _self.third_party_comments('Disqus', comments_inner, true) }}
             {% elseif comment_system == 'giscus' %}
                 {% set comments_inner %}
                 <script nonce="{{ csp_nonce }}" src="https://giscus.app/client.js"
@@ -84,7 +99,7 @@
                     <div class="fb-comments" data-href="{{ current_url }}" data-width="100%" data-numposts="5"></div>
                 {% endif %}
                 {% endset %}
-                {{ _self.third_party_comments('Facebook', comments_inner) }}
+                {{ _self.third_party_comments('Facebook', comments_inner, true) }}
             {% endif %}
 
             <script nonce="{{ csp_nonce }}">

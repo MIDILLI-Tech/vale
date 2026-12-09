@@ -150,7 +150,10 @@ final class ConsentMiddleware implements MiddlewareInterface
         }
 
         if (!$this->consent->isAllowed('marketing')) {
-            $env->addGlobal('advertisement_code', '');
+            // Rejecting marketing still allows a cookieless, non-personalized
+            // (limited) ad when the operator pasted one; the full ad code never
+            // renders. Empty means no ads at all.
+            $env->addGlobal('advertisement_code', trim((string) ($this->settings->get('advertisement_code_limited', '') ?? '')));
         }
     }
 }

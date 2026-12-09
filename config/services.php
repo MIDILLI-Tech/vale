@@ -608,6 +608,7 @@ return [
 
         $env->addGlobal('advertisement_enabled', $settings->get('advertisement_enabled', '0'));
         $env->addGlobal('advertisement_code', $settings->get('advertisement_code', ''));
+        $env->addGlobal('advertisement_code_limited', $settings->get('advertisement_code_limited', ''));
         $env->addGlobal('advertisement_placement', $settings->get('advertisement_placement', 'manual'));
 
         // Captcha provider readiness for the block editor (booleans only —
@@ -1428,6 +1429,7 @@ return [
             $c->get(FormCaptchaService::class),
             $basePath,
             $c->get(ContentTypeRepositoryInterface::class),
+            $c->get(ConsentService::class),
         );
     }),
 

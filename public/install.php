@@ -1596,6 +1596,7 @@ if (!$installFailed) {
         $upsertSetting($pdo, 'content', 'i18n_fallback_content_notice', '1', 'boolean');
         $upsertSetting($pdo, 'content', 'advertisement_enabled', $wiz['advertisement_enabled'] ?? '0', 'boolean');
         $upsertSetting($pdo, 'content', 'advertisement_code', '', 'string');
+        $upsertSetting($pdo, 'content', 'advertisement_code_limited', '', 'string');
         $upsertSetting($pdo, 'content', 'advertisement_placement', 'manual', 'string');
         $upsertSetting($pdo, 'ecommerce', 'subscriptions_enabled', $wiz['subscriptions_enabled'] ?? '1', 'boolean');
         if (($wiz['shop_enabled'] ?? '0') === '1') {

@@ -37,6 +37,7 @@ final class SecurityHeadersMiddleware implements MiddlewareInterface
         'custom_header_scripts',
         'custom_footer_scripts',
         'advertisement_code',
+        'advertisement_code_limited',
     ];
 
     public function __construct(

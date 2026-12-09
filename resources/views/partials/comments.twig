@@ -15,7 +15,22 @@
     the comments. The loader below clones the template into the page (scripts
     inserted that way execute) and is shared by all three providers.
 #}
-{% macro third_party_comments(provider, inner) %}
+{% macro third_party_comments(provider, inner, requires_consent = false) %}
+{% if requires_consent and consent_enabled|default(false) and not consent_allowed('marketing') %}
+<div class="vl-comments-gate rounded-xl border border-gray-200 bg-gray-50 p-6 text-center dark:border-gray-700 dark:bg-gray-800/40"
+     data-vl-comments-consent>
+    <p class="text-sm font-semibold text-gray-800 dark:text-gray-100">
+        {{ __('Comments are provided by :provider', {':provider': provider}) }}
+    </p>
+    <p class="mt-1 text-xs text-gray-500 dark:text-gray-300">
+        {{ __(':provider loads only with your consent.', {':provider': provider}) }}
+    </p>
+    <button type="button" data-vl-open-consent
+            class="mt-4 inline-flex items-center gap-2 rounded-lg bg-gray-900 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-gray-700 dark:bg-gray-100 dark:text-gray-900 dark:hover:bg-gray-300">
+        {{ __('Cookie settings') }}
+    </button>
+</div>
+{% else %}
 <div class="vl-comments-gate rounded-xl border border-gray-200 bg-gray-50 p-6 text-center dark:border-gray-700 dark:bg-gray-800/40"
      data-vl-comments-gate>
     <p class="text-sm font-semibold text-gray-800 dark:text-gray-100">
@@ -31,6 +46,7 @@
     </button>
     <template data-vl-comments-template>{{ inner|raw }}</template>
 </div>
+{% endif %}
 {% endmacro %}
 
 {% if effective_on %}
@@ -61,7 +77,7 @@
                     })();
                 </script>
                 {% endset %}
-                {{ _self.third_party_comments('Disqus', comments_inner) }}
+                {{ _self.third_party_comments('Disqus', comments_inner, true) }}
             {% elseif comment_system == 'giscus' %}
                 {% set comments_inner %}
                 <script nonce="{{ csp_nonce }}" src="https://giscus.app/client.js"
@@ -93,7 +109,7 @@
                     <div class="fb-comments" data-href="{{ current_url }}" data-width="100%" data-numposts="5"></div>
                 {% endif %}
                 {% endset %}
-                {{ _self.third_party_comments('Facebook', comments_inner) }}
+                {{ _self.third_party_comments('Facebook', comments_inner, true) }}
             {% endif %}
 
             <script nonce="{{ csp_nonce }}">

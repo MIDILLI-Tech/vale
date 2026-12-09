@@ -18,6 +18,14 @@
                 <p class="mt-1 text-xs text-blue-400">{{ __('Paste your HTML/JS ad code here (e.g. AdSense, Bing Ads, etc.)') }}</p>
             </div>
 
+            <div {{ vl.attrs('content', __('Ad Code Without Marketing Consent'), 'advertisement_code_limited', 'ads', __('Advertisement'), 'limited ads non personalized consent') }}>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300">{{ __('Ad Code Without Marketing Consent') }}</label>
+                <textarea name="advertisement_code_limited" rows="5"
+                          class="mt-1 w-full rounded-lg border-gray-300 dark:border-gray-700 font-mono text-sm"
+                          placeholder='<script async src="..."></script>'>{{ settings.advertisement_code_limited|default('') }}</textarea>
+                <p class="mt-1 text-xs text-blue-400 dark:text-blue-300">{{ __('Shown instead of the ad code above when a visitor rejects marketing cookies. Paste a non-personalized or limited ads snippet (e.g. Google limited ads or Microsoft Advertising). Leave empty to show no ads.') }}</p>
+            </div>
+
             <div {{ vl.attrs('content', __('Auto Placement'), 'advertisement_placement', 'ads', __('Advertisement'), 'header footer sidebar placement') }}>
                 <label class="block text-sm font-medium text-gray-700">{{ __('Auto Placement') }}</label>
                 <select name="advertisement_placement" class="mt-1 w-full rounded-lg border-gray-300 dark:border-gray-700">

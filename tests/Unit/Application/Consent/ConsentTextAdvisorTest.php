@@ -129,6 +129,28 @@ final class ConsentTextAdvisorTest extends TestCase
         self::assertContains('Advertising services are active on this site.', $advisor->noticeSentences());
     }
 
+    public function testCookieSettingCommentsImplyMarketingWithoutNamingTheProvider(): void
+    {
+        $advisor = $this->advisor(['comment_system' => 'facebook']);
+
+        self::assertTrue($advisor->usesThirdPartyCommentAds());
+        self::assertSame(['marketing'], $advisor->activeCategories());
+        self::assertContains(
+            'Comments need a third-party service, which loads only with your consent.',
+            $advisor->bannerSentences(),
+        );
+        self::assertContains('Third-party comment services are active on this site.', $advisor->noticeSentences());
+    }
+
+    public function testGiscusNeedsNoMarketingCategory(): void
+    {
+        $advisor = $this->advisor(['comment_system' => 'giscus']);
+
+        self::assertFalse($advisor->usesThirdPartyCommentAds());
+        self::assertSame([], $advisor->activeCategories());
+        self::assertFalse($advisor->hasThirdPartyServices());
+    }
+
     public function testScriptsUseTheirAssignedCategory(): void
     {
         $advisor = $this->advisor([

@@ -44,6 +44,18 @@ final class ConsentTextAdvisor
     }
 
     /**
+     * Comment embeds that set their own cookies and may share data for
+     * advertising. Giscus is excluded: it is a cookieless GitHub Discussions
+     * frontend, so a click-to-load card is enough there.
+     */
+    public function usesThirdPartyCommentAds(): bool
+    {
+        $system = strtolower(trim((string) ($this->settings->get('comment_system', 'local') ?? 'local')));
+
+        return in_array($system, ['disqus', 'facebook'], true);
+    }
+
+    /**
      * Consent categories assigned to non-empty script blocks.
      *
      * @return list<string>
@@ -101,7 +113,7 @@ final class ConsentTextAdvisor
     {
         $categories = $this->scriptCategories();
 
-        if ($this->usesAdvertising()) {
+        if ($this->usesAdvertising() || $this->usesThirdPartyCommentAds()) {
             $categories[] = 'marketing';
         }
 
@@ -124,6 +136,7 @@ final class ConsentTextAdvisor
     {
         return $this->mayLoadProviderCaptcha()
             || $this->usesAdvertising()
+            || $this->usesThirdPartyCommentAds()
             || $this->scriptCategories() !== [];
     }
 
@@ -162,6 +175,12 @@ final class ConsentTextAdvisor
             };
         }
 
+        // Named only when one of the cookie-setting comment systems is active;
+        // the provider itself is not named.
+        if ($this->usesThirdPartyCommentAds()) {
+            $sentences[] = __('Comments need a third-party service, which loads only with your consent.');
+        }
+
         $sentences = array_values(array_filter($sentences));
 
         if ($this->hasUnclassifiedScripts()) {
@@ -194,6 +213,10 @@ final class ConsentTextAdvisor
 
         if ($this->usesAdvertising()) {
             $sentences[] = __('Advertising services are active on this site.');
+        }
+
+        if ($this->usesThirdPartyCommentAds()) {
+            $sentences[] = __('Third-party comment services are active on this site.');
         }
 
         return $sentences;

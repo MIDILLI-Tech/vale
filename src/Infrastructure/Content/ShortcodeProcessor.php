@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace ValeApp\Infrastructure\Content;
 
 use ValeApp\Application\Consent\CaptchaConsentGate;
+use ValeApp\Application\Consent\ConsentService;
 use ValeApp\Application\Form\FormAccessService;
 use ValeApp\Application\Form\FormCaptchaService;
 use ValeApp\Application\Shop\VariationPrice;
@@ -45,6 +46,7 @@ final class ShortcodeProcessor
         private readonly FormCaptchaService $formCaptcha,
         private readonly string $basePath = '',
         private readonly ?ContentTypeRepositoryInterface $contentTypes = null,
+        private readonly ?ConsentService $consent = null,
     ) {
     }
 
@@ -1631,7 +1633,15 @@ final class ShortcodeProcessor
             return preg_replace($pattern, '', $content) ?? $content;
         }
 
-        $adCode = $this->settings->get('advertisement_code', '');
+        // A visitor who rejected marketing cookies gets the non-personalized
+        // (limited) snippet instead of the full ad code. Consenting visitors —
+        // and every visitor while the consent module is off — get the normal one.
+        $marketingAllowed = $this->consent?->isAllowed('marketing') ?? true;
+        $adCode           = (string) ($this->settings->get(
+            $marketingAllowed ? 'advertisement_code' : 'advertisement_code_limited',
+            '',
+        ) ?? '');
+
         if ($adCode === '') {
             return preg_replace($pattern, '', $content) ?? $content;
         }

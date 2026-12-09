@@ -6,8 +6,11 @@ namespace ValeApp\Tests\Unit\Infrastructure\Content;
 
 use PHPUnit\Framework\TestCase;
 use ValeApp\Application\Consent\CaptchaConsentGate;
+use ValeApp\Application\Consent\ConsentService;
+use ValeApp\Application\Consent\ConsentState;
 use ValeApp\Application\Form\FormAccessService;
 use ValeApp\Application\Form\FormCaptchaService;
+use ValeApp\Domain\Consent\Repository\ConsentRepositoryInterface;
 use ValeApp\Domain\Content\Entity\Post;
 use ValeApp\Domain\Content\Repository\PostRepositoryInterface;
 use ValeApp\Domain\Form\Entity\Form;
@@ -16,6 +19,7 @@ use ValeApp\Domain\Media\Entity\Media;
 use ValeApp\Domain\Media\Repository\MediaRepositoryInterface;
 use ValeApp\Domain\Newsletter\Entity\Subscriber;
 use ValeApp\Domain\Newsletter\Repository\SubscriberRepositoryInterface;
+use ValeApp\Domain\Shared\Repository\SettingsRepositoryInterface;
 use ValeApp\Domain\Shared\ValueObject\Slug;
 use ValeApp\Domain\Shop\Entity\Product;
 use ValeApp\Domain\Shop\Repository\ProductRepositoryInterface;
@@ -47,6 +51,7 @@ class ShortcodeProcessorTest extends TestCase
         ?FormAccessService $formAccess = null,
         ?FormCaptchaService $formCaptcha = null,
         string $basePath = '',
+        ?ConsentService $consent = null,
     ): ShortcodeProcessor {
         $settings = $settings ?? $this->createStub(DbalSettingsRepository::class);
 
@@ -64,6 +69,8 @@ class ShortcodeProcessorTest extends TestCase
                 $settings,
             ),
             $basePath,
+            null,
+            $consent,
         );
     }
 
@@ -89,6 +96,7 @@ class ShortcodeProcessorTest extends TestCase
         $defaults = [
             'advertisement_enabled'           => '0',
             'advertisement_code'              => '',
+            'advertisement_code_limited'      => '',
             'newsletter_enabled'              => '1',
             'form_builder_enabled'            => '1',
             'multi_language_content'          => '0',
@@ -103,6 +111,33 @@ class ShortcodeProcessorTest extends TestCase
             fn (string $key, mixed $default = null) => $all[$key] ?? $default,
         );
         return $settings;
+    }
+
+    private function createConsent(bool $marketingAllowed): ConsentService
+    {
+        $settings = $this->createStub(SettingsRepositoryInterface::class);
+        $settings->method('get')->willReturnCallback(
+            static fn (string $key, mixed $default = null) => match ($key) {
+                'consent_enabled'     => '1',
+                'consent_categories'  => 'marketing',
+                'consent_version'     => '1',
+                default               => $default,
+            },
+        );
+
+        $consent = new ConsentService(
+            $settings,
+            $this->createStub(ConsentRepositoryInterface::class),
+            require dirname(__DIR__, 4) . '/config/consent.php',
+        );
+        $consent->setState(new ConsentState(
+            null,
+            '1',
+            $marketingAllowed ? ['necessary', 'marketing'] : ['necessary'],
+            true,
+        ));
+
+        return $consent;
     }
 
     private function makeForm(string $slug = 'contact', bool $enabled = true, string $language = 'en', ?int $translationOf = null): Form
@@ -1764,6 +1799,62 @@ class ShortcodeProcessorTest extends TestCase
         $content   = '<p>[ad]</p>';
         $processed = $processor->process($content);
 
+        self::assertStringNotContainsString('[ad]', $processed);
+    }
+
+    public function testAdUsesLimitedCodeWhenMarketingConsentIsDenied(): void
+    {
+        $settings = $this->createSettings([
+            'advertisement_enabled'      => '1',
+            'advertisement_code'         => '<div>FULL-AD</div>',
+            'advertisement_code_limited' => '<div>LIMITED-AD</div>',
+        ]);
+
+        $processor = $this->createProcessor(
+            settings: $settings,
+            consent: $this->createConsent(marketingAllowed: false),
+        );
+
+        $processed = $processor->process('Before [ad] After');
+
+        self::assertStringContainsString('<div>LIMITED-AD</div>', $processed);
+        self::assertStringNotContainsString('FULL-AD', $processed);
+    }
+
+    public function testAdUsesFullCodeWhenMarketingConsentIsGiven(): void
+    {
+        $settings = $this->createSettings([
+            'advertisement_enabled'      => '1',
+            'advertisement_code'         => '<div>FULL-AD</div>',
+            'advertisement_code_limited' => '<div>LIMITED-AD</div>',
+        ]);
+
+        $processor = $this->createProcessor(
+            settings: $settings,
+            consent: $this->createConsent(marketingAllowed: true),
+        );
+
+        $processed = $processor->process('Before [ad] After');
+
+        self::assertStringContainsString('<div>FULL-AD</div>', $processed);
+        self::assertStringNotContainsString('LIMITED-AD', $processed);
+    }
+
+    public function testAdWithoutLimitedCodeIsRemovedWhenMarketingConsentIsDenied(): void
+    {
+        $settings = $this->createSettings([
+            'advertisement_enabled' => '1',
+            'advertisement_code'    => '<div>FULL-AD</div>',
+        ]);
+
+        $processor = $this->createProcessor(
+            settings: $settings,
+            consent: $this->createConsent(marketingAllowed: false),
+        );
+
+        $processed = $processor->process('Before [ad] After');
+
+        self::assertStringNotContainsString('FULL-AD', $processed);
         self::assertStringNotContainsString('[ad]', $processed);
     }
 
