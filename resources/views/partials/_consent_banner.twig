@@ -249,13 +249,14 @@
                     box.disabled = true;
                     return;
                 }
-                box.checked = accepted.indexOf(box.value) !== -1;
-
-                // Security captcha is pre-selected: it is needed to submit
-                // forms, and the visitor can still reject it here.
-                if (box.value === 'captcha' && root.dataset.decided !== '1') {
-                    box.checked = true;
-                }
+                // Before the first decision data-accepted still lists every
+                // offered category, so it must not pre-tick anything: a
+                // pre-ticked box is not valid consent. Only the security
+                // captcha starts selected (it is needed to submit forms, and
+                // the visitor can still reject it here).
+                box.checked = root.dataset.decided === '1'
+                    ? accepted.indexOf(box.value) !== -1
+                    : box.value === 'captcha';
             });
         }
     }
