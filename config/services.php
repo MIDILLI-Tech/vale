@@ -26,8 +26,10 @@ use ValeApp\App\Controllers\Admin\MembershipController;
 use ValeApp\App\Controllers\Admin\MenuController;
 use ValeApp\App\Controllers\Admin\NewsletterController;
 use ValeApp\App\Controllers\Admin\OrderController;
+use ValeApp\App\Controllers\Admin\PageController;
 use ValeApp\App\Controllers\Admin\PaymentController;
 use ValeApp\App\Controllers\Admin\PluginController;
+use ValeApp\App\Controllers\Admin\PostController;
 use ValeApp\App\Controllers\Admin\ProductCategoryController;
 use ValeApp\App\Controllers\Admin\ProductController;
 use ValeApp\App\Controllers\Admin\SettingsController;
@@ -1296,7 +1298,9 @@ return [
         );
     }),
 
-    ProductController::class         => autowire(),
+    PageController::class            => autowire()->constructorParameter('aliasResolver', get(AliasConflictResolver::class)),
+    PostController::class            => autowire()->constructorParameter('aliasResolver', get(AliasConflictResolver::class)),
+    ProductController::class         => autowire()->constructorParameter('aliasResolver', get(AliasConflictResolver::class)),
     ProductCategoryController::class => autowire()
         ->constructorParameter('pageCache', get(PageCache::class)),
     \ValeApp\App\Controllers\Admin\CategoryController::class => autowire()
