@@ -22,6 +22,7 @@ use ValeApp\Domain\Shop\Entity\Product;
 use ValeApp\Domain\Shop\Repository\ProductCategoryRepositoryInterface;
 use ValeApp\Domain\Shop\Repository\ProductRepositoryInterface;
 use ValeApp\Infrastructure\Cache\AdminSearchCache;
+use ValeApp\Infrastructure\Content\AliasConflictResolver;
 use ValeApp\Infrastructure\Content\RedirectService;
 use ValeApp\Infrastructure\Content\SlugService;
 use ValeApp\Infrastructure\Persistence\DbalSettingsRepository;
@@ -30,6 +31,8 @@ use ValeApp\Infrastructure\Translation\Translator;
 
 final class ProductController
 {
+    use AliasConflictTrait;
+
     public function __construct(
         private readonly Translator $translator,
         private readonly Twig $twig,
@@ -45,6 +48,7 @@ final class ProductController
         private readonly AdminSearchCache $searchCache,
         private readonly PlanRepositoryInterface $plans,
         private readonly EventDispatcherInterface $events,
+        private readonly ?AliasConflictResolver $aliasResolver = null,
     ) {
     }
     private const PRODUCT_SEARCH_NAMESPACE = 'product_search';
@@ -413,6 +417,7 @@ final class ProductController
             $this->session->flash('error', implode(' ', $e->getErrors()['aliases'] ?? ['Invalid aliases.']));
             return $response->withHeader('Location', admin_url('/products/create'))->withStatus(302);
         }
+        $this->flashAliasShadowWarning($this->productCanonicalFor($product));
 
         if (!empty($variations)) {
             $this->products->saveVariations($product->getId(), $variations);
@@ -495,6 +500,7 @@ final class ProductController
             'translations'           => $translations,
             'original_id'            => $originalId,
             'product_aliases'        => $this->productAliasLeafs($product),
+            'alias_conflicts'        => $this->aliasChipConflicts($this->productCanonicalFor($product), $this->productBasePath()),
             'membership_tags'        => $this->getMembershipTagNames(),
         ]);
     }
@@ -576,6 +582,7 @@ final class ProductController
             $this->session->flash('error', implode(' ', $e->getErrors()['aliases'] ?? ['Invalid aliases.']));
             return $response->withHeader('Location', admin_url('/products/' . $args['id'] . '/edit'))->withStatus(302);
         }
+        $this->flashAliasShadowWarning($this->productCanonicalFor($product));
 
         $this->products->saveVariations($product->getId(), $variations);
 

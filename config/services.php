@@ -159,6 +159,7 @@ use ValeApp\Infrastructure\Cache\AdminSearchCache;
 use ValeApp\Infrastructure\Cache\FileCache;
 use ValeApp\Infrastructure\Cache\PageCache;
 use ValeApp\Infrastructure\Cache\PageCacheInvalidator;
+use ValeApp\Infrastructure\Content\AliasConflictResolver;
 use ValeApp\Infrastructure\Content\ContentMarkerNormalizer;
 use ValeApp\Infrastructure\Content\ContentSummary;
 use ValeApp\Infrastructure\Content\ReadingTimeService;
@@ -1397,6 +1398,16 @@ return [
         return new RedirectService(
             $c->get(DbalConnection::class),
             $c->get(DbalSettingsRepository::class)
+        );
+    }),
+
+    AliasConflictResolver::class => factory(function ($c) {
+        return new AliasConflictResolver(
+            $c->get(RedirectService::class),
+            $c->get(PostRepositoryInterface::class),
+            $c->get(ProductRepositoryInterface::class),
+            $c->get(ContentTypeRepositoryInterface::class),
+            $c->get(DbalSettingsRepository::class),
         );
     }),
 

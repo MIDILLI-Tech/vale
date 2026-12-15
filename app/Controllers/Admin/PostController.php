@@ -26,6 +26,7 @@ use ValeApp\Domain\Shared\ValueObject\Pagination;
 use ValeApp\Domain\Shared\ValueObject\Slug;
 use ValeApp\Domain\Shop\Repository\ProductRepositoryInterface;
 use ValeApp\Domain\User\Repository\UserRepositoryInterface;
+use ValeApp\Infrastructure\Content\AliasConflictResolver;
 use ValeApp\Infrastructure\Content\RedirectService;
 use ValeApp\Infrastructure\Content\SlugService;
 use ValeApp\Infrastructure\Persistence\DbalSettingsRepository;
@@ -35,6 +36,7 @@ use ValeApp\Infrastructure\Translation\Translator;
 final class PostController
 {
     use RevisionControllerTrait;
+    use AliasConflictTrait;
     use ContentPaginationTrait;
 
     protected function revisionUrlPrefix(): string
@@ -93,6 +95,20 @@ final class PostController
         }
     }
 
+    /**
+     * @return array<string, array{tooltip: string, url: string}>
+     */
+    private function postAliasConflicts(Post $post): array
+    {
+        $base      = $this->contentBaseFor($post->getContentType());
+        $canonical = $this->contentCanonicalFor($post);
+        if ($base === null || $canonical === null) {
+            return [];
+        }
+
+        return $this->aliasChipConflicts($canonical, $base);
+    }
+
     public function __construct(
         private readonly Translator $translator,
         private readonly Twig $twig,
@@ -113,6 +129,7 @@ final class PostController
         private readonly OutboundWebhookService $webhookService,
         private readonly SlugService $slugService,
         private readonly RedirectService $redirects,
+        private readonly ?AliasConflictResolver $aliasResolver = null,
     ) {
     }
 
@@ -441,6 +458,10 @@ final class PostController
             if ($post->getStatus() === 'published') {
                 $this->events->doAction('post.published', $post);
             }
+            $canonical = $this->contentCanonicalFor($post);
+            if ($canonical !== null) {
+                $this->flashAliasShadowWarning($canonical);
+            }
             $this->session->set('flash_success', $this->translator->get('Post created successfully.'));
             return $response->withHeader(
                 'Location',
@@ -591,6 +612,7 @@ final class PostController
             'translations'           => $translations,
             'original_id'            => $originalId,
             'post_aliases'           => $this->contentAliasLeafs($post),
+            'alias_conflicts'        => $this->postAliasConflicts($post),
             ...$this->lastSavedContext($post),
         ]);
     }
@@ -651,6 +673,11 @@ final class PostController
             $this->events->doAction('post.updated', $updated);
             if ($oldStatus !== 'published' && $updated->getStatus() === 'published') {
                 $this->events?->doAction('post.published', $updated);
+            }
+
+            $canonical = $this->contentCanonicalFor($updated);
+            if ($canonical !== null) {
+                $this->flashAliasShadowWarning($canonical);
             }
 
             $this->session->set('flash_success', $this->translator->get('Post updated successfully.'));

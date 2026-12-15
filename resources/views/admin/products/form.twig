@@ -1915,7 +1915,7 @@
                         </label>
                     </div>
                 </div>
-                {% include 'admin/components/alias-chips.twig' with { alias_value: product_aliases|default([])|join(','), alias_errors: alias_errors|default([]) } %}
+                {% include 'admin/components/alias-chips.twig' with { alias_value: product_aliases|default([])|join(','), alias_errors: alias_errors|default([]), alias_conflicts: alias_conflicts|default({}) } %}
                 <div class="mt-2 text-xs text-gray-400">{{ __('Used to create a human and SEO-friendly address to access this content later.') }}</div>
             </div>
 

@@ -19,6 +19,7 @@ use ValeApp\Domain\Shared\Exception\ValidationException;
 use ValeApp\Domain\Shared\ValueObject\Pagination;
 use ValeApp\Domain\Shared\ValueObject\Slug;
 use ValeApp\Domain\User\Repository\UserRepositoryInterface;
+use ValeApp\Infrastructure\Content\AliasConflictResolver;
 use ValeApp\Infrastructure\Content\RedirectService;
 use ValeApp\Infrastructure\Persistence\DbalSettingsRepository;
 use ValeApp\Infrastructure\Session\SessionManager;
@@ -29,6 +30,7 @@ final class PageController
 {
     use RevisionControllerTrait;
     use ContentPaginationTrait;
+    use AliasConflictTrait;
 
     protected function revisionUrlPrefix(): string
     {
@@ -50,6 +52,7 @@ final class PageController
         private readonly ContentTypeRepositoryInterface $contentTypes,
         private readonly PlanRepositoryInterface $plans,
         private readonly RedirectService $redirects,
+        private readonly ?AliasConflictResolver $aliasResolver = null,
     ) {
     }
 
@@ -243,6 +246,7 @@ final class PageController
             $post = $this->savePost->execute($body);
             $this->saveSeo->execute('page', $post->getId(), $seoData);
             $this->flashTemplateFallbackWarning($body, $post);
+            $this->flashAliasShadowWarning($this->pageCanonicalPath($post));
             $this->session->set('flash_success', $this->translator->get('Page created successfully.'));
             return $response->withHeader('Location', admin_url('/pages'))->withStatus(302);
         } catch (ValidationException $e) {
@@ -338,6 +342,7 @@ final class PageController
             'original_id'            => $translationOf ?: $post->getId(),
             'membership_tags'        => $this->getMembershipTagNames(),
             'page_aliases'           => $this->pageAliasLeafs($this->pageCanonicalPath($post)),
+            'alias_conflicts'        => $this->aliasChipConflicts($this->pageCanonicalPath($post), $this->pageBasePath()),
             ...$this->lastSavedContext($post),
         ]);
     }
@@ -373,6 +378,7 @@ final class PageController
             $post = $this->savePost->execute($body, $id);
             $this->saveSeo->execute('page', $id, $seoData);
             $this->flashTemplateFallbackWarning($body, $post);
+            $this->flashAliasShadowWarning($this->pageCanonicalPath($post));
             $this->session->set('flash_success', $this->translator->get('Page updated successfully.'));
             return $response->withHeader('Location', admin_url('/pages/' . $id . '/edit'))->withStatus(302);
         } catch (ValidationException $e) {

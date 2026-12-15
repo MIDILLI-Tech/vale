@@ -244,9 +244,19 @@ class RedirectService
      */
     public function aliasLeafs(string $canonical, string $basePath): array
     {
+        return array_column($this->aliasLeafPaths($canonical, $basePath), 'leaf');
+    }
+
+    /**
+     * Manual alias leaf slugs paired with their full stored old path.
+     *
+     * @return list<array{leaf: string, old_path: string}>
+     */
+    public function aliasLeafPaths(string $canonical, string $basePath): array
+    {
         $base = rtrim($basePath, '/');
 
-        $leafs = [];
+        $aliases = [];
         foreach ($this->findManualAliases($canonical) as $oldPath) {
             $relative = $oldPath;
             if ($base !== '' && str_starts_with($relative, $base . '/')) {
@@ -255,11 +265,27 @@ class RedirectService
             $relative = ltrim($relative, '/');
             $leaf     = str_contains($relative, '/') ? substr($relative, (int) strrpos($relative, '/') + 1) : $relative;
             if ($leaf !== '') {
-                $leafs[] = $leaf;
+                $aliases[] = ['leaf' => $leaf, 'old_path' => $oldPath];
             }
         }
 
-        return $leafs;
+        return $aliases;
+    }
+
+    /**
+     * Manual aliases whose old URL is now occupied by content at $canonical.
+     *
+     * @return string[] Target (new_path) values of those aliases.
+     */
+    public function findShadowedManualAliases(string $canonical): array
+    {
+        $rows = $this->db->fetchFirstColumn(
+            'SELECT new_path FROM ' . VL_DB_PREFIX . 'redirects WHERE old_path = ? AND new_path <> ? AND is_prefix = FALSE AND is_manual = TRUE',
+            [$canonical, $canonical],
+            [ParameterType::STRING, ParameterType::STRING]
+        );
+
+        return array_map('strval', $rows);
     }
 
     /**
