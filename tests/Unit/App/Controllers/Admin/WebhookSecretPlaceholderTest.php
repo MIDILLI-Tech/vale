@@ -109,4 +109,25 @@ final class WebhookSecretPlaceholderTest extends TestCase
 
         self::assertSame('brand-new-secret', $this->saved[0]->getSecret());
     }
+
+    public function testAllowlistedHostPassesValidation(): void
+    {
+        $this->webhooks->method('findById')->willReturn($this->storedWebhook());
+
+        $url = 'https://hooks.example.test/orders/paid';
+        putenv('TRUSTED_OUTBOUND_HOSTS=hooks.example.test');
+        $_ENV['TRUSTED_OUTBOUND_HOSTS']    = 'hooks.example.test';
+        $_SERVER['TRUSTED_OUTBOUND_HOSTS'] = 'hooks.example.test';
+
+        try {
+            $body        = $this->validBody('');
+            $body['url'] = $url;
+            $this->update($body);
+        } finally {
+            putenv('TRUSTED_OUTBOUND_HOSTS');
+            unset($_ENV['TRUSTED_OUTBOUND_HOSTS'], $_SERVER['TRUSTED_OUTBOUND_HOSTS']);
+        }
+
+        self::assertSame($url, $this->saved[0]->getUrl());
+    }
 }

@@ -10,6 +10,7 @@ use Slim\Views\Twig;
 use ValeApp\Application\Webhook\OutboundWebhookService;
 use ValeApp\Domain\Shared\Entity\Webhook;
 use ValeApp\Domain\Shared\Repository\WebhookRepositoryInterface;
+use ValeApp\Infrastructure\Security\PrivateNetworkGuard;
 use ValeApp\Infrastructure\Session\SessionManager;
 use ValeApp\Infrastructure\Translation\Translator;
 
@@ -155,7 +156,12 @@ final class WebhookAdminController
         }
 
         if ($this->isPrivateHost($url)) {
-            return $this->json($response, ['ok' => false, 'error' => 'URL must point to a public internet host'], 422);
+            return $this->json($response, [
+                'ok'    => false,
+                'error' => 'URL must point to a public internet host. '
+                    . 'To allow a trusted internal endpoint, add its hostname '
+                    . 'to TRUSTED_OUTBOUND_HOSTS.',
+            ], 422);
         }
 
         $bodyTemplate = trim($body['body_template'] ?? '') ?: null;
@@ -247,7 +253,10 @@ final class WebhookAdminController
         } elseif (!filter_var($url, FILTER_VALIDATE_URL) || !preg_match('#^https?://#i', $url)) {
             $errors['url'] = 'Please enter a valid HTTP or HTTPS URL.';
         } elseif ($this->isPrivateHost($url)) {
-            $errors['url'] = 'URL must point to a public internet host (internal/private addresses are not allowed).';
+            $errors['url'] = 'URL must point to a public internet host '
+                . '(internal/private addresses are not allowed). '
+                . 'To allow a trusted internal endpoint, add its hostname '
+                . 'to TRUSTED_OUTBOUND_HOSTS in .env.';
         }
         if ($events === []) {
             $errors['events'] = 'Select at least one event.';
@@ -259,32 +268,7 @@ final class WebhookAdminController
 
     private function isPrivateHost(string $url): bool
     {
-        $host = parse_url($url, PHP_URL_HOST);
-        if ($host === null || $host === false || $host === '') {
-            return true;
-        }
-        $host = ltrim(rtrim($host, ']'), '['); // strip IPv6 brackets
-
-        $asIp = filter_var($host, FILTER_VALIDATE_IP);
-        if ($asIp !== false) {
-            return !filter_var($asIp, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE);
-        }
-
-        $lower = strtolower($host);
-        if (
-            $lower === 'localhost'
-            || str_ends_with($lower, '.local')
-            || str_ends_with($lower, '.internal')
-            || str_ends_with($lower, '.localhost')
-        ) {
-            return true;
-        }
-
-        $resolved = gethostbyname($host);
-        if ($resolved === $host) {
-            return true;
-        }
-        return !filter_var($resolved, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE);
+        return PrivateNetworkGuard::isPrivateHost($url);
     }
 
     private function json(Response $response, mixed $data, int $status = 200): Response
