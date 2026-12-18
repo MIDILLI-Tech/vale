@@ -1731,7 +1731,7 @@
                 </button>
                 {% if is_edit and product %}
                 <button type="button" data-preview-action
-                        onclick="lpPreviewDraft({{ product.id }})"
+                        onclick="vlPreviewDraft({{ product.id }})"
                         title="{{ __('Shortcut: :keys', {':keys': 'Ctrl/Cmd+Shift+P'}) }}"
                         class="mt-2 flex items-center justify-center gap-1 w-full rounded-lg border border-gray-300 dark:border-gray-700 px-4 py-2 text-sm text-gray-600 hover:bg-gray-50 dark:bg-gray-800/50">
                     &#128065; {{ __('Preview changes') }}
@@ -2770,7 +2770,7 @@ function variationsManager() {
     };
 }
 
-function lpPreviewDraft(productId) {
+function vlPreviewDraft(productId) {
     // Clone the main form, POST it to the preview-draft endpoint (no _METHOD override), open in new tab
     const mainForm = document.querySelector('form[action*="/admin/products/' + productId + '"]');
     if (!mainForm) { return; }
