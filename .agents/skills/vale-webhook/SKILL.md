@@ -13,12 +13,13 @@ Two distinct flows. **Always ask which direction first.**
 
 ## Phase 1 — Ask
 
-**Ask the direction first, then the target product before writing any code.**
+**Ask the direction first, then the target product and the purpose/trigger before writing any code.** Never invent an event name — confirm it against `OutboundWebhookService::AVAILABLE_EVENTS` in code.
 
 1. **Direction:** consuming Vale's outbound webhooks externally, or adding a new internal event that fires outbound webhooks?
 2. **Product:** which product (name, product ID, or SKU) is this webhook for? Vale webhooks fire globally for every matching event, so use the answer to scope the receiver or event — e.g. filter `order.paid` `items[]` by `product_id` / `sku` / `name`, or name the webhook after the product. Do not skip this question.
-3. Consumer → target language/runtime for the receiver skeleton? Which events to handle?
-4. Producer → new event name (`module.action`, e.g. `comment.created`)? Payload fields? Where in the code is it triggered?
+3. **Purpose / trigger:** what is the webhook for, in the user's own words? (e.g. "when a WaveDo purchase is paid, issue a license key" or "notify Telegram when a user registers"). Map that goal to an exact event in `OutboundWebhookService::AVAILABLE_EVENTS` (`src/Application/Webhook/OutboundWebhookService.php`) and tell the user which event to subscribe to in Admin → Settings → Advanced → Webhooks. For purchases / license fulfillment use `order.paid` — there is **no `order.created`** event in Vale. `order.paid` fires when payment is confirmed (checkout, payment gateway callback, admin/API paid transition); `order.status_changed` fires on every status transition (refunds, shipping, etc.) and is not a substitute. If the goal is ambiguous, ask which event they mean instead of guessing.
+4. Consumer → target language/runtime for the receiver skeleton? Which events to handle (confirm exact names from `AVAILABLE_EVENTS`)?
+5. Producer → new event name (`module.action`, e.g. `comment.created`)? Payload fields? Where in the code is it triggered?
 
 ## Direction A — Consumer: external receiver endpoint
 
@@ -39,6 +40,8 @@ Two distinct flows. **Always ask which direction first.**
 - Delivery is **synchronous, fire-and-forget**; **no automatic retry**; private/local IP targets are blocked (SSRF guard)
 
 ### Event catalog
+
+> **Pick the event from the user's goal, not from memory.** Purchase / license fulfillment = `order.paid`; Vale has no `order.created` event. Subscribe only to events the receiver handles — unrelated events still arrive and must be acknowledged with 200.
 
 | Event | data payload |
 |---|---|
@@ -169,7 +172,8 @@ Then wrong-signature case must return 401.
 
 ## Checklist
 
-- [ ] Direction and target product (name / product ID / SKU) asked before writing code
+- [ ] Direction, target product (name / product ID / SKU) and purpose/trigger asked before writing code
+- [ ] Subscribed event names confirmed from `OutboundWebhookService::AVAILABLE_EVENTS` (no invented events like `order.created`; purchase fulfillment = `order.paid`)
 - [ ] Signature verified over raw body (consumer) / fail-closed
 - [ ] Unknown events answered 200, not 500
 - [ ] AVAILABLE_EVENTS entry present (producer) — visible in admin dropdown
