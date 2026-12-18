@@ -767,9 +767,15 @@ final class ProductController
             'description'             => $body['description']       ?? $product->getDescription(),
             'short_description'       => $body['short_description'] ?? $product->getShortDescription(),
             'price'                   => (float) str_replace(',', '.', (string) ($body['price'] ?? $product->getPrice())),
-            'sale_price'              => !empty($body['sale_price']) ? (float) str_replace(',', '.', $body['sale_price']) : $product->getSalePrice(),
-            'sale_price_start'        => !empty($body['sale_price_start']) ? $body['sale_price_start'] : ($product->getSalePriceStart()?->format('Y-m-d\TH:i')),
-            'sale_price_end'          => !empty($body['sale_price_end']) ? $body['sale_price_end'] : ($product->getSalePriceEnd()?->format('Y-m-d\TH:i')),
+            'sale_price'              => array_key_exists('sale_price', $body)
+                ? (trim((string) ($body['sale_price'] ?? '')) !== '' ? (float) str_replace(',', '.', (string) $body['sale_price']) : null)
+                : $product->getSalePrice(),
+            'sale_price_start'        => array_key_exists('sale_price_start', $body)
+                ? (!empty($body['sale_price_start']) ? $body['sale_price_start'] : null)
+                : $product->getSalePriceStart()?->format('Y-m-d\TH:i'),
+            'sale_price_end'          => array_key_exists('sale_price_end', $body)
+                ? (!empty($body['sale_price_end']) ? $body['sale_price_end'] : null)
+                : $product->getSalePriceEnd()?->format('Y-m-d\TH:i'),
             'stock_quantity'          => (int) ($body['stock_quantity'] ?? $product->getStockQuantity()),
             'stock_status'            => $body['stock_status'] ?? $product->getStockStatus(),
             'total_sold'              => (int) ($body['total_sold'] ?? $product->getTotalSold()),

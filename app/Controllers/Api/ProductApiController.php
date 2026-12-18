@@ -322,7 +322,7 @@ final class ProductApiController
         if (isset($data['price'])) {
             $p->setPrice((float) str_replace(',', '.', (string) $data['price']));
         }
-        if (isset($data['sale_price'])) {
+        if (array_key_exists('sale_price', $data)) {
             $salePrice = $data['sale_price'] !== null && trim((string) $data['sale_price']) !== ''
                 ? (float) str_replace(',', '.', (string) $data['sale_price']) : null;
             $p->setSalePrice($salePrice);
