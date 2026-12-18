@@ -477,7 +477,7 @@ composer test:unit
 - OpenSSL AES-256-CBC credential encryption
 - Session regeneration on login/logout
 - Webhook signature verification
-- SSRF: every outbound fetch of a user-supplied URL goes through `PrivateNetworkGuard` (`isPrivateHost`) — for redirecting downloads/imports use `Infrastructure\Http\SafeRemoteFetcher`, which follows redirects manually and re-validates each hop instead of letting `fopen()` follow them internally; its `allowPrivateHosts` waiver is only for operator-supplied sources (e.g. a local WordPress import via `import:wordpress --allow-private-hosts`), never for URLs taken from untrusted content. `HttpTransport` (webhooks, gateways) never follows redirects for the same reason
+- SSRF: every outbound fetch of a user-supplied URL goes through `PrivateNetworkGuard` (`isPrivateHost`) — for redirecting downloads/imports use `Infrastructure\Http\SafeRemoteFetcher`, which follows redirects manually and re-validates each hop instead of letting `fopen()` follow them internally; its `allowPrivateHosts` waiver is only for operator-supplied sources (e.g. a local WordPress import via `import:wordpress --allow-private-hosts`), never for URLs taken from untrusted content. `HttpTransport` (webhooks, gateways) never follows redirects for the same reason. Hostnames explicitly exempted via `TRUSTED_OUTBOUND_HOSTS` are the only private/LAN targets allowed (exact hostname match, no wildcards/subdomains; use only for trusted first-party endpoints)
 
 ### Auto-Update:
 - Ed25519 signature verification (primary)

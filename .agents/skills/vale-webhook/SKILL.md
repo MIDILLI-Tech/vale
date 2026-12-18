@@ -37,7 +37,7 @@ Two distinct flows. **Always ask which direction first.**
 
 - Headers: `Content-Type: application/json`, `User-Agent: Vale-Webhook/1.0`
 - If a secret is set on the webhook: `X-VL-Signature: sha256=<hex HMAC-SHA256 of the RAW body>` (GitHub/Stripe scheme)
-- Delivery is **synchronous, fire-and-forget**; **no automatic retry**; private/local IP targets are blocked (SSRF guard)
+- Delivery is **synchronous, fire-and-forget**; **no automatic retry**; private/local IP targets are blocked (SSRF guard) unless the target hostname is listed in `TRUSTED_OUTBOUND_HOSTS` (exact host match, no wildcards/subdomains; use only for trusted first-party endpoints). Redirects are never followed.
 
 ### Event catalog
 
