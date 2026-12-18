@@ -433,6 +433,7 @@ RATE_LIMIT_LOGIN=5           # Max login attempts per minute per IP (brute force
 RATE_LIMIT_FORM=3            # Max form submissions per minute per IP (spam protection)
 RATE_LIMIT_API=60            # Max API requests per minute per IP (abuse protection)
 TRUSTED_PROXIES=             # Trusted proxy IPs for correct client detection (e.g. behind Cloudflare, Nginx). Leave empty to use REMOTE_ADDR.
+TRUSTED_OUTBOUND_HOSTS=      # Comma-separated hostnames exempt from the SSRF private-network guard (e.g. a first-party API on the same LAN). Exact host match; scheme and port are ignored.
 
 # Update Checker
 UPDATE_PUBLIC_KEY_ED25519=JOVBRKCK2mIIDwY5FgkAwMmHSo1lTNo/V1EjqGicQxQ=   # Base64-encoded Ed25519 public key for release signature verification (official Vale release key)
