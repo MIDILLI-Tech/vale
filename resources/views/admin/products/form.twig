@@ -1896,7 +1896,7 @@
 
             <div class="rounded-xl border dark:border-gray-800 bg-white dark:bg-gray-900 p-4 shadow-xs" data-panel-id="slug_card">
                 <div x-data="{ originalSlug: '{{ old.slug|default(product ? product.slug : '')|e('js') }}', currentSlug: '{{ old.slug|default(product ? product.slug : '')|e('js') }}', slugChanged: false, autoRedirect: {{ auto_redirect_enabled ? 'true' : 'false' }}, isEdit: {{ is_edit ? 'true' : 'false' }} }" x-init="$watch('currentSlug', v => slugChanged = v !== originalSlug)">
-                    <h3 class="text-sm font-semibold text-gray-700 dark:text-gray-200 mb-3">{{ __('Slug') }}</h3>
+                    <h3 class="text-sm font-semibold text-gray-700 dark:text-gray-200 mb-3">{{ __('Slug') }}{% if is_edit and product %} <span class="font-normal italic text-gray-500 dark:text-gray-400">(ID: {{ product.id }})</span>{% endif %}</h3>
                     <input type="text" id="slug" name="slug"
                            x-model="currentSlug"
                            class="w-full rounded-lg border-gray-300 dark:border-gray-700 shadow-xs focus:border-gray-600 focus:ring-gray-500 sm:text-sm"
