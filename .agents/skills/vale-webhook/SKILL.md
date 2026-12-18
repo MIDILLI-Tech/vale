@@ -13,9 +13,12 @@ Two distinct flows. **Always ask which direction first.**
 
 ## Phase 1 — Ask
 
+**Ask the direction first, then the target product before writing any code.**
+
 1. **Direction:** consuming Vale's outbound webhooks externally, or adding a new internal event that fires outbound webhooks?
-2. Consumer → target language/runtime for the receiver skeleton? Which events to handle?
-3. Producer → new event name (`module.action`, e.g. `comment.created`)? Payload fields? Where in the code is it triggered?
+2. **Product:** which product (name, product ID, or SKU) is this webhook for? Vale webhooks fire globally for every matching event, so use the answer to scope the receiver or event — e.g. filter `order.paid` `items[]` by `product_id` / `sku` / `name`, or name the webhook after the product. Do not skip this question.
+3. Consumer → target language/runtime for the receiver skeleton? Which events to handle?
+4. Producer → new event name (`module.action`, e.g. `comment.created`)? Payload fields? Where in the code is it triggered?
 
 ## Direction A — Consumer: external receiver endpoint
 
@@ -166,6 +169,7 @@ Then wrong-signature case must return 401.
 
 ## Checklist
 
+- [ ] Direction and target product (name / product ID / SKU) asked before writing code
 - [ ] Signature verified over raw body (consumer) / fail-closed
 - [ ] Unknown events answered 200, not 500
 - [ ] AVAILABLE_EVENTS entry present (producer) — visible in admin dropdown
