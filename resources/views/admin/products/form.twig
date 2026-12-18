@@ -2780,10 +2780,15 @@ function lpPreviewDraft(productId) {
     });
 
     const clone = mainForm.cloneNode(true);
-    // cloneNode doesn't preserve .value — copy so preview shows current edits
-    mainForm.querySelectorAll('textarea').forEach(function(orig) {
-        var cloned = clone.querySelector('textarea[name="' + orig.name.replace(/"/g, '\\"') + '"]');
-        if (cloned) cloned.value = orig.value;
+    // cloneNode doesn't preserve live .value/.checked — sync current edits so preview shows them
+    Array.prototype.forEach.call(mainForm.elements, function(orig, idx) {
+        var cloned = clone.elements[idx];
+        if (!cloned) { return; }
+        if (orig.type === 'checkbox' || orig.type === 'radio') {
+            cloned.checked = orig.checked;
+        } else if (orig.tagName === 'INPUT' || orig.tagName === 'SELECT' || orig.tagName === 'TEXTAREA') {
+            cloned.value = orig.value;
+        }
     });
     clone.action = (window.APP_BASE_PATH || '') + '/admin/products/' + productId + '/preview-draft';
     clone.method = 'POST';
