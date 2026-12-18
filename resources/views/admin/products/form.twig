@@ -1726,7 +1726,7 @@
                         hint: __('The address this product will be live at. Share it before it goes live.')
                     } %}
                 </div>
-                <button type="submit" class="w-full rounded-lg px-4 py-2 text-sm font-medium bg-gray-900 text-white hover:bg-gray-800 dark:bg-gray-800 dark:hover:bg-gray-600" title="{{ __('Shortcut: :keys', {':keys': 'Ctrl/Cmd+S'}) }}">
+                <button type="submit" class="w-full rounded-lg border border-gray-900 px-4 py-2 text-sm font-medium bg-gray-900 text-white hover:bg-gray-800 dark:border-gray-600 dark:bg-gray-800 dark:hover:bg-gray-600" title="{{ __('Shortcut: :keys', {':keys': 'Ctrl/Cmd+S'}) }}">
                     {{ is_edit ? __('Update Product') : __('Create Product') }}
                 </button>
                 {% if is_edit and product %}
