@@ -6,6 +6,42 @@ Versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.90.2] - 2026-12-19
+
+Minor improvements and bug fixes on compliance and upcoming e-invoices.
+
+### Added
+- show product ID next to slug heading in edit mode
+- warn when content slug shadows a manual alias
+- add consent-aware ad fallback and comment embed gating
+- KoSIT validator script and optional CI job
+- issue invoices through the ledger with XRechnung and ZUGFeRD output
+- add the invoice ledger and EN 16931 document builders
+
+### Fixed
+- add dark mode border to product form submit button
+- sync all product form values in preview draft
+- add spacing above final URL block
+- clear sale price in product preview draft and API
+- allow trusted internal webhook hosts and fix dark mode webhook form
+- use Publish label for publish block and quick-publish action
+- inject alias conflict resolver into content controllers
+- inject e-invoice builders into the admin order controller
+- keep optional consent categories unticked before a decision
+- make generated XRechnung XML pass the KoSIT Schematron rules
+- keep order numbers unique when a random candidate collides
+
+### Changed
+- rename lpPreviewDraft to vlPreviewDraft
+- update composer and npm dependencies
+- move the e-invoice settings card to Compliance
+
+### Documentation
+- document TRUSTED_OUTBOUND_HOSTS webhook allowlist in skill and agent guide
+- add TRUSTED_OUTBOUND_HOSTS to env generator and installer
+- ask webhook purpose and map it to real Vale events
+- ask for product or ID in vale-webhook skill
+
 ## [0.90.1] - 2026-12-06
 
 Minor regression fixes following the security overhaul and expanded testing.
