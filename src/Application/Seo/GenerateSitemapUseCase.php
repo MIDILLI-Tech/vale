@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace ValeApp\Application\Seo;
 
+use ValeApp\Domain\Content\Entity\ContentType;
+use ValeApp\Domain\Content\Repository\ContentTypeRepositoryInterface;
 use ValeApp\Domain\Content\Repository\PostRepositoryInterface;
 use ValeApp\Domain\Seo\Repository\SeoMetaRepositoryInterface;
 use ValeApp\Domain\Shared\Repository\SettingsRepositoryInterface;
@@ -17,6 +19,7 @@ final class GenerateSitemapUseCase
         private readonly PostRepositoryInterface $posts,
         private readonly UserRepositoryInterface $users,
         private readonly string $baseUrl,
+        private readonly ?ContentTypeRepositoryInterface $contentTypes = null,
     ) {
     }
 
@@ -31,6 +34,20 @@ final class GenerateSitemapUseCase
         $pagePrefix     = $this->settings->get('routing_page_prefix', '');
         $pagePrefix     = $pagePrefix ? ('/' . ltrim($pagePrefix, '/')) : '';
         $entries        = $this->seoMeta->findIndexableEntries();
+
+        $blogEnabled  = ($this->settings->get('blog_enabled', '1') ?? '1')                 === '1';
+        $pagesEnabled = ($this->settings->get('pages_enabled', '1') ?? '1')                === '1';
+        $shopEnabled  = ($this->settings->get('shop_enabled', '1') ?? '1')                 === '1';
+        $cptEnabled   = ($this->settings->get('custom_content_types_enabled', '1') ?? '1') === '1';
+
+        /** @var array<string, string> $cptPrefixes active custom content type slug => public base path */
+        $cptPrefixes = [];
+        if ($cptEnabled && $this->contentTypes !== null) {
+            foreach ($this->contentTypes->findActiveCustom() as $type) {
+                /** @var ContentType $type */
+                $cptPrefixes[(string) $type->getSlug()] = $type->getPublicBasePath();
+            }
+        }
 
         $xml  = '<?xml version="1.0" encoding="UTF-8"?>' . "\n";
         $xml .= '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' . "\n";
@@ -47,12 +64,23 @@ final class GenerateSitemapUseCase
             $type    = $entry['entity_type'];
             $lastmod = $entry['updated_at'] ?? null;
 
+            // A disabled module must not advertise its URLs to search engines.
+            $isEnabled = match ($type) {
+                'post'    => $blogEnabled,
+                'page'    => $pagesEnabled,
+                'product' => $shopEnabled,
+                default   => isset($cptPrefixes[$type]),
+            };
+            if (!$isEnabled) {
+                continue;
+            }
+
             // Build URL based on entity type
             $loc = match ($type) {
                 'post'    => "{$siteUrl}{$blogPrefix}/{$slug}",
                 'page'    => "{$siteUrl}{$pagePrefix}/{$slug}",
                 'product' => "{$siteUrl}{$shopPrefix}/{$slug}",
-                default   => "{$siteUrl}/{$type}/{$slug}",
+                default   => "{$siteUrl}{$cptPrefixes[$type]}/{$slug}",
             };
 
             $xml .= "  <url>\n";
@@ -66,7 +94,7 @@ final class GenerateSitemapUseCase
         }
 
         // Author pages carry the public bio, so they belong in the index too.
-        if ($this->settings->get('blog_enabled', '1') === '1') {
+        if ($blogEnabled) {
             foreach ($this->posts->findPublishedAuthors() as $author) {
                 $user = $this->users->findById($author['id']);
                 if ($user === null || !$user->isActive()) {

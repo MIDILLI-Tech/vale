@@ -134,7 +134,7 @@ final class NewsletterService
 
     private function countNewPosts(Campaign $c, \DateTimeImmutable $since): int
     {
-        $filters     = ['status' => 'published'];
+        $filters     = ['status' => 'published', 'exclude_expired' => true];
         $categoryIds = $c->getRecurringCategoryIds();
         if ($categoryIds) {
             $ids = array_filter(array_map('intval', explode(',', $categoryIds)), fn ($v) => $v > 0);
@@ -427,7 +427,7 @@ final class NewsletterService
                 $language = $attrs['lang']     ?? $contextLanguage;
 
                 $pagination = new Pagination(1, $count);
-                $filters    = ['content_type' => $type, 'status' => 'published'];
+                $filters    = ['content_type' => $type, 'status' => 'published', 'exclude_expired' => true];
                 if ($language) {
                     $filters['language'] = $language;
                 }

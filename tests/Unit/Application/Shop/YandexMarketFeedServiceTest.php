@@ -8,6 +8,7 @@ use PHPUnit\Framework\TestCase;
 use ValeApp\Application\Shop\YandexMarketFeedService;
 use ValeApp\Domain\Media\Repository\MediaRepositoryInterface;
 use ValeApp\Domain\Shared\Repository\SettingsRepositoryInterface;
+use ValeApp\Domain\Shared\ValueObject\Pagination;
 use ValeApp\Domain\Shared\ValueObject\Slug;
 use ValeApp\Domain\Shop\Entity\Product;
 use ValeApp\Domain\Shop\Repository\ProductRepositoryInterface;
@@ -28,9 +29,21 @@ final class YandexMarketFeedServiceTest extends TestCase
         $p2->setStatus('published');
         $p2->setGmcExclude(true);
 
+        $p3 = new Product('Yandex Item Expired', Slug::fromString('yandex-item-3'));
+        $p3->setSku('YND-003');
+        $p3->setPrice(300.00);
+        $p3->setStatus('published');
+        $p3->setGmcExclude(false);
+        $p3->setExpiresAt(new \DateTimeImmutable('-1 hour'));
+
         $productRepo = $this->createStub(ProductRepositoryInterface::class);
-        $productRepo->method('findAll')
-            ->willReturn([$p1, $p2]);
+        $captured    = [];
+        $productRepo->method('findAll')->willReturnCallback(
+            static function (Pagination $pagination, array $filters) use (&$captured, $p1, $p2, $p3): array {
+                $captured[] = $filters;
+                return [$p1, $p2, $p3];
+            }
+        );
 
         $mediaRepo    = $this->createStub(MediaRepositoryInterface::class);
         $settingsRepo = $this->createStub(SettingsRepositoryInterface::class);
@@ -46,11 +59,14 @@ final class YandexMarketFeedServiceTest extends TestCase
 
         $yml = $service->generateYml();
 
+        $this->assertSame(true, $captured[0]['exclude_expired'] ?? null);
         $this->assertStringContainsString('<yml_catalog', $yml);
         $this->assertStringContainsString('YND-001', $yml);
         $this->assertStringContainsString('Yandex Item 1', $yml);
         $this->assertStringContainsString('<delivery>true</delivery>', $yml);
         $this->assertStringNotContainsString('YND-002', $yml);
         $this->assertStringNotContainsString('Yandex Item Excluded', $yml);
+        $this->assertStringNotContainsString('YND-003', $yml);
+        $this->assertStringNotContainsString('Yandex Item Expired', $yml);
     }
 }

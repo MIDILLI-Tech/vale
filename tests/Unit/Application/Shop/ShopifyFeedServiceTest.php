@@ -9,6 +9,7 @@ use ValeApp\Application\Shop\ShopifyFeedService;
 use ValeApp\Domain\Media\Entity\Media;
 use ValeApp\Domain\Media\Repository\MediaRepositoryInterface;
 use ValeApp\Domain\Shared\Repository\SettingsRepositoryInterface;
+use ValeApp\Domain\Shared\ValueObject\Pagination;
 use ValeApp\Domain\Shared\ValueObject\Slug;
 use ValeApp\Domain\Shop\Entity\Product;
 use ValeApp\Domain\Shop\Repository\ProductRepositoryInterface;
@@ -30,9 +31,21 @@ final class ShopifyFeedServiceTest extends TestCase
         $p2->setStatus('published');
         $p2->setGmcExclude(true);
 
+        $p3 = new Product('Shopify Item Expired', Slug::fromString('shopify-item-3'));
+        $p3->setSku('SPF-003');
+        $p3->setPrice(30.00);
+        $p3->setStatus('published');
+        $p3->setGmcExclude(false);
+        $p3->setExpiresAt(new \DateTimeImmutable('-1 hour'));
+
         $productRepo = $this->createStub(ProductRepositoryInterface::class);
-        $productRepo->method('findAll')
-            ->willReturn([$p1, $p2]);
+        $captured    = [];
+        $productRepo->method('findAll')->willReturnCallback(
+            static function (Pagination $pagination, array $filters) use (&$captured, $p1, $p2, $p3): array {
+                $captured[] = $filters;
+                return [$p1, $p2, $p3];
+            }
+        );
 
         $mediaRepo    = $this->createStub(MediaRepositoryInterface::class);
         $mediaRepo->method('findById')->willReturn(Media::fromRow([
@@ -56,6 +69,7 @@ final class ShopifyFeedServiceTest extends TestCase
 
         $rss = $service->generateRss();
 
+        $this->assertSame(true, $captured[0]['exclude_expired'] ?? null);
         $this->assertStringContainsString('<title>Shopify Item 1</title>', $rss);
         $this->assertStringContainsString(
             '<enclosure url="https://example.com/uploads/2026/10/item1.jpg" length="12345" type="image/jpeg"/>',
@@ -63,5 +77,7 @@ final class ShopifyFeedServiceTest extends TestCase
         );
         $this->assertStringNotContainsString('image_link', $rss);
         $this->assertStringNotContainsString('Shopify Item Excluded', $rss);
+        $this->assertStringNotContainsString('Shopify Item Expired', $rss);
+        $this->assertStringNotContainsString('SPF-003', $rss);
     }
 }

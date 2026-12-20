@@ -281,6 +281,7 @@ return [
             $c->get(PostRepositoryInterface::class),
             $c->get(UserRepositoryInterface::class),
             rtrim((string) env('APP_URL', $appCfg['url']), '/'),
+            $c->get(ContentTypeRepositoryInterface::class),
         );
     }),
 

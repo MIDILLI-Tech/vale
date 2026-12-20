@@ -58,26 +58,26 @@ final class DbalSeoMetaSitemapExcludeTest extends TestCase
         }
     }
 
-    private function insertPost(string $slug, string $contentType = 'post'): int
+    private function insertPost(string $slug, string $contentType = 'post', array $overrides = []): int
     {
-        self::$db->insert(VL_DB_PREFIX . 'posts', [
+        self::$db->insert(VL_DB_PREFIX . 'posts', array_merge([
             'author_id'    => 1,
             'title'        => $slug,
             'slug'         => $slug,
             'content_type' => $contentType,
             'status'       => 'published',
-        ]);
+        ], $overrides));
 
         return (int) self::$db->lastInsertId();
     }
 
-    private function insertProduct(string $slug): int
+    private function insertProduct(string $slug, array $overrides = []): int
     {
-        self::$db->insert(VL_DB_PREFIX . 'products', [
+        self::$db->insert(VL_DB_PREFIX . 'products', array_merge([
             'name'   => $slug,
             'slug'   => $slug,
             'status' => 'published',
-        ]);
+        ], $overrides));
 
         return (int) self::$db->lastInsertId();
     }
@@ -121,5 +121,26 @@ final class DbalSeoMetaSitemapExcludeTest extends TestCase
         $slugs = array_column($repo->findIndexableEntries(), 'slug');
 
         self::assertNotContains('desynced-post', $slugs);
+    }
+
+    public function testExpiredEntriesExcludedEvenBeforeStatusFlip(): void
+    {
+        $repo = new DbalSeoMetaRepository(self::$db);
+
+        $this->insertPost('live-post', 'post', ['expires_at' => (new \DateTimeImmutable('+1 day'))->format('Y-m-d H:i:s')]);
+        $this->insertPost('expired-post', 'post', ['expires_at' => (new \DateTimeImmutable('-1 hour'))->format('Y-m-d H:i:s')]);
+        $this->insertPost('no-expiry-post');
+        $this->insertProduct('live-product', ['expires_at' => (new \DateTimeImmutable('+1 day'))->format('Y-m-d H:i:s')]);
+        $this->insertProduct('expired-product', ['expires_at' => (new \DateTimeImmutable('-1 hour'))->format('Y-m-d H:i:s')]);
+        $this->insertProduct('no-expiry-product');
+
+        $slugs = array_column($repo->findIndexableEntries(), 'slug');
+
+        self::assertContains('live-post', $slugs);
+        self::assertContains('no-expiry-post', $slugs);
+        self::assertContains('live-product', $slugs);
+        self::assertContains('no-expiry-product', $slugs);
+        self::assertNotContains('expired-post', $slugs);
+        self::assertNotContains('expired-product', $slugs);
     }
 }

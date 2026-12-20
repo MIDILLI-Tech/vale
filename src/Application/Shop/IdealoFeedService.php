@@ -64,11 +64,11 @@ final class IdealoFeedService
         do {
             $products = $this->products->findAll(
                 new Pagination($page, $perPage),
-                ['status' => 'published'],
+                ['status' => 'published', 'exclude_expired' => true],
             );
 
             foreach ($products as $product) {
-                if ($product->isGmcExclude()) {
+                if ($product->isGmcExclude() || $product->isExpired()) {
                     continue;
                 }
 

@@ -322,4 +322,39 @@ final class BlogFeedServiceTest extends TestCase
         self::assertArrayNotHasKey('category', $lookedUp[1]);
         self::assertArrayNotHasKey('tag', $lookedUp[1]);
     }
+
+    public function testGenerateRssRequestsExcludeExpiredAndSkipsExpiredPosts(): void
+    {
+        $settings = $this->settingsWithCache([
+            'multi_language_content' => '0',
+            'default_locale'         => 'en',
+            'routing_blog_prefix'    => '/blog',
+        ]);
+
+        $live = new Post('Live Story', new Slug('live-story'), 1);
+        $live->publish();
+
+        $expired = new Post('Expired Story', new Slug('expired-story'), 1);
+        $expired->publish();
+        $expired->setExpiresAt(new \DateTimeImmutable('-1 hour'));
+
+        $captured = [];
+        $posts    = $this->createStub(PostRepositoryInterface::class);
+        $posts->method('findAll')->willReturnCallback(
+            static function (Pagination $pagination, array $filters) use (&$captured, $live, $expired): array {
+                $captured[] = $filters;
+                return [$live, $expired];
+            }
+        );
+
+        $media = $this->createStub(MediaRepositoryInterface::class);
+
+        $service = new BlogFeedService($posts, $media, 'http://example.test', 'Blog', settings: $settings);
+        $xml     = $service->generateRss();
+
+        self::assertSame(true, $captured[0]['exclude_expired'] ?? null);
+        self::assertStringContainsString('<title>Live Story</title>', $xml);
+        self::assertStringNotContainsString('Expired Story', $xml);
+        self::assertStringNotContainsString('/blog/expired-story', $xml);
+    }
 }

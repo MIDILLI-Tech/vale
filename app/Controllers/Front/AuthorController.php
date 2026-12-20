@@ -35,9 +35,10 @@ final class AuthorController
         $page    = max(1, (int) ($request->getQueryParams()['page'] ?? 1));
 
         $filters = [
-            'content_type' => 'post',
-            'status'       => 'published',
-            'author_id'    => (int) $author->getId(),
+            'content_type'    => 'post',
+            'status'          => 'published',
+            'exclude_expired' => true,
+            'author_id'       => (int) $author->getId(),
         ];
 
         $posts = $this->posts->findAll(new Pagination($page, $perPage), $filters);

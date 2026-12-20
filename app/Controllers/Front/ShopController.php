@@ -75,7 +75,7 @@ final class ShopController
             $originalId     = $translationOf ?: 0;
             $translations   = $findTranslations($originalId);
             foreach ($translations as $t) {
-                if ($t->getLanguage() === $contentLang && $t->getStatus() === 'published') {
+                if ($t->getLanguage() === $contentLang && $t->getStatus() === 'published' && !$t->isExpired()) {
                     $hasTranslation = true;
                     break;
                 }
@@ -95,7 +95,7 @@ final class ShopController
         $params      = $request->getQueryParams();
         $page        = max(1, (int) ($params['page'] ?? 1));
         $perPage     = max(1, (int) ($params['per_page'] ?? 12));
-        $filters     = ['status' => 'published'];
+        $filters     = ['status' => 'published', 'exclude_expired' => true];
         $contentLang = null;
         $fallback    = $this->settings->get('i18n_display_originals_fallback', '1') === '1';
 
@@ -338,7 +338,7 @@ final class ShopController
                 $originalId   = $product->getId();
                 $translations = $this->products->findTranslations($originalId);
                 foreach ($translations as $t) {
-                    if ($t->getLanguage() === $contentLang && $t->getStatus() === 'published') {
+                    if ($t->getLanguage() === $contentLang && $t->getStatus() === 'published' && !$t->isExpired()) {
                         $shopPrefix = $this->settings->get('routing_shop_prefix', '/shop');
                         return $response->withHeader('Location', site_url($shopPrefix . '/' . $t->getSlug(), [], ['lang' => $contentLang]))->withStatus(302);
                     }
@@ -348,7 +348,7 @@ final class ShopController
                 $translations = $this->products->findTranslations($originalId);
 
                 foreach ($translations as $t) {
-                    if ($t->getLanguage() === $contentLang && $t->getStatus() === 'published') {
+                    if ($t->getLanguage() === $contentLang && $t->getStatus() === 'published' && !$t->isExpired()) {
                         $shopPrefix = $this->settings->get('routing_shop_prefix', '/shop');
                         return $response->withHeader('Location', site_url($shopPrefix . '/' . $t->getSlug(), [], ['lang' => $contentLang]))->withStatus(302);
                     }
@@ -356,7 +356,7 @@ final class ShopController
 
                 if ($product->getTranslationOf() !== null) {
                     $original = $this->products->findById($product->getTranslationOf());
-                    if ($original && $original->getStatus() === 'published') {
+                    if ($original && $original->getStatus() === 'published' && !$original->isExpired()) {
                         $shopPrefix = $this->settings->get('routing_shop_prefix', '/shop');
                         return $response->withHeader('Location', site_url($shopPrefix . '/' . $original->getSlug(), [], ['lang' => $original->getLanguage()]))->withStatus(302);
                     }
@@ -373,7 +373,7 @@ final class ShopController
             fn (int $originalId) => $originalId > 0 ? $this->products->findTranslations($originalId) : []
         );
 
-        if ($product === null || !in_array($product->getStatus(), ['published', 'unlisted'], true)) {
+        if ($product === null || !in_array($product->getStatus(), ['published', 'unlisted'], true) || $product->isExpired()) {
             return $this->twig->render($response->withStatus(404), 'errors/404.twig');
         }
 
@@ -576,6 +576,9 @@ final class ShopController
         if (!empty($crossSellIds)) {
             $shopPrefix = $this->settings->get('routing_shop_prefix', '/shop');
             foreach ($this->products->findByIds($crossSellIds) as $cs) {
+                if (!in_array($cs->getStatus(), ['published', 'unlisted'], true) || $cs->isExpired()) {
+                    continue;
+                }
                 $imgId        = $cs->getFeaturedImageId();
                 $img          = $imgId ? $this->resolveProductImage($imgId) : null;
                 $crossSells[] = [
@@ -737,6 +740,9 @@ final class ShopController
         if (!empty($upsellIds)) {
             $shopPrefix = $this->settings->get('routing_shop_prefix', '/shop');
             foreach ($this->products->findByIds($upsellIds) as $up) {
+                if (!in_array($up->getStatus(), ['published', 'unlisted'], true) || $up->isExpired()) {
+                    continue;
+                }
                 $imgId     = $up->getFeaturedImageId();
                 $img       = $imgId ? $this->resolveProductImage($imgId) : null;
                 $upsells[] = [

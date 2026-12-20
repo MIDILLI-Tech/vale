@@ -146,7 +146,7 @@ final class BlogFeedService
             $posts = $this->posts->findAll(new Pagination($page, $perPage), $filters);
 
             foreach ($posts as $post) {
-                if ($post->isRssExcluded()) {
+                if ($post->isRssExcluded() || $post->isExpired()) {
                     continue;
                 }
 
@@ -221,8 +221,9 @@ final class BlogFeedService
     private function buildPostFilters(string $contentType, string $locale): array
     {
         $filters = [
-            'status'       => 'published',
-            'content_type' => $contentType,
+            'status'          => 'published',
+            'exclude_expired' => true,
+            'content_type'    => $contentType,
         ];
 
         if ($this->usesLocaleFilter()) {

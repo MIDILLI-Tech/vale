@@ -74,7 +74,7 @@ final class PostController
             $originalId     = $translationOf ?: 0;
             $translations   = $findTranslations($originalId);
             foreach ($translations as $t) {
-                if ($t->getLanguage() === $contentLang && $t->getStatus() === 'published') {
+                if ($t->getLanguage() === $contentLang && $t->getStatus() === 'published' && !$t->isExpired()) {
                     $hasTranslation = true;
                     break;
                 }
@@ -152,7 +152,7 @@ final class PostController
             $searchContentType = 'post';
         }
 
-        $filters = ['status' => 'published'];
+        $filters = ['status' => 'published', 'exclude_expired' => true];
         if ($this->settings->get('multi_language_content', '0') === '1') {
             $filters['language'] = $this->twig->getEnvironment()->getGlobals()['current_locale'] ?? 'en';
             if ($this->settings->get('i18n_display_originals_fallback', '1') === '1') {
@@ -194,7 +194,7 @@ final class PostController
         $allTypes   = $this->contentTypes->findActiveCustom();
         $cptEnabled = ($this->settings->get('custom_content_types_enabled', '1') === '1');
 
-        $recentFilters = ['content_type' => 'post', 'status' => 'published'];
+        $recentFilters = ['content_type' => 'post', 'status' => 'published', 'exclude_expired' => true];
         if ($this->settings->get('multi_language_content', '0') === '1') {
             $recentFilters['language'] = $this->twig->getEnvironment()->getGlobals()['current_locale'] ?? 'en';
             if ($this->settings->get('i18n_display_originals_fallback', '1') === '1') {
@@ -258,7 +258,7 @@ final class PostController
         $contentType = $type->getSlug()->__toString();
         $search      = trim($params['search'] ?? '');
 
-        $filters = ['content_type' => $contentType, 'status' => 'published'];
+        $filters = ['content_type' => $contentType, 'status' => 'published', 'exclude_expired' => true];
         if ($this->settings->get('multi_language_content', '0') === '1') {
             $filters['language'] = $this->twig->getEnvironment()->getGlobals()['current_locale'] ?? 'en';
             if ($this->settings->get('i18n_display_originals_fallback', '1') === '1') {
@@ -293,7 +293,7 @@ final class PostController
         }
 
         // Sidebar recent posts — filter by current locale with fallback
-        $recentFilters = ['content_type' => $contentType, 'status' => 'published'];
+        $recentFilters = ['content_type' => $contentType, 'status' => 'published', 'exclude_expired' => true];
         if ($this->settings->get('multi_language_content', '0') === '1') {
             $recentFilters['language'] = $this->twig->getEnvironment()->getGlobals()['current_locale'] ?? 'en';
             if ($this->settings->get('i18n_display_originals_fallback', '1') === '1') {
@@ -357,7 +357,7 @@ final class PostController
                 $originalId   = $post->getId();
                 $translations = $this->posts->findTranslations($originalId);
                 foreach ($translations as $t) {
-                    if ($t->getLanguage() === $contentLang && $t->getStatus() === 'published') {
+                    if ($t->getLanguage() === $contentLang && $t->getStatus() === 'published' && !$t->isExpired()) {
                         return $response->withHeader('Location', url($this->resolveContentPrefix($contentType) . '/' . $t->getSlug(), [], ['lang' => $contentLang]))->withStatus(302);
                     }
                 }
@@ -366,14 +366,14 @@ final class PostController
                 $translations = $this->posts->findTranslations($originalId);
 
                 foreach ($translations as $t) {
-                    if ($t->getLanguage() === $contentLang && $t->getStatus() === 'published') {
+                    if ($t->getLanguage() === $contentLang && $t->getStatus() === 'published' && !$t->isExpired()) {
                         return $response->withHeader('Location', url($this->resolveContentPrefix($contentType) . '/' . $t->getSlug(), [], ['lang' => $contentLang]))->withStatus(302);
                     }
                 }
 
                 if ($post->getTranslationOf() !== null) {
                     $original = $this->posts->findById($post->getTranslationOf());
-                    if ($original && $original->getStatus() === 'published') {
+                    if ($original && $original->getStatus() === 'published' && !$original->isExpired()) {
                         return $response->withHeader('Location', url($this->resolveContentPrefix($contentType) . '/' . $original->getSlug(), [], ['lang' => $original->getLanguage()]))->withStatus(302);
                     }
                 } else {
@@ -389,7 +389,7 @@ final class PostController
             fn (int $originalId) => $originalId > 0 ? $this->posts->findTranslations($originalId) : []
         );
 
-        if ($post === null || !in_array($post->getStatus(), ['published', 'unlisted'], true)) {
+        if ($post === null || !in_array($post->getStatus(), ['published', 'unlisted'], true) || $post->isExpired()) {
             return $this->twig->render($response->withStatus(404), 'errors/404.twig');
         }
 
@@ -472,7 +472,7 @@ final class PostController
             $this->seoState->setTranslations($translationMap);
         }
 
-        $recentFilters = ['content_type' => $contentType, 'status' => 'published'];
+        $recentFilters = ['content_type' => $contentType, 'status' => 'published', 'exclude_expired' => true];
         if ($this->settings->get('multi_language_content', '0') === '1') {
             $recentFilters['language'] = $this->twig->getEnvironment()->getGlobals()['current_locale'] ?? 'en';
             if ($this->settings->get('i18n_display_originals_fallback', '1') === '1') {
@@ -587,7 +587,7 @@ final class PostController
                 $originalId   = $page->getId();
                 $translations = $this->posts->findTranslations($originalId);
                 foreach ($translations as $t) {
-                    if ($t->getLanguage() === $contentLang && $t->getStatus() === 'published') {
+                    if ($t->getLanguage() === $contentLang && $t->getStatus() === 'published' && !$t->isExpired()) {
                         $prefix = $this->settings->get('routing_page_prefix', '');
                         $prefix = $prefix ? ('/' . ltrim($prefix, '/')) : '';
                         return $response->withHeader('Location', url($prefix . '/' . $this->posts->buildPagePath($t)))->withStatus(302);
@@ -598,7 +598,7 @@ final class PostController
                 $translations = $this->posts->findTranslations($originalId);
 
                 foreach ($translations as $t) {
-                    if ($t->getLanguage() === $contentLang && $t->getStatus() === 'published') {
+                    if ($t->getLanguage() === $contentLang && $t->getStatus() === 'published' && !$t->isExpired()) {
                         $prefix = $this->settings->get('routing_page_prefix', '');
                         $prefix = $prefix ? ('/' . ltrim($prefix, '/')) : '';
                         return $response->withHeader('Location', url($prefix . '/' . $this->posts->buildPagePath($t)))->withStatus(302);
@@ -614,7 +614,7 @@ final class PostController
             fn (int $originalId) => $originalId > 0 ? $this->posts->findTranslations($originalId) : []
         );
 
-        if ($page === null || !in_array($page->getStatus(), ['published', 'unlisted'], true)) {
+        if ($page === null || !in_array($page->getStatus(), ['published', 'unlisted'], true) || $page->isExpired()) {
             return $this->twig->render($response->withStatus(404), 'errors/404.twig');
         }
 
@@ -971,7 +971,7 @@ final class PostController
             'has_translation_in_current_locale' => $fallbackFlags['has_translation'],
         ];
 
-        $recentFilters = ['content_type' => $contentType, 'status' => 'published'];
+        $recentFilters = ['content_type' => $contentType, 'status' => 'published', 'exclude_expired' => true];
         if ($this->settings->get('multi_language_content', '0') === '1') {
             $recentFilters['language'] = $this->twig->getEnvironment()->getGlobals()['current_locale'] ?? 'en';
             if ($this->settings->get('i18n_display_originals_fallback', '1') === '1') {
@@ -1104,7 +1104,7 @@ final class PostController
             'has_translation_in_current_locale' => $fallbackFlags['has_translation'],
         ];
 
-        $recentFilters = ['content_type' => $contentType, 'status' => 'published'];
+        $recentFilters = ['content_type' => $contentType, 'status' => 'published', 'exclude_expired' => true];
         if ($this->settings->get('multi_language_content', '0') === '1') {
             $recentFilters['language'] = $this->twig->getEnvironment()->getGlobals()['current_locale'] ?? 'en';
             if ($this->settings->get('i18n_display_originals_fallback', '1') === '1') {

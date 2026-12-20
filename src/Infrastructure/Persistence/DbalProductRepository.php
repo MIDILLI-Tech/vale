@@ -779,6 +779,11 @@ final class DbalProductRepository implements ProductRepositoryInterface
                 $types[]      = ParameterType::STRING;
             }
         }
+        if (!empty($filters['exclude_expired'])) {
+            $conditions[] = '(p.expires_at IS NULL OR p.expires_at > ?)';
+            $params[]     = (new \DateTimeImmutable())->format('Y-m-d H:i:s');
+            $types[]      = ParameterType::STRING;
+        }
         if (!empty($filters['search'])) {
             $term         = '%' . $filters['search'] . '%';
             $ors          = [

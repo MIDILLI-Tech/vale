@@ -8,6 +8,7 @@ use PHPUnit\Framework\TestCase;
 use ValeApp\Application\Shop\IdealoFeedService;
 use ValeApp\Domain\Media\Repository\MediaRepositoryInterface;
 use ValeApp\Domain\Shared\Repository\SettingsRepositoryInterface;
+use ValeApp\Domain\Shared\ValueObject\Pagination;
 use ValeApp\Domain\Shared\ValueObject\Slug;
 use ValeApp\Domain\Shop\Entity\Product;
 use ValeApp\Domain\Shop\Repository\ProductRepositoryInterface;
@@ -47,9 +48,21 @@ final class IdealoFeedServiceTest extends TestCase
         $p2->setStatus('published');
         $p2->setGmcExclude(true);
 
+        $p3 = new Product('Idealo Item Expired', Slug::fromString('idealo-item-3'));
+        $p3->setSku('IDL-003');
+        $p3->setPrice(35.00);
+        $p3->setStatus('published');
+        $p3->setGmcExclude(false);
+        $p3->setExpiresAt(new \DateTimeImmutable('-1 hour'));
+
         $productRepo = $this->createStub(ProductRepositoryInterface::class);
-        $productRepo->method('findAll')
-            ->willReturn([$p1, $p2]);
+        $captured    = [];
+        $productRepo->method('findAll')->willReturnCallback(
+            static function (Pagination $pagination, array $filters) use (&$captured, $p1, $p2, $p3): array {
+                $captured[] = $filters;
+                return [$p1, $p2, $p3];
+            }
+        );
 
         $mediaRepo = $this->createStub(MediaRepositoryInterface::class);
 
@@ -63,6 +76,7 @@ final class IdealoFeedServiceTest extends TestCase
 
         $csv = $service->generateCsv();
 
+        $this->assertSame(true, $captured[0]['exclude_expired'] ?? null);
         $this->assertStringContainsString(
             'sku,brand,title,categoryPath,url,eans,description,price,delivery,deliveryCosts_dhl,paymentCosts_credit_card,imageUrls,download',
             $csv,
@@ -73,6 +87,8 @@ final class IdealoFeedServiceTest extends TestCase
         );
         $this->assertStringNotContainsString('IDL-002', $csv);
         $this->assertStringNotContainsString('Idealo Item Excluded', $csv);
+        $this->assertStringNotContainsString('IDL-003', $csv);
+        $this->assertStringNotContainsString('Idealo Item Expired', $csv);
     }
 
     public function testGenerateCsvExportsVariantsWithMatchingColumnCount(): void

@@ -869,7 +869,7 @@ final class ShortcodeProcessor
         $parentId = null;
         if ($parentSlug !== null) {
             $parentPage = $this->posts->findBySlug(new Slug($parentSlug), 'page');
-            if ($parentPage !== null) {
+            if ($parentPage !== null && !$parentPage->isExpired()) {
                 $parentId = $parentPage->getId();
             }
         } elseif ($this->currentPost !== null) {
@@ -1602,7 +1602,7 @@ final class ShortcodeProcessor
 
         if ($privacyPageSlug !== '') {
             $privacyPage = $this->posts->findBySlug(new Slug($privacyPageSlug), 'page');
-            if ($privacyPage !== null) {
+            if ($privacyPage !== null && !$privacyPage->isExpired()) {
                 $pagePrefix = $this->settings->get('routing_page_prefix', '');
                 $path       = $this->basePath . ($pagePrefix ? '/' . ltrim($pagePrefix, '/') : '');
                 $fullPath   = $this->posts->buildPagePath($privacyPage);
@@ -1660,7 +1660,7 @@ final class ShortcodeProcessor
 
         if ($type === 'page') {
             $page = $this->posts->findById($id);
-            if ($page === null || $page->getContentType() !== 'page' || !in_array($page->getStatus(), ['published', 'unlisted'], true)) {
+            if ($page === null || $page->getContentType() !== 'page' || !in_array($page->getStatus(), ['published', 'unlisted'], true) || $page->isExpired()) {
                 return null;
             }
             $pagePrefix = $this->settings->get('routing_page_prefix', '');
@@ -1670,7 +1670,7 @@ final class ShortcodeProcessor
 
         if ($type === 'post') {
             $post = $this->posts->findById($id);
-            if ($post === null || $post->getContentType() !== 'post' || !in_array($post->getStatus(), ['published', 'unlisted'], true)) {
+            if ($post === null || $post->getContentType() !== 'post' || !in_array($post->getStatus(), ['published', 'unlisted'], true) || $post->isExpired()) {
                 return null;
             }
             $blogPrefix = $this->settings->get('routing_blog_prefix', '/blog');
@@ -1679,7 +1679,7 @@ final class ShortcodeProcessor
 
         if ($type === 'product') {
             $product = $this->products->findById($id);
-            if ($product === null || !in_array($product->getStatus(), ['published', 'unlisted'], true)) {
+            if ($product === null || !in_array($product->getStatus(), ['published', 'unlisted'], true) || $product->isExpired()) {
                 return null;
             }
             $shopPrefix = $this->settings->get('routing_shop_prefix', '/shop');
@@ -1697,7 +1697,7 @@ final class ShortcodeProcessor
 
         // Custom content types
         $post = $this->posts->findById($id);
-        if ($post === null || $post->getContentType() !== $type || !in_array($post->getStatus(), ['published', 'unlisted'], true)) {
+        if ($post === null || $post->getContentType() !== $type || !in_array($post->getStatus(), ['published', 'unlisted'], true) || $post->isExpired()) {
             return null;
         }
 

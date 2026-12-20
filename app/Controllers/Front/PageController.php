@@ -33,7 +33,7 @@ final class PageController
 
         $page = $this->posts->findBySlug($slug, 'page');
 
-        if ($page === null || !in_array($page->getStatus(), ['published', 'unlisted'], true)) {
+        if ($page === null || !in_array($page->getStatus(), ['published', 'unlisted'], true) || $page->isExpired()) {
             return $this->twig->render($response->withStatus(404), 'errors/404.twig');
         }
 

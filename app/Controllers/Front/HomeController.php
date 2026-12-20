@@ -70,7 +70,7 @@ final class HomeController
     {
         $currentLocale = $this->twig->getEnvironment()->getGlobals()['current_locale'] ?? 'en';
         $fallback      = $this->settings->get('i18n_display_originals_fallback', '1') === '1';
-        $filters       = ['content_type' => 'post', 'status' => 'published'];
+        $filters       = ['content_type' => 'post', 'status' => 'published', 'exclude_expired' => true];
         if ($this->settings->get('multi_language_content', '0') === '1') {
             $filters['language'] = $currentLocale;
             if ($fallback) {
@@ -113,7 +113,7 @@ final class HomeController
         $params   = $request->getQueryParams();
         $page     = max(1, (int) ($params['page'] ?? 1));
         $perPage  = (int) $this->settings->get('posts_per_page', '10');
-        $filters  = ['content_type' => 'post', 'status' => 'published'];
+        $filters  = ['content_type' => 'post', 'status' => 'published', 'exclude_expired' => true];
         $fallback = $this->settings->get('i18n_display_originals_fallback', '1') === '1';
 
         if ($this->settings->get('multi_language_content', '0') === '1') {
@@ -175,7 +175,7 @@ final class HomeController
         }
 
         $page = $this->posts->findById($pageId);
-        if ($page === null || !in_array($page->getStatus(), ['published', 'unlisted'], true)) {
+        if ($page === null || !in_array($page->getStatus(), ['published', 'unlisted'], true) || $page->isExpired()) {
             return $this->twig->render($response, 'home.twig', [
                 'title'                => 'Welcome to Vale',
                 'sidebar_recent_posts' => $this->getSidebarRecentPosts(),
@@ -186,10 +186,11 @@ final class HomeController
         if ($this->settings->get('multi_language_content', '0') === '1' && $page->getLanguage() !== $currentLocale) {
             $originalId   = $page->getTranslationOf() ?: $page->getId();
             $translations = $this->posts->findAll(new Pagination(1, 1), [
-                'content_type'   => 'page',
-                'language'       => $currentLocale,
-                'status'         => 'published',
-                'translation_of' => $originalId,
+                'content_type'    => 'page',
+                'language'        => $currentLocale,
+                'status'          => 'published',
+                'exclude_expired' => true,
+                'translation_of'  => $originalId,
             ]);
             if ($translations) {
                 $page = $translations[0];

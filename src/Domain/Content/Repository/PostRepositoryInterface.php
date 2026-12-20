@@ -15,9 +15,10 @@ interface PostRepositoryInterface
     public function findBySlug(Slug $slug, string $contentType = 'post', ?string $language = null): ?Post;
 
     /**
-     * Search matches title, excerpt and slug. Body (LONGTEXT) is only
-     * included when the search_body filter is set (admin opt-in).
-     * @param array{content_type?: string, status?: string, author_id?: int, search?: string, search_body?: bool} $filters
+     *  Search matches title, excerpt and slug. Body (LONGTEXT) is only
+     *  included when the search_body filter is set (admin opt-in).
+     *  Set exclude_expired to omit records whose expires_at has passed.
+     * @param array{content_type?: string, status?: string, exclude_expired?: bool, author_id?: int, search?: string, search_body?: bool} $filters
      * @return Post[]
      */
     public function findAll(Pagination $pagination, array $filters = []): array;
@@ -25,7 +26,7 @@ interface PostRepositoryInterface
     /**
      * Search matches title, excerpt and slug. Body (LONGTEXT) is only
      * included when the search_body filter is set (admin opt-in).
-     * @param array{content_type?: string, status?: string, author_id?: int, search?: string, search_body?: bool} $filters */
+     * @param array{content_type?: string, status?: string, exclude_expired?: bool, author_id?: int, search?: string, search_body?: bool} $filters */
     public function count(array $filters = []): int;
 
     /**

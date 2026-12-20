@@ -208,8 +208,11 @@ final class DbalPostRepository implements PostRepositoryInterface
              . ' INNER JOIN ' . VL_DB_PREFIX . 'post_categories' . ' pc ON pc.post_id = p.id'
              . ' INNER JOIN ' . VL_DB_PREFIX . 'categories' . ' c ON c.id = pc.category_id AND c.slug = ?'
              . ' WHERE p.content_type = ? AND p.status = ?' . $langClause
+             . ' AND (p.expires_at IS NULL OR p.expires_at > ?)'
              . ' ORDER BY p.published_at DESC LIMIT ? OFFSET ?';
 
+        $params[] = (new \DateTimeImmutable())->format('Y-m-d H:i:s');
+        $types[]  = ParameterType::STRING;
         $params[] = $pagination->perPage;
         $params[] = $pagination->offset;
         $types[]  = ParameterType::INTEGER;
@@ -229,8 +232,10 @@ final class DbalPostRepository implements PostRepositoryInterface
             'SELECT author_id, MAX(COALESCE(updated_at, published_at, created_at)) AS lastmod'
             . ' FROM ' . VL_DB_PREFIX . 'posts'
             . ' WHERE status = ? AND content_type = ?'
+            . ' AND (expires_at IS NULL OR expires_at > ?)'
             . ' GROUP BY author_id',
-            ['published', 'post'],
+            ['published', 'post', (new \DateTimeImmutable())->format('Y-m-d H:i:s')],
+            [ParameterType::STRING, ParameterType::STRING, ParameterType::STRING],
         );
 
         return array_map(static fn (array $row): array => [
@@ -263,10 +268,14 @@ final class DbalPostRepository implements PostRepositoryInterface
             }
         }
 
+        $params[] = (new \DateTimeImmutable())->format('Y-m-d H:i:s');
+        $types[]  = ParameterType::STRING;
+
         $sql = 'SELECT COUNT(*) FROM ' . $table . ' p'
             . ' INNER JOIN ' . VL_DB_PREFIX . 'post_categories' . ' pc ON pc.post_id = p.id'
             . ' INNER JOIN ' . VL_DB_PREFIX . 'categories' . ' c ON c.id = pc.category_id AND c.slug = ?'
-            . ' WHERE p.content_type = ? AND p.status = ?' . $langClause;
+            . ' WHERE p.content_type = ? AND p.status = ?' . $langClause
+            . ' AND (p.expires_at IS NULL OR p.expires_at > ?)';
 
         return (int) $this->db->fetchOne($sql, $params, $types);
     }
@@ -300,8 +309,11 @@ final class DbalPostRepository implements PostRepositoryInterface
              . ' INNER JOIN ' . VL_DB_PREFIX . 'post_tags' . ' pt ON pt.post_id = p.id'
              . ' INNER JOIN ' . VL_DB_PREFIX . 'tags' . ' t ON t.id = pt.tag_id AND t.slug = ?'
              . ' WHERE p.content_type = ? AND p.status = ?' . $langClause
+             . ' AND (p.expires_at IS NULL OR p.expires_at > ?)'
              . ' ORDER BY p.published_at DESC LIMIT ? OFFSET ?';
 
+        $params[] = (new \DateTimeImmutable())->format('Y-m-d H:i:s');
+        $types[]  = ParameterType::STRING;
         $params[] = $pagination->perPage;
         $params[] = $pagination->offset;
         $types[]  = ParameterType::INTEGER;
@@ -336,10 +348,14 @@ final class DbalPostRepository implements PostRepositoryInterface
             }
         }
 
+        $params[] = (new \DateTimeImmutable())->format('Y-m-d H:i:s');
+        $types[]  = ParameterType::STRING;
+
         $sql = 'SELECT COUNT(*) FROM ' . $table . ' p'
             . ' INNER JOIN ' . VL_DB_PREFIX . 'post_tags' . ' pt ON pt.post_id = p.id'
             . ' INNER JOIN ' . VL_DB_PREFIX . 'tags' . ' t ON t.id = pt.tag_id AND t.slug = ?'
-            . ' WHERE p.content_type = ? AND p.status = ?' . $langClause;
+            . ' WHERE p.content_type = ? AND p.status = ?' . $langClause
+            . ' AND (p.expires_at IS NULL OR p.expires_at > ?)';
 
         return (int) $this->db->fetchOne($sql, $params, $types);
     }
@@ -347,9 +363,10 @@ final class DbalPostRepository implements PostRepositoryInterface
     public function findPagesByParent(?int $parentId, array $filters = []): array
     {
         $table  = VL_DB_PREFIX . 'posts';
-        $sql    = 'SELECT * FROM ' . $table . ' WHERE content_type = ? AND status = ?';
-        $params = ['page', 'published'];
-        $types  = [ParameterType::STRING, ParameterType::STRING];
+        $sql    = 'SELECT * FROM ' . $table . ' WHERE content_type = ? AND status = ?'
+            . ' AND (expires_at IS NULL OR expires_at > ?)';
+        $params = ['page', 'published', (new \DateTimeImmutable())->format('Y-m-d H:i:s')];
+        $types  = [ParameterType::STRING, ParameterType::STRING, ParameterType::STRING];
 
         if ($parentId === null) {
             $sql .= ' AND parent_id IS NULL';
@@ -668,19 +685,30 @@ final class DbalPostRepository implements PostRepositoryInterface
             }
         }
 
+        $now        = (new \DateTimeImmutable())->format('Y-m-d H:i:s');
+        $expirySql  = ' AND (p.expires_at IS NULL OR p.expires_at > ?)';
+
         // 1) Try categories
         if (!empty($catIds)) {
             $placeholders  = implode(',', array_fill(0, count($catIds), '?'));
-            $types         = array_fill(0, count($catIds), ParameterType::INTEGER);
+            $types         = [
+                ...array_fill(0, count($catIds), ParameterType::INTEGER),
+                ParameterType::INTEGER,
+                ParameterType::STRING,
+                ...$langTypes,
+                ParameterType::STRING,
+                ParameterType::INTEGER,
+            ];
             $rows          = $this->db->fetchAllAssociative(
                 "SELECT DISTINCT p.* FROM {$p}posts p"
                 . " JOIN {$p}post_categories pc ON pc.post_id = p.id"
                 . " WHERE pc.category_id IN ($placeholders)"
                 . " AND p.id != ? AND p.status = 'published' AND p.content_type = ?"
                 . $langClause
+                . $expirySql
                 . ' ORDER BY p.published_at DESC LIMIT ?',
-                [...$catIds, $exclude[0], $post->getContentType(), ...$langParams, $limit],
-                [...$types, ParameterType::INTEGER, ParameterType::STRING, ...$langTypes, ParameterType::INTEGER],
+                [...$catIds, $exclude[0], $post->getContentType(), ...$langParams, $now, $limit],
+                $types,
             );
             foreach ($rows as $row) {
                 $result[] = Post::fromRow(
@@ -698,7 +726,14 @@ final class DbalPostRepository implements PostRepositoryInterface
         if ($need > 0 && !empty($tagIds)) {
             $excludePlaceholders = implode(',', array_fill(0, count($exclude), '?'));
             $tagPlaceholders     = implode(',', array_fill(0, count($tagIds), '?'));
-            $types               = [...array_fill(0, count($tagIds), ParameterType::INTEGER), ...array_fill(0, count($exclude), ParameterType::INTEGER), ParameterType::STRING, ...$langTypes, ParameterType::INTEGER];
+            $types               = [
+                ...array_fill(0, count($tagIds), ParameterType::INTEGER),
+                ...array_fill(0, count($exclude), ParameterType::INTEGER),
+                ParameterType::STRING,
+                ...$langTypes,
+                ParameterType::STRING,
+                ParameterType::INTEGER,
+            ];
             $rows                = $this->db->fetchAllAssociative(
                 "SELECT DISTINCT p.* FROM {$p}posts p"
                 . " JOIN {$p}post_tags pt ON pt.post_id = p.id"
@@ -706,8 +741,9 @@ final class DbalPostRepository implements PostRepositoryInterface
                 . " AND p.id NOT IN ($excludePlaceholders)"
                 . " AND p.status = 'published' AND p.content_type = ?"
                 . $langClause
+                . $expirySql
                 . ' ORDER BY p.published_at DESC LIMIT ?',
-                [...$tagIds, ...$exclude, $post->getContentType(), ...$langParams, $need],
+                [...$tagIds, ...$exclude, $post->getContentType(), ...$langParams, $now, $need],
                 $types,
             );
             foreach ($rows as $row) {
@@ -774,6 +810,12 @@ final class DbalPostRepository implements PostRepositoryInterface
                 $params[]  = $filters['status'];
                 $types[]   = ParameterType::STRING;
             }
+        }
+
+        if (!empty($filters['exclude_expired'])) {
+            $clauses[] = '(expires_at IS NULL OR expires_at > ?)';
+            $params[]  = (new \DateTimeImmutable())->format('Y-m-d H:i:s');
+            $types[]   = ParameterType::STRING;
         }
 
         if (!empty($filters['author_id'])) {

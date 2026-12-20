@@ -74,6 +74,7 @@ final class DbalSeoMetaRepository implements SeoMetaRepositoryInterface
         // noindex filter is kept as a backstop so a noindexed URL can never
         // leak into the sitemap even if the flag ever desyncs.
         $p   = VL_DB_PREFIX;
+        $now = (new \DateTimeImmutable())->format('Y-m-d H:i:s');
         $sql = <<<SQL
             SELECT
                 p.slug,
@@ -83,12 +84,13 @@ final class DbalSeoMetaRepository implements SeoMetaRepositoryInterface
             FROM {$p}posts p
             LEFT JOIN {$p}seo_meta sm ON sm.entity_type = p.content_type AND sm.entity_id = p.id
             WHERE p.status = 'published'
+              AND (p.expires_at IS NULL OR p.expires_at > ?)
               AND (sm.sitemap_exclude IS NULL OR sm.sitemap_exclude = FALSE)
               AND (sm.robots IS NULL OR sm.robots NOT LIKE '%noindex%')
             ORDER BY p.updated_at DESC
         SQL;
 
-        $entries = $this->db->fetchAllAssociative($sql);
+        $entries = $this->db->fetchAllAssociative($sql, [$now], [ParameterType::STRING]);
 
         // Also include published products
         $productSql = <<<SQL
@@ -100,12 +102,13 @@ final class DbalSeoMetaRepository implements SeoMetaRepositoryInterface
             FROM {$p}products pr
             LEFT JOIN {$p}seo_meta sm ON sm.entity_type = 'product' AND sm.entity_id = pr.id
             WHERE pr.status = 'published'
+              AND (pr.expires_at IS NULL OR pr.expires_at > ?)
               AND (sm.sitemap_exclude IS NULL OR sm.sitemap_exclude = FALSE)
               AND (sm.robots IS NULL OR sm.robots NOT LIKE '%noindex%')
             ORDER BY pr.updated_at DESC
         SQL;
 
-        $products = $this->db->fetchAllAssociative($productSql);
+        $products = $this->db->fetchAllAssociative($productSql, [$now], [ParameterType::STRING]);
 
         return array_merge($entries, $products);
     }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace ValeApp\Tests\Unit\App\Controllers\Front;
 
 use PHPUnit\Framework\TestCase;
+use Psr\Http\Message\ResponseInterface;
 use Slim\Psr7\Factory\ResponseFactory;
 use Slim\Psr7\Factory\ServerRequestFactory;
 use Slim\Views\Twig;
@@ -346,6 +347,59 @@ final class ShopControllerTest extends TestCase
 
         $this->assertSame(['pro-plan'], $renderedContext['access_tags']);
         $this->assertFalse($renderedContext['has_access']);
+    }
+
+    public function testShowReturns404ForExpiredProduct(): void
+    {
+        $product = new Product('Expired Product', new Slug('expired-product'));
+        $product->setId(6);
+        $product->setStatus('published');
+        $product->setExpiresAt(new \DateTimeImmutable('-1 hour'));
+
+        $twigEnv = new Environment(new ArrayLoader(['errors/404.twig' => 'Not found']));
+        $twig    = $this->createStub(Twig::class);
+        $twig->method('getEnvironment')->willReturn($twigEnv);
+        $responseFactory = new ResponseFactory();
+        $twig->method('render')->willReturnCallback(
+            static fn ($response): ResponseInterface => $response,
+        );
+
+        $products = $this->createStub(ProductRepositoryInterface::class);
+        $products->method('findBySlug')->willReturn($product);
+
+        $session  = $this->createStub(SessionManager::class);
+        $media    = $this->createStub(MediaRepositoryInterface::class);
+        $settings = $this->createStub(DbalSettingsRepository::class);
+        $settings->method('get')->willReturnCallback(
+            static fn (string $key, $default = null) => $key === 'multi_language_content' ? '0' : $default,
+        );
+
+        $controller = new ShopController(
+            $twig,
+            $products,
+            $this->createStub(ProductCategoryRepositoryInterface::class),
+            $this->createStub(ProductVoteRepositoryInterface::class),
+            $this->createStub(CommentRepositoryInterface::class),
+            $session,
+            $media,
+            $settings,
+            $this->createStub(SeoMetaRepositoryInterface::class),
+            $this->createStub(CountryTaxRateRepositoryInterface::class),
+            $this->createStub(Translator::class),
+            new SeoState(),
+            $this->createStub(UserRepositoryInterface::class),
+            $this->createStub(OrderRepositoryInterface::class),
+            new DeliveryEstimateService($settings),
+            $this->createStub(SubscriberRepositoryInterface::class),
+            new UnitPriceCalculator(),
+            $this->createStub(ProductPriceHistoryRepositoryInterface::class),
+        );
+
+        $request  = (new ServerRequestFactory())->createServerRequest('GET', '/shop/expired-product');
+        $request  = $request->withAttribute('locale', null);
+        $response = $controller->show($request, $responseFactory->createResponse(), ['slug' => 'expired-product']);
+
+        $this->assertSame(404, $response->getStatusCode());
     }
 
     public function testAddToCartWithBuyNowRedirectsToCheckout(): void

@@ -21,13 +21,16 @@ interface ProductRepositoryInterface
 
     /**
      * Search matches name and SKU. Description fields are only included
-     * when the search_body filter is set (admin opt-in).
+     * when the search_body filter is set (admin opt-in). Set exclude_expired
+     * to omit products whose expires_at has passed.
+     * @param array{status?: string|string[], exclude_expired?: bool} $filters
      * @return Product[] */
     public function findAll(Pagination $pagination, array $filters = []): array;
 
     /**
      * Search matches name and SKU. Description fields are only included
-     * when the search_body filter is set (admin opt-in). */
+     * when the search_body filter is set (admin opt-in).
+     * @param array{status?: string|string[], exclude_expired?: bool} $filters */
     public function count(array $filters = []): int;
 
     public function save(Product $product): Product;

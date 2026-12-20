@@ -8,6 +8,7 @@ use PHPUnit\Framework\TestCase;
 use ValeApp\Application\Shop\ProductFeedService;
 use ValeApp\Domain\Media\Repository\MediaRepositoryInterface;
 use ValeApp\Domain\Shared\Repository\SettingsRepositoryInterface;
+use ValeApp\Domain\Shared\ValueObject\Pagination;
 use ValeApp\Domain\Shared\ValueObject\Slug;
 use ValeApp\Domain\Shop\Entity\Product;
 use ValeApp\Domain\Shop\Repository\ProductRepositoryInterface;
@@ -28,9 +29,21 @@ final class ProductFeedServiceTest extends TestCase
         $p2->setStatus('published');
         $p2->setGmcExclude(true);
 
+        $p3 = new Product('Expired Widget', Slug::fromString('expired-widget'));
+        $p3->setSku('SKU-003');
+        $p3->setPrice(19.99);
+        $p3->setStatus('published');
+        $p3->setGmcExclude(false);
+        $p3->setExpiresAt(new \DateTimeImmutable('-1 hour'));
+
         $productRepo = $this->createStub(ProductRepositoryInterface::class);
-        $productRepo->method('findAll')
-            ->willReturn([$p1, $p2]);
+        $captured    = [];
+        $productRepo->method('findAll')->willReturnCallback(
+            static function (Pagination $pagination, array $filters) use (&$captured, $p1, $p2, $p3): array {
+                $captured[] = $filters;
+                return [$p1, $p2, $p3];
+            }
+        );
 
         $mediaRepo    = $this->createStub(MediaRepositoryInterface::class);
         $settingsRepo = $this->createStub(SettingsRepositoryInterface::class);
@@ -45,12 +58,15 @@ final class ProductFeedServiceTest extends TestCase
 
         $xml = $service->generateXml();
 
+        $this->assertSame(true, $captured[0]['exclude_expired'] ?? null);
         $this->assertStringContainsString('xmlns:g="http://base.google.com/ns/1.0"', $xml);
         $this->assertStringContainsString('<g:id>SKU-001</g:id>', $xml);
         $this->assertStringContainsString('Simple Widget', $xml);
         $this->assertStringContainsString('<g:identifier_exists>no</g:identifier_exists>', $xml);
         $this->assertStringNotContainsString('SKU-002', $xml);
         $this->assertStringNotContainsString('Excluded Widget', $xml);
+        $this->assertStringNotContainsString('SKU-003', $xml);
+        $this->assertStringNotContainsString('Expired Widget', $xml);
     }
 
     public function testGenerateXmlOmitsIdentifierExistsWhenBrandPresent(): void
