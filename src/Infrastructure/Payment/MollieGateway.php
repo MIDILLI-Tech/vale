@@ -22,8 +22,23 @@ final class MollieGateway implements PaymentGatewayInterface
         private readonly string $redirectUrl = '',
         private readonly string $webhookUrl = '',
         private readonly bool $sandbox = false,
+        /** @var null|\Closure(string, string, array<string>, ?string, int): array<string, mixed> $http */
+        private readonly ?\Closure $http = null,
     ) {
         $this->baseUrl = PaymentApiUrls::fromFile()->mollieBase();
+    }
+
+    /**
+     * @param string[] $headers
+     * @return array{ok: bool, status: int, body: string, headers: string, error: string}
+     */
+    private function send(string $method, string $url, array $headers = [], ?string $body = null, int $timeout = 15): array
+    {
+        if ($this->http !== null) {
+            return ($this->http)($method, $url, $headers, $body, $timeout);
+        }
+
+        return HttpTransport::request($method, $url, $headers, $body, $timeout);
     }
 
     public function getName(): string
@@ -53,7 +68,7 @@ final class MollieGateway implements PaymentGatewayInterface
             $payload['webhookUrl'] = $this->webhookUrl;
         }
 
-        $http = HttpTransport::request(
+        $http = $this->send(
             'POST',
             $this->baseUrl . '/payments',
             [
@@ -86,9 +101,9 @@ final class MollieGateway implements PaymentGatewayInterface
 
     public function verifyPayment(string $paymentId): array
     {
-        $http = HttpTransport::request(
+        $http = $this->send(
             'GET',
-            $this->baseUrl . '/payments/' . $paymentId,
+            $this->baseUrl . '/payments/' . rawurlencode($paymentId),
             [
                 'Authorization: Bearer ' . $this->apiKey,
                 'Accept: application/json',
@@ -108,7 +123,7 @@ final class MollieGateway implements PaymentGatewayInterface
 
         $result = json_decode((string) $raw, true);
         if (!is_array($result)) {
-            throw new \RuntimeException('Mollie verify invalid JSON (HTTP ' . $httpCode . '): ' . substr((string) $raw, 0, 200));
+            throw new \RuntimeException('Mollie verify invalid JSON (HTTP ' . $httpCode . ').');
         }
 
         $status = match ($result['status'] ?? '') {
@@ -122,7 +137,28 @@ final class MollieGateway implements PaymentGatewayInterface
         return [
             'status'         => $status,
             'transaction_id' => $result['id'] ?? $paymentId,
-        ];
+        ] + self::paymentFacts($result);
+    }
+
+    /**
+     * What the payment was created for, so callers can match it to an order.
+     *
+     * @param array<string, mixed> $payment
+     * @return array{order_number?: string, amount?: int, currency?: string}
+     */
+    private static function paymentFacts(array $payment): array
+    {
+        $facts = [];
+        if (!empty($payment['metadata']['order_number'])) {
+            $facts['order_number'] = (string) $payment['metadata']['order_number'];
+        }
+        $currency = strtoupper((string) ($payment['amount']['currency'] ?? ''));
+        if ($currency !== '' && is_numeric($payment['amount']['value'] ?? null)) {
+            $facts['amount']   = Money::toMinorUnits((float) $payment['amount']['value'], $currency);
+            $facts['currency'] = $currency;
+        }
+
+        return $facts;
     }
 
     /**
@@ -146,7 +182,7 @@ final class MollieGateway implements PaymentGatewayInterface
             $payload['description'] = mb_substr($note, 0, 255);
         }
 
-        $http = HttpTransport::request(
+        $http = $this->send(
             'POST',
             $this->baseUrl . '/payments/' . rawurlencode($paymentId) . '/refunds',
             [
@@ -190,12 +226,15 @@ final class MollieGateway implements PaymentGatewayInterface
             return null;
         }
 
-        $paymentId = (string) $data['id'];
+        if (!is_string($data['id'])) {
+            return null;
+        }
+        $paymentId = $data['id'];
 
         // Fetch full payment from Mollie API to get status AND metadata
-        $http = HttpTransport::request(
+        $http = $this->send(
             'GET',
-            $this->baseUrl . '/payments/' . urlencode($paymentId),
+            $this->baseUrl . '/payments/' . rawurlencode($paymentId),
             [
                 'Authorization: Bearer ' . $this->apiKey,
                 'Accept: application/json',
@@ -203,8 +242,10 @@ final class MollieGateway implements PaymentGatewayInterface
             null,
             15,
         );
-        if (!$http['ok']) {
-            return null;
+        // Mollie repeats the call until it gets a 2xx. Acknowledging it without
+        // knowing the payment state would lose a paid order.
+        if (!$http['ok'] || $http['status'] === 429 || $http['status'] >= 500) {
+            throw new \RuntimeException('Mollie payment lookup failed (HTTP ' . $http['status'] . ').');
         }
         $raw = $http['body'];
 
@@ -223,6 +264,6 @@ final class MollieGateway implements PaymentGatewayInterface
             'order_id'   => (string) $orderNumber,
             'status'     => 'paid',
             'payment_id' => $paymentId,
-        ];
+        ] + self::paymentFacts($payment);
     }
 }

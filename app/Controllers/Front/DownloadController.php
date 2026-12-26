@@ -9,6 +9,7 @@ use Psr\Http\Message\ServerRequestInterface as Request;
 use Slim\Psr7\Stream;
 use Slim\Views\Twig;
 use ValeApp\Domain\Media\Repository\MediaRepositoryInterface;
+use ValeApp\Domain\Shop\Port\DownloadClaimInterface;
 use ValeApp\Domain\Shop\Repository\DownloadRepositoryInterface;
 use ValeApp\Infrastructure\Http\RemoteFetchException;
 use ValeApp\Infrastructure\Http\SafeRemoteFetcher;
@@ -58,9 +59,6 @@ final class DownloadController
             return $this->error($response, 410, 'Download limit reached for this link.');
         }
 
-        // Increment before serving (prevents abuse on concurrent requests)
-        $this->downloads->incrementDownloadCount((int) $grant['id']);
-
         $sourceType = (string) $grant['source_type'];
 
         if ($sourceType === 'external') {
@@ -75,6 +73,10 @@ final class DownloadController
 
             $useProxy = (bool) ($grant['download_url_proxy'] ?? false);
             if (!$useProxy) {
+                if (!$this->claim($grant)) {
+                    return $this->error($response, 410, 'Download limit reached for this link.');
+                }
+
                 return $response->withHeader('Location', $url)->withStatus(302);
             }
 
@@ -109,6 +111,12 @@ final class DownloadController
                 if (preg_match('/^Content-Length:\s*(\d+)$/i', $h, $m)) {
                     $contentLength = $m[1];
                 }
+            }
+
+            if (!$this->claim($grant)) {
+                fclose($streamHandle);
+
+                return $this->error($response, 410, 'Download limit reached for this link.');
             }
 
             $filename    = basename((string) parse_url($currentUrl, PHP_URL_PATH)) ?: 'download';
@@ -161,6 +169,11 @@ final class DownloadController
             if ($streamHandle === false) {
                 return $this->error($response, 500, 'File is not readable.');
             }
+            if (!$this->claim($grant)) {
+                fclose($streamHandle);
+
+                return $this->error($response, 410, 'Download limit reached for this link.');
+            }
 
             $safeDisposition = $this->buildContentDisposition((string) $originalName);
             $size            = filesize($filePath);
@@ -180,6 +193,23 @@ final class DownloadController
         }
 
         return $this->error($response, 500, 'Invalid download configuration.');
+    }
+
+    /**
+     * Use up one download, only once the file is ready to be sent. The claim
+     * re-checks the limit in the same statement, so parallel requests cannot
+     * exceed it.
+     *
+     * @param array<string, mixed> $grant
+     */
+    private function claim(array $grant): bool
+    {
+        if ($this->downloads instanceof DownloadClaimInterface) {
+            return $this->downloads->claimDownload((int) $grant['id']);
+        }
+        $this->downloads->incrementDownloadCount((int) $grant['id']);
+
+        return true;
     }
 
     private function error(Response $response, int $code, string $message): Response

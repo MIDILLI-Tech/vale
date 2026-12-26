@@ -29,7 +29,22 @@ final class TwoCheckoutGateway implements PaymentGatewayInterface
         private readonly string $returnUrl = '',
         private readonly string $cancelUrl = '',
         private readonly string $webhookUrl = '',
+        /** @var null|\Closure(string, string, array<string>, ?string, int): array<string, mixed> $http */
+        private readonly ?\Closure $http = null,
     ) {
+    }
+
+    /**
+     * @param string[] $headers
+     * @return array{ok: bool, status: int, body: string, headers: string, error: string}
+     */
+    private function send(string $method, string $url, array $headers = [], ?string $body = null, int $timeout = 15): array
+    {
+        if ($this->http !== null) {
+            return ($this->http)($method, $url, $headers, $body, $timeout);
+        }
+
+        return HttpTransport::request($method, $url, $headers, $body, $timeout);
     }
 
     public function getName(): string
@@ -81,7 +96,7 @@ final class TwoCheckoutGateway implements PaymentGatewayInterface
             $payload['PaymentDetails']['Href'] = $this->webhookUrl;
         }
 
-        $http = HttpTransport::request(
+        $http = $this->send(
             'POST',
             PaymentApiUrls::fromFile()->twoCheckoutApiBase() . '/orders/',
             [
@@ -120,7 +135,7 @@ final class TwoCheckoutGateway implements PaymentGatewayInterface
             throw new \RuntimeException('2Checkout merchant code or API secret is not configured.');
         }
 
-        $http = HttpTransport::request(
+        $http = $this->send(
             'GET',
             PaymentApiUrls::fromFile()->twoCheckoutApiBase() . '/orders/' . urlencode($paymentId),
             [
@@ -142,7 +157,7 @@ final class TwoCheckoutGateway implements PaymentGatewayInterface
 
         $result = json_decode((string) $raw, true);
         if (!is_array($result)) {
-            throw new \RuntimeException('2Checkout verify invalid JSON (HTTP ' . $httpCode . '): ' . substr((string) $raw, 0, 200));
+            throw new \RuntimeException('2Checkout verify invalid JSON (HTTP ' . $httpCode . ').');
         }
 
         $status = match (strtoupper($result['Status'] ?? '')) {
@@ -178,7 +193,7 @@ final class TwoCheckoutGateway implements PaymentGatewayInterface
             'Comment'  => $note !== '' ? mb_substr($note, 0, 255) : 'Refund approved by admin',
         ];
 
-        $http = HttpTransport::request(
+        $http = $this->send(
             'POST',
             PaymentApiUrls::fromFile()->twoCheckoutApiBase() . '/orders/' . rawurlencode($refNo) . '/refund/',
             [
@@ -198,10 +213,12 @@ final class TwoCheckoutGateway implements PaymentGatewayInterface
             throw new \RuntimeException('2Checkout refund failed: invalid response.');
         }
 
-        if (!empty($result['Code']) || !empty($result['Message'])) {
-            $detail = (string) ($result['Message'] ?? 'Unknown 2Checkout refund error');
-            if (!empty($result['Code'])) {
-                $detail .= ' (code: ' . $result['Code'] . ')';
+        $errorCode = $result['Code']    ?? $result['error_code'] ?? '';
+        $errorText = $result['Message'] ?? $result['message'] ?? '';
+        if ($http['status'] >= 400 || !empty($errorCode) || !empty($errorText)) {
+            $detail = (string) ($errorText ?: 'Unknown 2Checkout refund error');
+            if (!empty($errorCode)) {
+                $detail .= ' (code: ' . $errorCode . ')';
             }
             throw new \RuntimeException('2Checkout refund failed: ' . $detail);
         }
@@ -244,16 +261,22 @@ final class TwoCheckoutGateway implements PaymentGatewayInterface
         $refNo       = $data['refno']        ?? $data['RefNo'] ?? '';
         $orderNumber = $data['order_number'] ?? $data['MerchantOrderNo'] ?? '';
 
-        if ($refNo === '' || $orderNumber === '') {
+        $receivedHash = $data['md5_hash'] ?? $data['Md5Hash'] ?? '';
+        $total        = $data['total']    ?? $data['Total'] ?? '0';
+
+        // The body is attacker-controlled until the hash matches: "refno[]=x"
+        // arrives as an array and must not reach the string functions below.
+        if (!is_scalar($refNo) || !is_scalar($orderNumber) || !is_scalar($receivedHash) || !is_scalar($total)) {
             return null;
         }
 
-        $receivedHash = strtoupper($data['md5_hash'] ?? $data['Md5Hash'] ?? '');
-        if ($receivedHash === '') {
+        $refNo        = (string) $refNo;
+        $orderNumber  = (string) $orderNumber;
+        $receivedHash = strtoupper((string) $receivedHash);
+        if ($refNo === '' || $orderNumber === '' || $receivedHash === '') {
             return null;
         }
 
-        $total        = $data['total'] ?? $data['Total'] ?? '0';
         $expectedHash = strtoupper(md5($this->secretWord . $refNo . $orderNumber . $total));
 
         if (!hash_equals($expectedHash, $receivedHash)) {

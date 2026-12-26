@@ -415,6 +415,8 @@ class Coupon extends BaseEntity
             }
             $share              = $total * ($lineTotal / $base);
             $share              = Money::toFloat(Money::round2((string) $share));
+            // Rounded-up shares may exhaust the total before the last line.
+            $share              = min($share, max(0.0, round($total - $assigned, 2)));
             $allocation[$index] = $share;
             $assigned          += $share;
         }

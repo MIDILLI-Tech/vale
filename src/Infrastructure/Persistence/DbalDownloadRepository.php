@@ -6,9 +6,10 @@ namespace ValeApp\Infrastructure\Persistence;
 
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\ParameterType;
+use ValeApp\Domain\Shop\Port\DownloadClaimInterface;
 use ValeApp\Domain\Shop\Repository\DownloadRepositoryInterface;
 
-final class DbalDownloadRepository implements DownloadRepositoryInterface
+final class DbalDownloadRepository implements DownloadRepositoryInterface, DownloadClaimInterface
 {
     public function __construct(private readonly Connection $db)
     {
@@ -60,6 +61,18 @@ final class DbalDownloadRepository implements DownloadRepositoryInterface
             [$grantId],
             [ParameterType::INTEGER],
         );
+    }
+
+    public function claimDownload(int $grantId): bool
+    {
+        $affected = $this->db->executeStatement(
+            'UPDATE ' . VL_DB_PREFIX . 'order_downloads SET download_count = download_count + 1'
+            . ' WHERE id = ? AND (download_limit <= 0 OR download_count < download_limit)',
+            [$grantId],
+            [ParameterType::INTEGER],
+        );
+
+        return $affected > 0;
     }
 
     public function setRevoked(int $grantId, bool $revoked): void

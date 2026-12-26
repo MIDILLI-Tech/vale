@@ -198,6 +198,33 @@ final class SubscriptionTrialSweepTest extends TestCase
         );
     }
 
+    public function testAPayPalCancellationKeepsThePaidPeriod(): void
+    {
+        $row = ['gateway' => 'paypal', 'status' => 'cancelling', 'cancel_at_period_end' => 1];
+
+        self::assertTrue(SubscriptionService::keepsAccessUntilPeriodEnd($row + ['expires_at' => date('Y-m-d H:i:s', time() + 3600)]));
+        self::assertFalse(SubscriptionService::keepsAccessUntilPeriodEnd($row + ['expires_at' => date('Y-m-d H:i:s', time() - 3600)]));
+        self::assertFalse(SubscriptionService::keepsAccessUntilPeriodEnd(['status' => 'active'] + $row + ['expires_at' => '2999-01-01 00:00:00']));
+    }
+
+    public function testAMonthlyPeriodEndsOnTheLastDayOfAShorterMonth(): void
+    {
+        $add = new \ReflectionMethod(SubscriptionService::class, 'addMonths');
+
+        self::assertSame('2027-02-28 10:00', $add->invoke(null, new \DateTimeImmutable('2027-01-31 10:00'), 1)->format('Y-m-d H:i'));
+        self::assertSame('2029-02-28', $add->invoke(null, new \DateTimeImmutable('2028-02-29'), 12)->format('Y-m-d'));
+        self::assertSame('2027-05-15', $add->invoke(null, new \DateTimeImmutable('2027-04-15'), 1)->format('Y-m-d'));
+    }
+
+    public function testAPlanWithRunningSubscriptionsCannotBeDeleted(): void
+    {
+        [$userId, $plan] = $this->fixture();
+        $this->service()->createSubscription($userId, $plan, 'stripe', self::PAID_GATEWAY_ID);
+
+        $this->expectException(\DomainException::class);
+        $this->app->getContainer()->get(PlanRepositoryInterface::class)->delete((int) $plan->getId());
+    }
+
     private function service(): SubscriptionService
     {
         return $this->app->getContainer()->get(SubscriptionService::class);

@@ -75,6 +75,17 @@ final class DbalMembershipPlanRepository implements PlanRepositoryInterface
 
     public function delete(int $id): void
     {
+        // The foreign key would silently remove the subscriptions as well,
+        // while the payment providers keep charging the members.
+        $running = (int) $this->db->fetchOne(
+            'SELECT COUNT(*) FROM ' . VL_DB_PREFIX . "user_subscriptions WHERE plan_id = ? AND status NOT IN ('cancelled', 'expired', 'incomplete_expired')",
+            [$id],
+            [ParameterType::INTEGER],
+        );
+        if ($running > 0) {
+            throw new \DomainException('The plan still has running subscriptions.');
+        }
+
         $this->db->delete(VL_DB_PREFIX . 'membership_plans', ['id' => $id]);
     }
 }

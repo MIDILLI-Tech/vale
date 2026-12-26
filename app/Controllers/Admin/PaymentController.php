@@ -299,10 +299,10 @@ final class PaymentController
                 $this->settings->set('stripe_publishable_key', trim((string) $body['publishable_key']), 'payment');
             }
             if (!empty($body['secret_key']) && $body['secret_key'] !== '••••••••') {
-                $this->settings->set('stripe_secret_key', $body['secret_key'], 'payment');
+                $this->settings->set('stripe_secret_key', trim((string) $body['secret_key']), 'payment');
             }
             if (!empty($body['webhook_secret']) && $body['webhook_secret'] !== '••••••••') {
-                $this->settings->set('stripe_webhook_secret', $body['webhook_secret'], 'payment');
+                $this->settings->set('stripe_webhook_secret', trim((string) $body['webhook_secret']), 'payment');
             }
             if (array_key_exists('label', $body)) {
                 $this->settings->set('stripe_label', trim((string) $body['label']), 'payment');
@@ -319,7 +319,7 @@ final class PaymentController
                 $this->settings->set('paypal_client_id', trim((string) $body['client_id']), 'payment');
             }
             if (!empty($body['client_secret']) && $body['client_secret'] !== '••••••••') {
-                $this->settings->set('paypal_client_secret', $body['client_secret'], 'payment');
+                $this->settings->set('paypal_client_secret', trim((string) $body['client_secret']), 'payment');
             }
             if (array_key_exists('sandbox', $body)) {
                 $this->settings->set('paypal_sandbox', !empty($body['sandbox']) ? '1' : '0', 'payment');
@@ -334,7 +334,7 @@ final class PaymentController
             }
         } elseif ($provider === 'mollie') {
             if (!empty($body['api_key']) && $body['api_key'] !== '••••••••') {
-                $this->settings->set('mollie_api_key', $body['api_key'], 'payment');
+                $this->settings->set('mollie_api_key', trim((string) $body['api_key']), 'payment');
             }
             if (array_key_exists('sandbox', $body)) {
                 $this->settings->set('mollie_sandbox', !empty($body['sandbox']) ? '1' : '0', 'payment');
@@ -349,20 +349,20 @@ final class PaymentController
                 $this->settings->set('twocheckout_merchant_code', trim((string) $body['merchant_code']), 'payment');
             }
             if (!empty($body['api_secret']) && $body['api_secret'] !== '••••••••') {
-                $this->settings->set('twocheckout_api_secret', $body['api_secret'], 'payment');
+                $this->settings->set('twocheckout_api_secret', trim((string) $body['api_secret']), 'payment');
             }
             if (!empty($body['secret_key']) && $body['secret_key'] !== '••••••••') {
-                $this->settings->set('twocheckout_secret_key', $body['secret_key'], 'payment');
+                $this->settings->set('twocheckout_secret_key', trim((string) $body['secret_key']), 'payment');
             }
             if (array_key_exists('label', $body)) {
                 $this->settings->set('twocheckout_label', trim((string) $body['label']), 'payment');
             }
         } elseif ($provider === 'checkoutcom') {
             if (!empty($body['secret_key']) && $body['secret_key'] !== '••••••••') {
-                $this->settings->set('checkoutcom_secret_key', $body['secret_key'], 'payment');
+                $this->settings->set('checkoutcom_secret_key', trim((string) $body['secret_key']), 'payment');
             }
             if (!empty($body['webhook_secret']) && $body['webhook_secret'] !== '••••••••') {
-                $this->settings->set('checkoutcom_webhook_secret', $body['webhook_secret'], 'payment');
+                $this->settings->set('checkoutcom_webhook_secret', trim((string) $body['webhook_secret']), 'payment');
             }
             if (array_key_exists('sandbox', $body)) {
                 $this->settings->set('checkoutcom_sandbox', !empty($body['sandbox']) ? '1' : '0', 'payment');
@@ -396,6 +396,8 @@ final class PaymentController
     /** POST /admin/payment/test — save submitted credentials, then quick API connectivity check */
     public function test(Request $request, Response $response): Response
     {
+        $body = (array) $request->getParsedBody();
+
         try {
             return $this->runConnectionTest($request, $response);
         } catch (\Throwable $e) {
@@ -514,7 +516,8 @@ final class PaymentController
             }
         } elseif ($provider === 'twocheckout') {
             $merchantCode = $body['merchant_code'] ?? $this->settings->get('twocheckout_merchant_code', '');
-            $apiSecret    = $body['api_secret']    ?? $this->settings->get('twocheckout_api_secret', '');
+            $bodySecret   = trim((string) ($body['api_secret'] ?? ''));
+            $apiSecret    = ($bodySecret !== '' && $bodySecret !== '••••••••') ? $bodySecret : $this->settings->get('twocheckout_api_secret', '');
             if ($merchantCode && $apiSecret) {
                 $date   = gmdate('Y-m-d H:i:s');
                 $string = strlen($merchantCode) . $merchantCode . strlen($date) . $date;

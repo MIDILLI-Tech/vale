@@ -17,6 +17,7 @@ use ValeApp\Application\Shop\CouponValidator;
 use ValeApp\Application\Shop\DeliveryEstimateService;
 use ValeApp\Application\Shop\OrderStatusEffects;
 use ValeApp\Application\Shop\ReverseChargeCalculator;
+use ValeApp\Application\Shop\WithdrawalService;
 use ValeApp\Application\Webhook\OutboundWebhookService;
 use ValeApp\Domain\Form\Entity\Form;
 use ValeApp\Domain\Form\Entity\FormSubmission;
@@ -37,6 +38,7 @@ use ValeApp\Domain\Shop\Repository\ProductRepositoryInterface;
 use ValeApp\Domain\Shop\ValueObject\VatNumber;
 use ValeApp\Infrastructure\ExchangeRate\ExchangeRateService;
 use ValeApp\Infrastructure\Payment\Money;
+use ValeApp\Infrastructure\Payment\PaymentSettlement;
 use ValeApp\Infrastructure\Persistence\DbalSettingsRepository;
 use ValeApp\Infrastructure\Security\Encrypter;
 use ValeApp\Infrastructure\Security\IpAnonymizer;
@@ -92,6 +94,9 @@ final class CheckoutController
     private ?float $cachedFxRate          = null;
     private ?string $activeBillingCountry = null;
 
+    /** @var array<int, array<int, array<string, mixed>>> productId => variation rows of this request */
+    private array $variationCache = [];
+
     private function currentFxRate(): float
     {
         if ($this->cachedFxRate !== null) {
@@ -106,6 +111,40 @@ final class CheckoutController
         return $this->cachedFxRate;
     }
 
+    /** Sends guests to the login page when the shop only sells to registered customers. */
+    private function guestCheckoutRedirect(Response $response): ?Response
+    {
+        if ($this->settings->get('guest_checkout_enabled', '1') !== '0' || $this->session->get('user_id') !== null) {
+            return null;
+        }
+
+        $checkoutPrefix = (string) ($this->settings->get('routing_checkout_prefix', '/checkout') ?? '/checkout');
+        $this->session->set('redirect_after_login', site_url($checkoutPrefix));
+        $message = $this->translator !== null
+            ? $this->translator->get('Please log in to checkout.')
+            : 'Please log in to checkout.';
+        $this->session->flash('info', $message);
+
+        return $response->withHeader('Location', site_url('/login'))->withStatus(302);
+    }
+
+    /** Request values are strings, but "field[]=x" or JSON bodies can carry anything. */
+    private static function text(mixed $value): string
+    {
+        return is_scalar($value) ? trim((string) $value) : '';
+    }
+
+    private function settlement(): PaymentSettlement
+    {
+        return new PaymentSettlement(
+            $this->orders,
+            $this->products,
+            $this->events,
+            $this->coupons,
+            $this->orderLogs,
+        );
+    }
+
     /** GET /checkout */
     public function index(Request $request, Response $response): Response
     {
@@ -115,17 +154,9 @@ final class CheckoutController
             return $response->withHeader('Location', site_url($shopPrefix))->withStatus(302);
         }
 
-        // Guest checkout gate
-        $guestCheckout = $this->settings->get('guest_checkout_enabled', '1');
-        if ($guestCheckout === '0' && $this->session->get('user_id') === null) {
-            $checkoutPrefix = (string) ($this->settings->get('routing_checkout_prefix', '/checkout')
-                ?? '/checkout');
-            $this->session->set('redirect_after_login', site_url($checkoutPrefix));
-            $message = $this->translator !== null
-                ? $this->translator->get('Please log in to checkout.')
-                : 'Please log in to checkout.';
-            $this->session->flash('info', $message);
-            return $response->withHeader('Location', site_url('/login'))->withStatus(302);
+        $loginRedirect = $this->guestCheckoutRedirect($response);
+        if ($loginRedirect !== null) {
+            return $loginRedirect;
         }
 
         [$items, $subtotal]         = $this->resolveCartItems($cartItems);
@@ -425,7 +456,17 @@ final class CheckoutController
             return $response->withHeader('Location', site_url($shopPrefix))->withStatus(302);
         }
 
+        $loginRedirect = $this->guestCheckoutRedirect($response);
+        if ($loginRedirect !== null) {
+            return $loginRedirect;
+        }
+
         [$items, $subtotal] = $this->resolveCartItems($cartItems);
+        if ($items === []) {
+            // Every product is gone or unavailable: an order without items
+            // would total zero and complete as a free order.
+            return $response->withHeader('Location', $this->cartUrl())->withStatus(302);
+        }
 
         // Membership access control — same guard as GET /checkout, so a direct
         // POST can never create an order for a restricted product.
@@ -447,7 +488,13 @@ final class CheckoutController
             }
         }
 
-        $body             = (array) $request->getParsedBody();
+        // The form has no nested fields; an array would only cause a TypeError.
+        $body = array_filter((array) $request->getParsedBody(), 'is_scalar');
+        foreach (['email', 'country', 'note', 'coupon_code', 'payment_method'] as $textField) {
+            if (isset($body[$textField]) && !is_string($body[$textField])) {
+                $body[$textField] = self::text($body[$textField]);
+            }
+        }
         $checkoutForm     = $this->getSelectedCheckoutForm();
         $checkoutFields   = $this->filterCheckoutExtraFields($this->normalizeCheckoutFormFields($checkoutForm));
         $checkoutRequired = $this->checkoutRequiredMap();
@@ -809,7 +856,7 @@ final class CheckoutController
         } elseif ($hasPhysicalItems) {
             $order->setShippingAddress($billing);
         }
-        $order->setSubtotal($subtotal);
+        $order->setSubtotal(round($subtotal, 2));
         $order->setShipping($shipping);
         $order->setCurrency($this->activeOrderCurrency());
         $order->setCustomerNote(!empty($body['note']) ? trim($body['note']) : null);
@@ -886,8 +933,18 @@ final class CheckoutController
         $order->setBilling($billing);
 
         $order->setTax($taxBreakdown['total']);
-        $total = max(0.0, $subtotal + $shipping - $discount);
+        // Same rounding as the stored parts: total = subtotal + shipping - discount.
+        $total = round(max(0.0, $order->getSubtotal() + $order->getShipping() - $order->getDiscount()), 2);
         $order->setTotal($total);
+
+        $gateway = $this->resolveCheckoutGateway($body);
+        if ($gateway === null && $total > 0) {
+            if ($order->getCouponCode() !== null) {
+                $this->coupons->decrementUses((int) $coupon->getId());
+            }
+            $this->session->set('flash_error', $this->translator->get('Payment method not configured.'));
+            return $response->withHeader('Location', $this->checkoutUrl())->withStatus(302);
+        }
 
         $companyName = trim((string) ($body['company_name'] ?? ''));
         if (
@@ -996,23 +1053,7 @@ final class CheckoutController
         // Persist selected checkout form data as a real form submission for admin reporting.
         $this->persistCheckoutFormSubmission($request, $order, $checkoutForm, $body, $checkoutFields);
 
-        // Only allow gateways that are currently enabled — a stale form or a
-        // hand-crafted POST must not resurrect a disabled provider.
-        $enabledGateways = [
-            'stripe'       => $this->settings->bool('stripe_enabled', false),
-            'paypal'       => $this->settings->bool('paypal_enabled', false),
-            'mollie'       => $this->settings->bool('mollie_enabled', false),
-            'twocheckout'  => $this->settings->bool('twocheckout_enabled', false),
-            'checkoutcom'  => $this->settings->bool('checkoutcom_enabled', false),
-            'banktransfer' => $this->settings->bool('banktransfer_enabled', false),
-        ];
-        $requestedGateway = (string) ($body['payment_method'] ?? '');
-        if ($requestedGateway !== '' && ($enabledGateways[$requestedGateway] ?? false)) {
-            $gateway = $requestedGateway;
-        } else {
-            $defaultGateway = (string) $this->settings->get('payment_active_gateway', 'stripe');
-            $gateway        = ($enabledGateways[$defaultGateway] ?? false) ? $defaultGateway : $requestedGateway;
-        }
+        $gateway ??= 'free';
         $order->setPaymentMethod($gateway);
         $this->orders->save($order);
         $this->orderLogs?->add(
@@ -1062,6 +1103,7 @@ final class CheckoutController
         // Delegate to payment gateway
         $gw = $this->getGateway($gateway);
         if ($gw === null) {
+            $this->settlement()->returnCoupon($order);
             $this->session->set('flash_error', $this->translator->get('Payment method not configured.'));
             return $response->withHeader('Location', $this->checkoutUrl())->withStatus(302);
         }
@@ -1075,39 +1117,110 @@ final class CheckoutController
                 $order->getOrderNumber(),
                 $e->getMessage()
             ));
-            $this->session->set('flash_error', $this->translator->get('Payment initialization failed: :message', [':message' => htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8')]));
+            // Provider messages carry account details (key fragments, request
+            // ids); customers get a neutral text, the log keeps the cause.
+            $this->settlement()->returnCoupon($order);
+            $this->session->set('flash_error', $this->translator->get('Payment initialization failed: :message', [
+                ':message' => $this->translator->get('Something went wrong on our end. Please try again later.'),
+            ]));
             return $response->withHeader('Location', $this->checkoutUrl())->withStatus(302);
         }
 
         if (!empty($paymentData['redirect_url'])) {
             // External redirect gateway (PayPal, Mollie, Checkout.com, etc.)
-            $this->session->set('pending_payment_id', $paymentData['payment_id'] ?? '');
-            if ($gateway === 'checkoutcom') {
-                $this->session->set('checkoutcom_link_id', $paymentData['payment_id'] ?? '');
-                $this->session->set('checkoutcom_link_order', $order->getOrderNumber());
-            }
+            $this->rememberPendingPayment($order, $gateway, (string) ($paymentData['payment_id'] ?? ''));
             return $response->withHeader('Location', $paymentData['redirect_url'])->withStatus(302);
         }
 
         if (empty($paymentData['client_secret'])) {
+            $this->settlement()->returnCoupon($order);
             $this->session->set('flash_error', $this->translator->get('Payment initialization failed: no redirect URL and no client secret returned from gateway.'));
             return $response->withHeader('Location', $this->checkoutUrl())->withStatus(302);
         }
 
         // Stripe: go to embedded payment page
+        $this->rememberPendingPayment($order, $gateway, (string) ($paymentData['payment_id'] ?? ''));
         $this->session->set('stripe_client_secret', $paymentData['client_secret'] ?? '');
         $this->session->set('stripe_payment_id', $paymentData['payment_id'] ?? '');
 
         return $response->withHeader('Location', $this->checkoutUrl('/payment'))->withStatus(302);
     }
 
+    /**
+     * Only gateways that are currently enabled are accepted — a stale form or
+     * a hand-crafted POST must not resurrect a disabled provider.
+     *
+     * @param array<string, mixed> $body
+     */
+    private function resolveCheckoutGateway(array $body): ?string
+    {
+        $default = (string) $this->settings->get('payment_active_gateway', 'stripe');
+        foreach ([self::text($body['payment_method'] ?? ''), $default] as $gateway) {
+            if (
+                in_array($gateway, ['stripe', 'paypal', 'mollie', 'twocheckout', 'checkoutcom', 'banktransfer'], true)
+                && $this->settings->bool($gateway . '_enabled', false)
+            ) {
+                return $gateway;
+            }
+        }
+
+        return null;
+    }
+
+    /** Remember which order the provider payment was created for (checked on return). */
+    private function rememberPendingPayment(Order $order, string $gateway, string $paymentId): void
+    {
+        $this->session->set('pending_payment_id', $paymentId);
+        $this->session->set('pending_payment_order', $order->getOrderNumber());
+        if ($gateway === 'checkoutcom') {
+            $this->session->set('checkoutcom_link_id', $paymentId);
+            $this->session->set('checkoutcom_link_order', $order->getOrderNumber());
+        }
+    }
+
+    /**
+     * Confirm a payment on the customer's return. The payment id may come from
+     * the query string, so the gateway has to name this order, or the payment
+     * must have been created for it in this session.
+     */
+    private function confirmReturnedPayment(Order $order, string $gateway, string $paymentId): bool
+    {
+        $gw = $this->getGateway($gateway);
+        if ($gw === null || $paymentId === '') {
+            return false;
+        }
+
+        $result = $gw->verifyPayment($paymentId);
+        if ($result['status'] !== 'paid') {
+            return false;
+        }
+
+        $placeholders = [':transaction' => $result['transaction_id']];
+        $logMessage   = match ($gateway) {
+            'stripe'      => $this->translator->get('Stripe payment confirmed. Transaction: :transaction', $placeholders),
+            'paypal'      => $this->translator->get('PayPal payment confirmed. Transaction: :transaction', $placeholders),
+            'checkoutcom' => $this->translator->get('Checkout.com payment confirmed. Transaction: :transaction', $placeholders),
+            default       => ucfirst($gateway) . ' payment confirmed. Transaction: ' . $result['transaction_id'],
+        };
+
+        $boundToOrder = (string) ($this->session->get('pending_payment_order', '') ?? '') === $order->getOrderNumber()
+            && (string) ($this->session->get('pending_payment_id', '') ?? '')             === $paymentId;
+
+        return $this->settlement()->settle(
+            $order,
+            $result,
+            $logMessage,
+            $boundToOrder,
+        );
+    }
+
     /** POST /checkout/apply-coupon — AJAX coupon validation */
     public function applyCoupon(Request $request, Response $response): Response
     {
         $body                               = (array) json_decode((string) $request->getBody(), true);
-        $code                               = strtoupper(trim($body['code'] ?? ''));
+        $code                               = strtoupper(self::text($body['code'] ?? ''));
         $subtotal                           = (float) ($body['subtotal'] ?? 0);
-        $email                              = strtolower(trim($body['email'] ?? ''));
+        $email                              = strtolower(self::text($body['email'] ?? ''));
         $country                            = strtoupper(trim((string) ($body['country'] ?? '')));
         $shippingCountry                    = strtoupper(trim((string) ($body['shipping_country'] ?? $country)));
         $cartItems                          = $this->session->get('cart', []);
@@ -1338,7 +1451,10 @@ final class CheckoutController
             return $response->withHeader('Location', $this->checkoutUrl())->withStatus(302);
         }
 
-        $order     = $this->orders->findById((int) $orderId);
+        $order = $this->orders->findById((int) $orderId);
+        if ($order === null) {
+            return $response->withHeader('Location', $this->checkoutUrl())->withStatus(302);
+        }
         $stripeKey = $this->settings->get('stripe_publishable_key', '');
 
         return $this->twig->render($response, 'shop/checkout-payment.twig', [
@@ -1353,7 +1469,7 @@ final class CheckoutController
     public function success(Request $request, Response $response): Response
     {
         $params      = $request->getQueryParams();
-        $orderNumber = (string) ($params['order'] ?? $this->session->get('pending_order_number', ''));
+        $orderNumber = self::text($params['order'] ?? $this->session->get('pending_order_number', ''));
         $order       = $orderNumber ? $this->orders->findByOrderNumber($orderNumber) : null;
         $justPaid    = false;
         $shopPrefix  = $this->settings->get('routing_shop_prefix', '/shop');
@@ -1402,23 +1518,24 @@ final class CheckoutController
                 $this->session->set('pending_order_number', null);
 
                 $body         = $request->getParsedBody();
-                $email        = trim((string) ($body['email'] ?? ''));
+                $email        = self::text($body['email'] ?? '');
                 $billingEmail = trim((string) ($order->getBilling()['email'] ?? ''));
 
-                if (strcasecmp($email, $billingEmail) !== 0) {
-                    return $this->twig->render($response->withStatus(422), 'shop/order-success-verify.twig', [
-                        'order_number' => $orderNumber,
-                        'error'        => 'The email address does not match this order.',
-                        'captcha'      => $this->buildCaptchaData('login_captcha_type'),
-                        'old_email'    => $email,
-                    ]);
-                }
-
+                // Captcha first: otherwise this form tells bots which address ordered.
                 $captchaError = $this->validateCaptcha($body, 'login_captcha_type');
                 if ($captchaError !== null) {
                     return $this->twig->render($response->withStatus(422), 'shop/order-success-verify.twig', [
                         'order_number' => $orderNumber,
                         'error'        => $captchaError,
+                        'captcha'      => $this->buildCaptchaData('login_captcha_type'),
+                        'old_email'    => $email,
+                    ]);
+                }
+
+                if ($billingEmail === '' || strcasecmp($email, $billingEmail) !== 0) {
+                    return $this->twig->render($response->withStatus(422), 'shop/order-success-verify.twig', [
+                        'order_number' => $orderNumber,
+                        'error'        => 'The email address does not match this order.',
                         'captcha'      => $this->buildCaptchaData('login_captcha_type'),
                         'old_email'    => $email,
                     ]);
@@ -1437,7 +1554,7 @@ final class CheckoutController
             }
         }
 
-        $explicitOrder = (string) ($params['order'] ?? '');
+        $explicitOrder = self::text($params['order'] ?? '');
         if ($explicitOrder === '') {
             $shownOrderNumber = (string) ($this->session->get('checkout_success_order_number', '') ?? '');
             if ($shownOrderNumber !== '' && $shownOrderNumber === $orderNumber) {
@@ -1445,114 +1562,34 @@ final class CheckoutController
             }
         }
 
-        // For Stripe: confirm the payment intent if passed
-        if (!empty($params['payment_intent'])) {
-            $gw = $this->getGateway('stripe');
-            if ($gw !== null && $order !== null && !$justPaid) {
-                try {
-                    $result = $gw->verifyPayment($params['payment_intent']);
-                    if ($result['status'] === 'paid' && $order->getStatus() !== 'processing') {
-                        $status = $order->isAllItemsDigital($this->products) ? 'completed' : 'processing';
-                        $order->setStatus($status);
-                        $order->setTransactionId($result['transaction_id']);
-                        $order->setPaidAt(new \DateTimeImmutable());
-                        $this->orders->save($order);
-                        $this->orderLogs?->add(
-                            $order->getId(),
-                            'payment_received',
-                            $this->translator->get('Stripe payment confirmed. Transaction: :transaction', [':transaction' => $result['transaction_id']])
-                        );
-                        $this->events->doAction('order.paid', $order);
-                        $justPaid = true;
-                    }
-                } catch (\Throwable $e) {
-                    $this->session->set('flash_error', $this->translator->get('Stripe verification failed: :message', [':message' => htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8')]));
-                }
-            }
-        }
-
-        // For PayPal: token + PayerID in query string
-        if (!empty($params['token']) && !empty($params['PayerID'])) {
-            $gw = $this->getGateway('paypal');
-            if ($gw !== null && $order !== null && !$justPaid) {
-                try {
-                    $result = $gw->verifyPayment($params['token']);
-                    if ($result['status'] === 'paid') {
-                        $status = $order->isAllItemsDigital($this->products) ? 'completed' : 'processing';
-                        $order->setStatus($status);
-                        $order->setTransactionId($result['transaction_id']);
-                        $order->setPaidAt(new \DateTimeImmutable());
-                        $this->orders->save($order);
-                        $this->orderLogs?->add(
-                            $order->getId(),
-                            'payment_received',
-                            $this->translator->get('PayPal payment confirmed. Transaction: :transaction', [':transaction' => $result['transaction_id']])
-                        );
-                        $this->events->doAction('order.paid', $order);
-                        $justPaid = true;
-                    }
-                } catch (\Throwable) {
-                }
-            }
-        }
-
-        // For Checkout.com: link ID stored in session during place(), bound to
-        // the order it was created for — a stale key from a previous order in
-        // the same session must never mark a different order as paid.
-        $ckoLinkId    = (string) ($this->session->get('checkoutcom_link_id', '') ?? '');
+        // Stripe passes the payment intent, PayPal its token, in the query
+        // string. Checkout.com, Mollie and 2Checkout return without any id, so
+        // theirs comes from the session that created the payment.
+        $returned     = null;
+        $stripeIntent = self::text($params['payment_intent'] ?? '');
+        $paypalToken  = self::text($params['token'] ?? '');
+        $method       = (string) $order->getPaymentMethod();
         $ckoLinkOrder = (string) ($this->session->get('checkoutcom_link_order', '') ?? '');
-        if (
-            $ckoLinkId !== '' && $order !== null && !$justPaid
-                              && $order->getPaymentMethod() === 'checkoutcom'
-                              && $ckoLinkOrder !== ''
-                              && $ckoLinkOrder === $orderNumber
-        ) {
-            $gw = $this->getGateway('checkoutcom');
-            if ($gw !== null) {
-                try {
-                    $result = $gw->verifyPayment($ckoLinkId);
-                    if ($result['status'] === 'paid' && $order->getStatus() !== 'processing') {
-                        $status = $order->isAllItemsDigital($this->products) ? 'completed' : 'processing';
-                        $order->setStatus($status);
-                        $order->setTransactionId($result['transaction_id']);
-                        $order->setPaidAt(new \DateTimeImmutable());
-                        $this->orders->save($order);
-                        $this->orderLogs?->add(
-                            $order->getId(),
-                            'payment_received',
-                            $this->translator->get('Checkout.com payment confirmed. Transaction: :transaction', [':transaction' => $result['transaction_id']])
-                        );
-                        $this->events->doAction('order.paid', $order);
-                        $justPaid = true;
-                    }
-                } catch (\Throwable) {
-                }
-            }
+        if ($stripeIntent !== '') {
+            $returned = ['stripe', $stripeIntent];
+        } elseif ($paypalToken !== '' && !empty($params['PayerID'])) {
+            $returned = ['paypal', $paypalToken];
+        } elseif ($method === 'checkoutcom' && $ckoLinkOrder === $orderNumber) {
+            $returned = ['checkoutcom', (string) ($this->session->get('checkoutcom_link_id', '') ?? '')];
+        } elseif (in_array($method, ['mollie', 'twocheckout'], true)) {
+            $returned = [$method, (string) ($this->session->get('pending_payment_id', '') ?? '')];
         }
 
-        // For Mollie / 2Checkout: verify on return using pending_payment_id stored in session
-        $pendingPaymentId = (string) ($this->session->get('pending_payment_id', '') ?? '');
-        $paymentMethod    = $order?->getPaymentMethod() ?? '';
-        if ($pendingPaymentId !== '' && $order !== null && !$justPaid && in_array($paymentMethod, ['mollie', 'twocheckout'], true)) {
-            $gw = $this->getGateway($paymentMethod);
-            if ($gw !== null) {
-                try {
-                    $result = $gw->verifyPayment($pendingPaymentId);
-                    if ($result['status'] === 'paid' && $order->getStatus() !== 'processing') {
-                        $status = $order->isAllItemsDigital($this->products) ? 'completed' : 'processing';
-                        $order->setStatus($status);
-                        $order->setTransactionId($result['transaction_id']);
-                        $order->setPaidAt(new \DateTimeImmutable());
-                        $this->orders->save($order);
-                        $this->orderLogs?->add(
-                            $order->getId(),
-                            'payment_received',
-                            ucfirst($paymentMethod) . ' payment confirmed. Transaction: ' . $result['transaction_id']
-                        );
-                        $this->events->doAction('order.paid', $order);
-                        $justPaid = true;
-                    }
-                } catch (\Throwable) {
+        if ($returned !== null) {
+            try {
+                $justPaid = $this->confirmReturnedPayment($order, ...$returned);
+            } catch (\Throwable $e) {
+                error_log('[Checkout] ' . $returned[0] . ' verification failed for order '
+                    . $orderNumber . ': ' . $e->getMessage());
+                if ($returned[0] === 'stripe') {
+                    $this->session->set('flash_error', $this->translator->get('Stripe verification failed: :message', [
+                        ':message' => $this->translator->get('Something went wrong on our end. Please try again later.'),
+                    ]));
                 }
             }
         }
@@ -1576,6 +1613,7 @@ final class CheckoutController
         $this->session->set('pending_order_number', null);
         $this->session->set('stripe_client_secret', null);
         $this->session->set('pending_payment_id', null);
+        $this->session->set('pending_payment_order', null);
         $this->session->set('checkoutcom_link_id', null);
         $this->session->set('checkoutcom_link_order', null);
         $this->twig->getEnvironment()->addGlobal('cart_count', 0);
@@ -2135,15 +2173,15 @@ final class CheckoutController
         }
 
         // Already paid — show success page
-        if (in_array($order->getStatus(), ['processing', 'completed', 'shipped'], true)) {
+        if (in_array($order->getStatus(), [...OrderStatus::PAID, OrderStatus::REFUND_REQUESTED, OrderStatus::REFUND_REJECTED], true)) {
             return $response->withHeader(
                 'Location',
                 $this->checkoutUrl('/success', ['order' => $order->getOrderNumber()])
             )->withStatus(302);
         }
 
-        // Cancelled orders cannot be resumed
-        if ($order->getStatus() === 'cancelled') {
+        // Cancelled and refunded orders cannot be paid again
+        if (OrderStatus::isReversal($order->getStatus())) {
             return $this->twig->render($response->withStatus(410), 'errors/404.twig', []);
         }
 
@@ -2176,7 +2214,7 @@ final class CheckoutController
         $this->session->set('pending_order_number', $order->getOrderNumber());
 
         if (!empty($paymentData['redirect_url'])) {
-            $this->session->set('pending_payment_id', $paymentData['payment_id'] ?? '');
+            $this->rememberPendingPayment($order, $gateway, (string) ($paymentData['payment_id'] ?? ''));
             return $response->withHeader('Location', $paymentData['redirect_url'])->withStatus(302);
         }
 
@@ -2185,6 +2223,7 @@ final class CheckoutController
             return $this->twig->render($response->withStatus(500), 'errors/500.twig', []);
         }
 
+        $this->rememberPendingPayment($order, $gateway, (string) ($paymentData['payment_id'] ?? ''));
         $this->session->set('stripe_client_secret', $paymentData['client_secret']);
         $this->session->set('stripe_payment_id', $paymentData['payment_id'] ?? '');
 
@@ -2303,29 +2342,14 @@ final class CheckoutController
         $orderId = $this->session->get('pending_order_id');
         if ($orderId) {
             $order = $this->orders->findById((int) $orderId);
-            if ($order && $order->getStatus() === 'pending') {
+            if ($order !== null) {
                 // Mark as failed (not cancelled) so the customer can retry payment
                 // via the admin-generated payment link or by placing a new order.
-                $order->setStatus('failed');
-                $this->orders->save($order);
-                $this->orderLogs?->add(
-                    $order->getId(),
+                $this->settlement()->fail(
+                    $order,
                     'status_changed',
-                    $this->translator->get('Payment not completed - customer left the payment page.')
+                    $this->translator->get('Payment not completed - customer left the payment page.'),
                 );
-
-                // Return the coupon use — nothing was purchased. The atomic
-                // claim makes this idempotent against a gateway "payment
-                // failed" event or an admin-side status change.
-                $couponCode = $order->getCouponCode();
-                if ($couponCode !== null && $couponCode !== ''
-                                         && $this->orders->claimCouponReturn((int) $order->getId())
-                ) {
-                    $coupon = $this->coupons->findByCode((string) $couponCode);
-                    if ($coupon !== null) {
-                        $this->coupons->decrementUses((int) $coupon->getId());
-                    }
-                }
             }
         }
 
@@ -2371,9 +2395,9 @@ final class CheckoutController
         }
 
         // 3. Accept-Language fallback: "de-DE,de;q=0.9,en;q=0.8" -> "DE"
-        $acceptLang = (string) ($headers['HTTP_ACCEPT_LANGUAGE'] ?? '');
-        if ($acceptLang) {
-            if (preg_match('/[a-z]{2}-([A-Z]{2})/i', $acceptLang, $m)) {
+        $acceptLang = $request->getHeaderLine('Accept-Language');
+        if ($acceptLang !== '') {
+            if (preg_match('/\b[a-z]{2}-([A-Z]{2})\b/i', $acceptLang, $m)) {
                 return strtoupper($m[1]);
             }
         }
@@ -2552,7 +2576,7 @@ final class CheckoutController
                 $globalRate = $this->getWeightBasedRate($globalWeight);
                 break;
             case 'highest_item_rate':
-                $globalRate = $this->getHighestItemRate($items);
+                $globalRate = $this->getHighestItemRate($items, $billingCountry);
                 break;
             case 'flat_rate':
             default:
@@ -2805,7 +2829,7 @@ final class CheckoutController
         return null;
     }
 
-    private function getHighestItemRate(array $items): float
+    private function getHighestItemRate(array $items, ?string $billingCountry): float
     {
         $ratesJson = $this->settings->get('shipping_weight_rates', '[]') ?? '[]';
         $rates     = json_decode($ratesJson, true);
@@ -2819,8 +2843,9 @@ final class CheckoutController
         $maxRate     = 0.0;
 
         foreach ($items as $item) {
-            $product = $item['product'];
-            if ($product->getShippingClass() !== 'use_global') {
+            $product   = $item['product'];
+            [$shClass] = $this->resolveEffectiveShipping($item, $billingCountry);
+            if (in_array($shClass, ['free', 'digital', 'do_not_ship', 'custom'], true)) {
                 continue;
             }
 
@@ -2850,15 +2875,21 @@ final class CheckoutController
         $subtotal = 0.0;
         foreach ($cart as $cartKey => $data) {
             $qty           = is_array($data) ? (int) ($data['qty'] ?? 1) : (int) $data;
-            $customAttrs   = is_array($data) ? ($data['custom'] ?? []) : [];
+            $customAttrs   = is_array($data) && is_array($data['custom'] ?? null) ? $data['custom'] : [];
             $selectedAttrs = is_array($data) ? ($data['selected'] ?? []) : [];
+
+            // The cart can come from the customer's own cookie: a negative
+            // quantity would subtract from the total of the other lines.
+            if ($qty < 1) {
+                continue;
+            }
 
             $parts       = explode('_', (string) $cartKey, 2);
             $productId   = (int) $parts[0];
             $variationId = isset($parts[1]) ? (int) $parts[1] : 0;
 
             $product = $this->products->findById($productId);
-            if ($product === null) {
+            if ($product === null || in_array($product->getStatus(), ['draft', 'scheduled', 'trash'], true)) {
                 continue;
             }
 
@@ -2867,7 +2898,7 @@ final class CheckoutController
             $variationRow  = null;
 
             if ($variationId > 0) {
-                $variations = $this->products->findVariationsByProductId($productId);
+                $variations = $this->variationRows($productId);
                 foreach ($variations as $v) {
                     if ((int) $v['id'] === $variationId) {
                         $variationRow  = $v;
@@ -3345,13 +3376,18 @@ final class CheckoutController
     /** @return array<string,mixed>|null */
     private function findVariationRow(int $productId, int $variationId): ?array
     {
-        $rows = $this->products->findVariationsByProductId($productId);
-        foreach ($rows as $row) {
+        foreach ($this->variationRows($productId) as $row) {
             if ((int) ($row['id'] ?? 0) === $variationId) {
                 return $row;
             }
         }
         return null;
+    }
+
+    /** @return array<int, array<string, mixed>> */
+    private function variationRows(int $productId): array
+    {
+        return $this->variationCache[$productId] ??= $this->products->findVariationsByProductId($productId);
     }
 
     /** @param array<string,mixed> $variation */
@@ -3450,22 +3486,18 @@ final class CheckoutController
         $country = strtoupper(trim((string) ($billing['country'] ?? '')));
 
         $productIds   = [];
-        $variationIds = [];
-        foreach ($order->getItems() as $item) {
-            $productIds[]   = (int) ($item['product_id'] ?? 0);
-            $variationIds[] = (int) ($item['variation_id'] ?? 0);
-        }
-
-        $products    = [];
-        foreach (array_unique(array_filter($productIds)) as $id) {
-            $product = $this->products->findById($id);
-            if ($product !== null) {
-                $products[$id] = $product;
-            }
-        }
-
         $variationMap = [];
-        foreach ($this->products->findVariationsByProductIds(array_unique(array_filter($variationIds))) as $rows) {
+        foreach ($order->getItems() as $item) {
+            $productIds[] = (int) ($item['product_id'] ?? 0);
+        }
+        $productIds = array_values(array_unique(array_filter($productIds)));
+
+        $products = [];
+        foreach ($productIds === [] ? [] : $this->products->findByIds($productIds) as $product) {
+            $products[(int) $product->getId()] = $product;
+        }
+
+        foreach ($productIds === [] ? [] : $this->products->findVariationsByProductIds($productIds) as $rows) {
             foreach ($rows as $row) {
                 $variationMap[(int) ($row['id'] ?? 0)] = $row;
             }
@@ -3822,23 +3854,27 @@ final class CheckoutController
         }
 
         $status = $order->getStatus();
-        if (in_array($status, ['cancelled', 'refunded', 'refund_requested'], true)) {
+        // Unpaid orders have nothing to refund, and a refund status would make
+        // the payment that is still under way unassignable.
+        if (in_array($status, ['pending', 'failed', 'cancelled', 'refunded', 'refund_requested'], true)) {
             return false;
         }
 
-        $createdAt = $order->getCreatedAt();
-        if ($createdAt === null) {
-            return false;
-        }
-
-        $days     = max(1, (int) ($this->settings->get('refund_period_days', '14') ?? '14'));
-        $deadline = $createdAt->modify('+' . $days . ' days');
-        if ($deadline < new \DateTimeImmutable()) {
+        $deadline = $this->refundDeadline($order);
+        if ($deadline === null || $deadline < new \DateTimeImmutable()) {
             return false;
         }
 
         $summary = $this->analyzeOrderRefundability($order);
         return !$summary['all_non_refundable'];
+    }
+
+    /** The period starts with the delivery, not with the order (CRD Art. 9). */
+    private function refundDeadline(Order $order): ?\DateTimeImmutable
+    {
+        $start = $order->getDeliveredAt() ?? $order->getPaidAt() ?? $order->getCreatedAt();
+
+        return $start !== null ? WithdrawalService::periodEnd($start, $this->refundPeriodDays()) : null;
     }
 
     /** @return array{status:string,reason:?string,requested_at:?string,deadline:?string} */
@@ -3864,8 +3900,7 @@ final class CheckoutController
             }
         }
 
-        $days     = max(1, (int) ($this->settings->get('refund_period_days', '14') ?? '14'));
-        $deadline = $order->getCreatedAt()?->modify('+' . $days . ' days')->format('Y-m-d H:i');
+        $deadline = $this->refundDeadline($order)?->format('Y-m-d H:i');
 
         $nonRefundableSummary = $this->analyzeOrderRefundability($order);
 

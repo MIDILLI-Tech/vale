@@ -72,6 +72,9 @@ final class DbalCouponRepository implements CouponRepositoryInterface
             $this->db->insert(VL_DB_PREFIX . 'coupons', $data);
             $coupon->setId((int) $this->db->lastInsertId());
         } else {
+            // Uses are counted atomically elsewhere; writing back the loaded
+            // value would undo redemptions made since the form was opened.
+            unset($data['uses_count']);
             $this->db->update(VL_DB_PREFIX . 'coupons', $data, ['id' => $coupon->getId()]);
         }
 
@@ -124,9 +127,12 @@ final class DbalCouponRepository implements CouponRepositoryInterface
         }
 
         $rows   = $this->db->fetchAllAssociative(
-            'SELECT user_id, billing FROM ' . VL_DB_PREFIX . 'orders WHERE coupon_code = ?',
+            'SELECT user_id, billing, coupon_returned FROM ' . VL_DB_PREFIX . 'orders WHERE coupon_code = ?',
             [$couponCode],
         );
+        // A use that went back to the coupon (payment failed, order cancelled)
+        // no longer counts against the customer's own limit either.
+        $rows = array_values(array_filter($rows, static fn (array $row): bool => empty($row['coupon_returned'])));
         if ($rows === []) {
             return 0;
         }

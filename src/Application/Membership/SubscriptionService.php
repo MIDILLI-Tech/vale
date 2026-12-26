@@ -11,12 +11,16 @@ use ValeApp\Domain\Membership\Entity\MembershipPlan;
 use ValeApp\Domain\Membership\Repository\PlanRepositoryInterface;
 use ValeApp\Domain\Newsletter\Entity\Subscriber;
 use ValeApp\Domain\Newsletter\Repository\SubscriberRepositoryInterface;
+use ValeApp\Infrastructure\Payment\Money;
 use ValeApp\Infrastructure\Payment\PayPalGateway;
 use ValeApp\Infrastructure\Payment\StripeGateway;
 
 final class SubscriptionService
 {
     private const PAYPAL_CANCEL_LEAD_HOURS = 24;
+
+    /** Gateway reference prefix of one-time ("life-time") memberships. */
+    public const string LIFETIME_PREFIX = 'LIFETIME-';
 
     public function __construct(
         private readonly Connection $db,
@@ -36,6 +40,12 @@ final class SubscriptionService
         string $status = 'active',
         ?\DateTimeImmutable $trialEndsAt = null,
     ): int {
+        // The webhook and the browser return both register the same signup.
+        $existing = $gatewaySubscriptionId !== '' ? $this->findByGatewayId($gatewaySubscriptionId) : null;
+        if ($existing !== null) {
+            return (int) $existing['id'];
+        }
+
         $now = new \DateTimeImmutable();
 
         $expiresAt = match (true) {
@@ -72,11 +82,218 @@ final class SubscriptionService
         return match ($plan->getInterval()) {
             'day', 'daily'       => $from->modify('+1 day'),
             'week', 'weekly'     => $from->modify('+1 week'),
-            'month', 'monthly'   => $from->modify('+1 month'),
-            'year', 'yearly'     => $from->modify('+1 year'),
+            'month', 'monthly'   => self::addMonths($from, 1),
+            'year', 'yearly'     => self::addMonths($from, 12),
             'one_time'           => null,
             default              => null,
         };
+    }
+
+    /**
+     * Gateways bill a subscription started on the 31st on the last day of
+     * shorter months; "+1 month" would overflow into the month after.
+     */
+    private static function addMonths(\DateTimeImmutable $from, int $months): \DateTimeImmutable
+    {
+        $target = $from->modify('first day of this month')->modify('+' . $months . ' months');
+
+        return $target->setDate(
+            (int) $target->format('Y'),
+            (int) $target->format('n'),
+            min((int) $from->format('j'), (int) $target->format('t')),
+        );
+    }
+
+    /**
+     * A recurring charge was collected: start the period it pays for.
+     *
+     * The charge may arrive shortly before the locally stored period end, or
+     * after the trial sweep / a failed attempt already took the access away.
+     */
+    public function renewAfterCharge(string $gatewaySubscriptionId): void
+    {
+        $row = $this->findByGatewayId($gatewaySubscriptionId);
+        if ($row === null) {
+            return;
+        }
+
+        $status  = (string) $row['status'];
+        $revived = $status === 'past_due'
+            || ($status === 'expired' && empty($row['cancel_at_period_end']) && empty($row['pending_plan_id']));
+        if ($revived) {
+            $this->updateSubscriptionStatus($gatewaySubscriptionId, 'active');
+        }
+
+        $plan = $this->plans->findById((int) $row['plan_id']);
+        if ($plan === null) {
+            return;
+        }
+
+        $now     = new \DateTimeImmutable();
+        $current = !empty($row['expires_at']) ? new \DateTimeImmutable((string) $row['expires_at']) : null;
+        $early   = in_array($plan->getInterval(), ['day', 'daily'], true) ? '+12 hours' : '+3 days';
+        $isEarly = $current !== null && $current > $now && $current <= $now->modify($early);
+
+        $this->extendRenewal($gatewaySubscriptionId, $isEarly ? $current : null);
+
+        if (!$revived && $status !== 'trialing') {
+            return;
+        }
+
+        $subscriber = $this->subscribers->findByUserId((int) $row['user_id']);
+        if ($subscriber !== null) {
+            $this->assignPlanTag($subscriber, $plan);
+        }
+    }
+
+    /**
+     * A successful invoice settles an earlier plan change: a renewal that fails
+     * months later must not put the customer back on the old plan.
+     */
+    public function confirmPlanChange(string $gatewaySubscriptionId): void
+    {
+        $this->db->update(
+            VL_DB_PREFIX . 'user_subscriptions',
+            ['previous_plan_id' => null, 'plan_changed_at' => null],
+            ['gateway_subscription_id' => $gatewaySubscriptionId],
+        );
+    }
+
+    /**
+     * Whether a period-end cancellation still has paid time left. PayPal ends
+     * an agreement the moment it is cancelled, so its "cancelled" event must
+     * not take away the period the customer already paid for.
+     *
+     * @param array<string,mixed> $row
+     */
+    public static function keepsAccessUntilPeriodEnd(array $row): bool
+    {
+        return ($row['gateway'] ?? '') === 'paypal'
+            && ($row['status'] ?? '')  === 'cancelling'
+            && !empty($row['cancel_at_period_end'])
+            && !empty($row['expires_at'])
+            && new \DateTimeImmutable((string) $row['expires_at']) > new \DateTimeImmutable();
+    }
+
+    /** Whether the charge is the signup payment that the checkout already recorded. */
+    public function isSignupCharge(string $gatewaySubscriptionId, string $amount, string $chargedAt): bool
+    {
+        $signup = $this->db->fetchAssociative(
+            'SELECT total, paid_at FROM ' . VL_DB_PREFIX . "orders WHERE order_type = 'subscription' AND transaction_id = ? LIMIT 1",
+            ['signup:' . $gatewaySubscriptionId],
+            [ParameterType::STRING],
+        );
+        if ($signup === false || empty($signup['paid_at']) || abs((float) $signup['total'] - (float) $amount) >= 0.01) {
+            return false;
+        }
+
+        $charged = strtotime($chargedAt);
+
+        return abs(($charged !== false ? $charged : time()) - (int) strtotime((string) $signup['paid_at'])) < 12 * 3600;
+    }
+
+    /**
+     * Complete the pending order of a one-time membership and grant access.
+     * Safe to call from the webhook and the browser return at the same time.
+     */
+    public function activateLifetimeOrder(int $orderId, string $transactionId): bool
+    {
+        $prefix = VL_DB_PREFIX;
+        $order  = $this->db->fetchAssociative("SELECT * FROM {$prefix}orders WHERE id = ?", [$orderId]);
+        if ($order === false || !str_starts_with((string) $order['subscription_id'], self::LIFETIME_PREFIX)) {
+            return false;
+        }
+
+        $plan = $this->plans->findById((int) $order['plan_id']);
+        if ($plan === null) {
+            return false;
+        }
+
+        // One transaction: a completed order without the membership it paid for
+        // would never be picked up again.
+        return (bool) $this->db->transactional(function () use ($prefix, $order, $orderId, $plan, $transactionId): bool {
+            $now     = (new \DateTimeImmutable())->format('Y-m-d H:i:s');
+            $claimed = $this->db->executeStatement(
+                "UPDATE {$prefix}orders SET status = 'completed', transaction_id = ?, paid_at = ?, updated_at = ?"
+                . " WHERE id = ? AND status IN ('pending', 'failed')",
+                [$transactionId, $now, $now, $orderId],
+            );
+            if ($claimed === 0) {
+                return false;
+            }
+
+            if ((string) ($order['coupon_code'] ?? '') !== '') {
+                $this->db->executeStatement("UPDATE {$prefix}orders SET coupon_returned = FALSE WHERE id = ?", [$orderId]);
+                $this->db->executeStatement(
+                    "UPDATE {$prefix}coupons SET uses_count = uses_count + 1"
+                    . ' WHERE code = ? AND (max_uses IS NULL OR uses_count < max_uses)',
+                    [(string) $order['coupon_code']],
+                );
+            }
+
+            $userId = (int) $order['user_id'];
+            $this->createSubscription($userId, $plan, (string) $order['payment_method'], (string) $order['subscription_id']);
+
+            $subscriber = $this->subscribers->findByUserId($userId);
+            if ($subscriber !== null) {
+                $this->assignPlanTag($subscriber, $plan);
+            }
+
+            return true;
+        });
+    }
+
+    /**
+     * Store a one-time membership purchase before the customer is sent to the
+     * provider, so the webhook can complete it if the browser never returns.
+     * The coupon counts as unused until the payment arrives.
+     *
+     * @param array<string, mixed> $customerData
+     */
+    public function createPendingLifetimeOrder(
+        int $userId,
+        MembershipPlan $plan,
+        string $gateway,
+        string $orderNumber,
+        string $paymentId,
+        float $amount,
+        string $currency,
+        array $customerData,
+        string $couponCode = '',
+        float $discount = 0.0,
+    ): int {
+        $orderId = $this->insertSubscriptionOrder(
+            $userId,
+            $plan,
+            $gateway,
+            self::LIFETIME_PREFIX . $paymentId,
+            $paymentId,
+            (string) $amount,
+            $currency,
+            $customerData,
+            null,
+            'pending',
+            $orderNumber,
+        );
+
+        if ($couponCode !== '') {
+            $this->db->executeStatement(
+                'UPDATE ' . VL_DB_PREFIX . 'orders SET coupon_code = ?, discount = ?, subtotal = total + ?, coupon_returned = TRUE WHERE id = ?',
+                [$couponCode, $discount, $discount, $orderId],
+            );
+        }
+
+        return $orderId;
+    }
+
+    /** Whether a payment with this reference was recorded already. */
+    public function isPaymentRecorded(string $transactionReference): bool
+    {
+        return $this->db->fetchOne(
+            'SELECT id FROM ' . VL_DB_PREFIX . "orders WHERE order_type = 'subscription' AND transaction_id = ? LIMIT 1",
+            [$transactionReference],
+            [ParameterType::STRING],
+        ) !== false;
     }
 
     /**
@@ -312,6 +529,9 @@ final class SubscriptionService
             $data['previous_plan_id']          = null;
             $data['plan_changed_at']           = null;
         }
+        if (in_array($status, ['active', 'cancelling'], true)) {
+            $data['cancel_at_period_end'] = $status === 'cancelling' ? 1 : 0;
+        }
 
         $this->db->update(
             VL_DB_PREFIX . 'user_subscriptions',
@@ -399,8 +619,21 @@ final class SubscriptionService
         string $currency,
         array $customerData,
         ?\DateTimeImmutable $paidAt,
+        string $status = 'completed',
+        ?string $orderNumber = null,
     ): int {
         $now = new \DateTimeImmutable();
+
+        // Webhook calls carry no customer data, but the public cancellation
+        // page matches the order by the email address stored with it.
+        if (empty($customerData['email'])) {
+            $user = $this->db->fetchAssociative(
+                'SELECT name, email FROM ' . VL_DB_PREFIX . 'users WHERE id = ?',
+                [$userId],
+                [ParameterType::INTEGER],
+            );
+            $customerData = $user !== false ? $user : $customerData;
+        }
 
         $billing = [
             'name'  => $customerData['name']  ?? '',
@@ -413,14 +646,15 @@ final class SubscriptionService
         }
 
         $this->db->insert(VL_DB_PREFIX . 'orders', [
-            'order_number'     => 'SUB-' . strtoupper(substr(md5(uniqid('', true)), 0, 8)),
+            'order_number'     => $orderNumber ?? 'SUB-' . strtoupper(bin2hex(random_bytes(8))),
             'user_id'          => $userId,
             'order_type'       => 'subscription',
             'plan_id'          => $plan->getId(),
             'plan_name'        => $plan->getName(),
             'subscription_id'  => $gatewaySubscriptionId,
-            'status'           => 'completed',
+            'status'           => $status,
             'currency'         => $currency,
+            'subtotal'         => (float) $amount,
             'total'            => (float) $amount,
             'payment_method'   => $gateway,
             'transaction_id'   => $transactionId,
@@ -968,7 +1202,7 @@ final class SubscriptionService
             try {
                 $this->stripe->changeSubscriptionPlan(
                     (string) $row['gateway_subscription_id'],
-                    (int) round((float) $previous->getPrice() * 100),
+                    Money::toMinorUnits((float) $previous->getPrice(), $currency),
                     $currency,
                     $previous->getInterval(),
                     $previous->getName(),
@@ -1085,7 +1319,7 @@ final class SubscriptionService
         $userId         = (int) ($row['user_id'] ?? 0);
 
         // Lifetime purchases have no gateway agreement to cancel.
-        $isLifetime = str_starts_with($gatewayId, 'LIFETIME-');
+        $isLifetime = str_starts_with($gatewayId, self::LIFETIME_PREFIX);
 
         $immediateCancel = false;
         if ($gatewayId !== '' && !$isLifetime) {
@@ -1184,7 +1418,7 @@ final class SubscriptionService
         $planId         = (int) ($row['plan_id'] ?? 0);
         $userId         = (int) ($row['user_id'] ?? 0);
 
-        $isLifetime = str_starts_with($gatewayId, 'LIFETIME-');
+        $isLifetime = str_starts_with($gatewayId, self::LIFETIME_PREFIX);
 
         $immediateCancel = false;
         if ($gatewayId !== '' && !$isLifetime) {

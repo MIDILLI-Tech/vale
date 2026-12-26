@@ -274,6 +274,197 @@ final class MembershipReturnPathsTest extends TestCase
         self::assertSame('completed', $orders[0]['status']);
     }
 
+    public function testStripeReturnRejectsASessionPaidForAnotherPlan(): void
+    {
+        $this->overrideGateways(fn (string $method, string $url): array => $this->respond(200, [
+            'id'             => self::STRIPE_SESSION_ID,
+            'payment_status' => 'paid',
+            'subscription'   => self::STRIPE_SUB_ID,
+            'amount_total'   => 100,
+            'currency'       => 'eur',
+            'metadata'       => ['plan_id' => (string) ($this->planId() + 1000), 'user_id' => (string) $this->userId()],
+        ]));
+
+        $response = $this->returnRequest('/membership/stripe-return?session_id=' . self::STRIPE_SESSION_ID);
+
+        self::assertSame('/membership', $response->getHeaderLine('Location'));
+        $this->assertNoSubscription(self::STRIPE_SUB_ID);
+    }
+
+    public function testStripeReturnAfterTheWebhookDoesNotDuplicateTheMembership(): void
+    {
+        $container = $this->app->getContainer();
+        $plan      = $container->get(\ValeApp\Domain\Membership\Repository\PlanRepositoryInterface::class)->findById($this->planId());
+        $container->get(\ValeApp\Application\Membership\SubscriptionService::class)
+            ->createSubscription($this->userId(), $plan, 'stripe', self::STRIPE_SUB_ID);
+
+        $this->overrideGateways(fn (string $method, string $url): array => $this->respond(200, [
+            'id'             => self::STRIPE_SESSION_ID,
+            'payment_status' => 'paid',
+            'subscription'   => self::STRIPE_SUB_ID,
+            'amount_total'   => 750,
+            'currency'       => 'eur',
+        ]));
+        $this->returnRequest('/membership/stripe-return?session_id=' . self::STRIPE_SESSION_ID);
+
+        self::assertSame(1, (int) self::$db->fetchOne(
+            'SELECT COUNT(*) FROM ' . VL_DB_PREFIX . 'user_subscriptions WHERE gateway_subscription_id = ?',
+            [self::STRIPE_SUB_ID],
+        ));
+        $order = $this->orderRow(self::STRIPE_SUB_ID);
+        self::assertEqualsWithDelta(7.5, (float) $order['total'], 0.001, 'The collected amount is recorded, not the plan price.');
+        self::assertSame('EUR', $order['currency']);
+    }
+
+    public function testALifetimeReturnRejectsAForeignOrTooCheapPayment(): void
+    {
+        $this->setPlanInterval('one_time');
+        foreach ([
+            ['reference_id' => 'SHOP-1', 'value' => '9999.00'],
+            ['reference_id' => 'default', 'value' => '0.01'],
+        ] as $case) {
+            $this->overrideGateways(fn (string $method, string $url): array => $this->respond(200, [
+                'access_token'   => 'A21AA-return-test',
+                'expires_in'     => 3600,
+                'status'         => 'COMPLETED',
+                'purchase_units' => [[
+                    'reference_id' => $case['reference_id'],
+                    'payments'     => ['captures' => [[
+                        'id'     => 'CAPTURE-X',
+                        'status' => 'COMPLETED',
+                        'amount' => ['value' => $case['value'], 'currency_code' => 'USD'],
+                    ]]],
+                ]],
+            ]));
+
+            $this->returnRequest('/membership/paypal-return?paymentId=' . self::LIFETIME_PAYMENT);
+            $this->assertNoSubscription('LIFETIME-' . self::LIFETIME_PAYMENT);
+        }
+    }
+
+    public function testALifetimePurchaseIsCompletedOnceWithoutTheBrowserReturn(): void
+    {
+        $this->setPlanInterval('one_time');
+        $container = $this->app->getContainer();
+        $service   = $container->get(\ValeApp\Application\Membership\SubscriptionService::class);
+        $plan      = $container->get(\ValeApp\Domain\Membership\Repository\PlanRepositoryInterface::class)->findById($this->planId());
+        $orderId   = $service->createPendingLifetimeOrder(
+            $this->userId(),
+            $plan,
+            'paypal',
+            'SUB-PAY-LIFETIMETEST',
+            self::LIFETIME_PAYMENT,
+            99.0,
+            'EUR',
+            [],
+        );
+        $this->assertNoSubscription('LIFETIME-' . self::LIFETIME_PAYMENT);
+
+        self::assertTrue($service->activateLifetimeOrder($orderId, 'CAPTURE-1'));
+        self::assertFalse($service->activateLifetimeOrder($orderId, 'CAPTURE-1'));
+
+        self::assertSame('active', $this->subscriptionRow('LIFETIME-' . self::LIFETIME_PAYMENT)['status']);
+        $order = $this->orderRow('LIFETIME-' . self::LIFETIME_PAYMENT);
+        self::assertSame('completed', $order['status']);
+        self::assertSame('CAPTURE-1', $order['transaction_id']);
+    }
+
+    public function testAPayPalTrialIsNotGrantedTwiceAndBillsFromItsEnd(): void
+    {
+        $this->setPlanTrialDays(7);
+        self::$db->executeStatement(
+            'UPDATE ' . VL_DB_PREFIX . "membership_plans SET gateway = 'paypal', trial_price = '1.00' WHERE id = ?",
+            [$this->planId()],
+        );
+
+        $sent = [];
+        $this->overrideGateways(function (string $method, string $url, array $headers, ?string $body) use (&$sent): array {
+            $path        = (string) parse_url($url, PHP_URL_PATH);
+            $sent[$path] = json_decode((string) $body, true);
+
+            return match ($path) {
+                '/v1/payments/billing-plans'      => $this->respond(201, ['id' => 'P-1']),
+                '/v1/payments/billing-agreements' => $this->respond(201, ['links' => [
+                    ['rel' => 'approval_url', 'href' => 'https://paypal.example/approve'],
+                    ['rel' => 'execute', 'href' => 'https://paypal.example/BA-1'],
+                ]]),
+                default                           => $this->respond(200, ['access_token' => 'token', 'expires_in' => 3600]),
+            };
+        });
+
+        $controller = $this->app->getContainer()->get(\ValeApp\App\Controllers\Front\MembershipCheckoutController::class);
+        $response   = $controller->createSubscription(
+            (new \Slim\Psr7\Factory\ServerRequestFactory())->createServerRequest('POST', '/membership/subscribe')
+                ->withParsedBody(['plan_id' => $this->planId(), 'payment_method' => 'paypal']),
+            new \Slim\Psr7\Response(),
+        );
+
+        self::assertSame('https://paypal.example/approve', $response->getHeaderLine('Location'));
+        $plan = $sent['/v1/payments/billing-plans'];
+        self::assertSame(['REGULAR'], array_column($plan['payment_definitions'], 'type'));
+        self::assertSame('1.00', $plan['merchant_preferences']['setup_fee']['value']);
+        self::assertSame(
+            (new \DateTimeImmutable('+7 days'))->format('Y-m-d'),
+            substr((string) $sent['/v1/payments/billing-agreements']['start_date'], 0, 10),
+        );
+    }
+
+    public function testThePayPalWebhookGrantsALifetimeMembershipOnlyForTheFullAmount(): void
+    {
+        $this->setPlanInterval('one_time');
+        $container = $this->app->getContainer();
+        $plan      = $container->get(\ValeApp\Domain\Membership\Repository\PlanRepositoryInterface::class)->findById($this->planId());
+        $container->get(\ValeApp\Application\Membership\SubscriptionService::class)->createPendingLifetimeOrder(
+            $this->userId(),
+            $plan,
+            'paypal',
+            'SUB-PAY-WEBHOOKTEST',
+            self::LIFETIME_PAYMENT,
+            99.0,
+            'EUR',
+            [],
+        );
+        $routes = fn (string $method, string $url): array => $this->respond(200, [
+            'access_token'        => 'token',
+            'expires_in'          => 3600,
+            'verification_status' => 'SUCCESS',
+        ]);
+        $container->set(PayPalGateway::class, new PayPalGateway('id', 'secret', true, '', '', 'WH-ID', $routes));
+
+        $send = fn (string $amount): int => $this->app->handle(
+            (new RequestFactory())->createRequest('POST', '/webhooks/paypal')
+                ->withHeader('Paypal-Auth-Algo', 'SHA256withRSA')
+                ->withHeader('Paypal-Cert-Url', 'https://api.sandbox.paypal.com/cert')
+                ->withHeader('Paypal-Transmission-Id', 'T-1')
+                ->withHeader('Paypal-Transmission-Sig', 'sig')
+                ->withHeader('Paypal-Transmission-Time', '2027-01-01T00:00:00Z')
+                ->withBody((new \Slim\Psr7\Factory\StreamFactory())->createStream((string) json_encode([
+                    'event_type' => 'PAYMENT.CAPTURE.COMPLETED',
+                    'resource'   => [
+                        'id'        => 'CAPTURE-W',
+                        'custom_id' => 'SUB-PAY-WEBHOOKTEST',
+                        'amount'    => ['value' => $amount, 'currency_code' => 'EUR'],
+                    ],
+                ]))),
+        )->getStatusCode();
+
+        self::assertSame(200, $send('1.00'));
+        $this->assertNoSubscription('LIFETIME-' . self::LIFETIME_PAYMENT);
+
+        self::assertSame(200, $send('99.00'));
+        self::assertSame(200, $send('99.00'));
+        self::assertSame('active', $this->subscriptionRow('LIFETIME-' . self::LIFETIME_PAYMENT)['status']);
+        self::assertSame('CAPTURE-W', $this->orderRow('LIFETIME-' . self::LIFETIME_PAYMENT)['transaction_id']);
+    }
+
+    private function assertNoSubscription(string $gatewayId): void
+    {
+        self::assertFalse(self::$db->fetchOne(
+            'SELECT id FROM ' . VL_DB_PREFIX . 'user_subscriptions WHERE gateway_subscription_id = ?',
+            [$gatewayId],
+        ));
+    }
+
     private function returnRequest(string $url): ResponseInterface
     {
         return $this->app->handle((new RequestFactory())->createRequest('GET', $url));
@@ -453,7 +644,7 @@ final class MembershipReturnPathsTest extends TestCase
         $planId = $this->planId();
         self::$db->executeStatement(
             "UPDATE {$prefix}membership_plans
-             SET plan_interval = 'monthly', trial_days = 0, trial_tag = NULL, price = '9.99', tag = ?
+             SET plan_interval = 'monthly', trial_days = 0, trial_tag = NULL, price = '9.99', trial_price = '0.00', tag = ?
              WHERE id = ?",
             [self::PLAN_TAG, $planId],
         );

@@ -210,7 +210,7 @@ final class StripeGateway implements PaymentGatewayInterface
         return [
             'status'         => $status,
             'transaction_id' => (string) ($intent['id'] ?? $paymentId),
-        ];
+        ] + self::paymentFacts($intent);
     }
 
     /**
@@ -228,6 +228,7 @@ final class StripeGateway implements PaymentGatewayInterface
         if ($minorAmount <= 0) {
             throw new \RuntimeException('Stripe refund amount must be greater than zero.');
         }
+        $paymentIntentId = $this->resolvePaymentIntent($paymentIntentId);
 
         $params = [
             'payment_intent' => $paymentIntentId,
@@ -280,12 +281,64 @@ final class StripeGateway implements PaymentGatewayInterface
             '/v1/invoices/' . rawurlencode($latestInvoiceId),
         );
 
-        $paymentIntentId = $invoice['payment_intent'] ?? '';
-        if ($paymentIntentId === '') {
+        return $this->refundPaymentIntent($this->invoicePaymentIntent($invoice), $amount, $currency, $note);
+    }
+
+    /**
+     * Membership orders store "signup:<subscription>" or "charge:<invoice>" as
+     * their transaction id. Refund the payment behind that very order.
+     */
+    private function resolvePaymentIntent(string $reference): string
+    {
+        if (str_starts_with($reference, 'charge:in_')) {
+            return $this->invoicePaymentIntent(
+                $this->apiRequest('GET', '/v1/invoices/' . rawurlencode(substr($reference, 7))),
+            );
+        }
+        if (str_starts_with($reference, 'signup:LIFETIME-')) {
+            return substr($reference, 16);
+        }
+        if (!str_starts_with($reference, 'signup:sub_')) {
+            return $reference;
+        }
+
+        $path = '/v1/invoices?limit=100&subscription=' . rawurlencode(substr($reference, 7));
+        $page = $this->apiRequest('GET', $path);
+        while (true) {
+            $invoices = $page['data'] ?? [];
+            foreach ($invoices as $invoice) {
+                if (($invoice['billing_reason'] ?? '') === 'subscription_create') {
+                    return $this->invoicePaymentIntent($invoice);
+                }
+            }
+            $last = (string) ($invoices[array_key_last($invoices) ?? 0]['id'] ?? '');
+            if (empty($page['has_more']) || $last === '') {
+                throw new \RuntimeException('No signup invoice found for this subscription.');
+            }
+            $page = $this->apiRequest('GET', $path . '&starting_after=' . rawurlencode($last));
+        }
+    }
+
+    /**
+     * API versions from 2025-03-31 list an invoice's payments separately.
+     *
+     * @param array<string, mixed> $invoice
+     */
+    private function invoicePaymentIntent(array $invoice): string
+    {
+        $intent = $invoice['payment_intent'] ?? '';
+        if (!is_string($intent) || $intent === '') {
+            $payments = $this->apiRequest(
+                'GET',
+                '/v1/invoice_payments?status=paid&invoice=' . rawurlencode((string) ($invoice['id'] ?? '')),
+            );
+            $intent = (string) ($payments['data'][0]['payment']['payment_intent'] ?? '');
+        }
+        if ($intent === '') {
             throw new \RuntimeException('No payment intent found for this invoice.');
         }
 
-        return $this->refundPaymentIntent($paymentIntentId, $amount, $currency, $note);
+        return $intent;
     }
 
     private function toMinorUnits(float $amount, string $currency): int
@@ -311,12 +364,15 @@ final class StripeGateway implements PaymentGatewayInterface
             return null;
         }
 
-        if ($type === 'checkout.session.completed') {
+        // Bank debits complete the session unpaid and confirm the money later.
+        if ($type === 'checkout.session.completed' || $type === 'checkout.session.async_payment_succeeded') {
             return [
                 'event'          => 'checkout_session_completed',
                 'session_id'     => (string) ($intent['id'] ?? ''),
-                'subscription'   => $intent['subscription'] ?? null,
-                'customer'       => $intent['customer']     ?? '',
+                'mode'           => (string) ($intent['mode'] ?? ''),
+                'subscription'   => $intent['subscription']   ?? null,
+                'payment_intent' => $intent['payment_intent'] ?? null,
+                'customer'       => $intent['customer']       ?? '',
                 'payment_status' => (string) ($intent['payment_status'] ?? ''),
                 'amount_total'   => (int) ($intent['amount_total'] ?? 0),
                 'amount'         => (int) ($intent['amount_total'] ?? 0),
@@ -331,7 +387,7 @@ final class StripeGateway implements PaymentGatewayInterface
                 'order_id'   => $intent['metadata']['order_number'] ?? null,
                 'status'     => 'paid',
                 'payment_id' => (string) ($intent['id'] ?? ''),
-            ];
+            ] + self::paymentFacts($intent);
         }
 
         if ($type === 'payment_intent.payment_failed') {
@@ -360,7 +416,7 @@ final class StripeGateway implements PaymentGatewayInterface
         // invoice a free trial starts with); invoice.payment_succeeded is the
         // legacy name for the same event.
         if ($type === 'invoice.paid' || $type === 'invoice.payment_succeeded') {
-            $subId       = $intent['subscription'] ?? '';
+            $subId       = self::invoiceSubscriptionId($intent);
             $customerId  = $intent['customer']     ?? '';
             $amountPaid  = $intent['amount_paid']  ?? 0;
             $invoiceId   = $intent['id']           ?? '';
@@ -371,13 +427,14 @@ final class StripeGateway implements PaymentGatewayInterface
                 'amount'            => $amountPaid,
                 'currency'          => strtoupper((string) ($intent['currency'] ?? '')),
                 'invoice_id'        => $invoiceId,
+                'billing_reason'    => (string) ($intent['billing_reason'] ?? ''),
             ];
         }
 
         if ($type === 'invoice.payment_failed') {
             return [
                 'event'           => 'invoice_failed',
-                'subscription_id' => $intent['subscription'] ?? '',
+                'subscription_id' => self::invoiceSubscriptionId($intent),
                 'customer'        => $intent['customer']     ?? '',
                 'amount_due'      => $intent['amount_due']   ?? 0,
                 'currency'        => strtoupper((string) ($intent['currency'] ?? '')),
@@ -387,6 +444,41 @@ final class StripeGateway implements PaymentGatewayInterface
         }
 
         return null; // Unhandled event type
+    }
+
+    /**
+     * What the intent actually paid for, so callers can match it to an order.
+     *
+     * @param array<string, mixed> $intent
+     * @return array{order_number?: string, amount?: int, currency?: string}
+     */
+    private static function paymentFacts(array $intent): array
+    {
+        $facts = [];
+        if (!empty($intent['metadata']['order_number'])) {
+            $facts['order_number'] = (string) $intent['metadata']['order_number'];
+        }
+        $amount = $intent['amount_received'] ?? $intent['amount'] ?? null;
+        if ($amount !== null) {
+            $facts['amount'] = (int) $amount;
+        }
+        if (!empty($intent['currency'])) {
+            $facts['currency'] = strtoupper((string) $intent['currency']);
+        }
+
+        return $facts;
+    }
+
+    /**
+     * API versions from 2025-03-31 moved the invoice's subscription to `parent`.
+     *
+     * @param array<string, mixed> $invoice
+     */
+    private static function invoiceSubscriptionId(array $invoice): string
+    {
+        return (string) ($invoice['subscription']
+            ?? $invoice['parent']['subscription_details']['subscription']
+            ?? '');
     }
 
     /**

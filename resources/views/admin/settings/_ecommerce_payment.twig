@@ -310,6 +310,7 @@
                            placeholder="XXXXXXXXXXXXX"
                            class="w-full rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-2 text-sm font-mono focus:border-gray-600 focus:ring-1 focus:ring-gray-500 focus:outline-hidden">
                     <p class="mt-1 text-xs text-gray-400">{{ __('Required for subscription webhooks. Get it from the PayPal developer dashboard webhook settings. Without it, incoming webhooks are rejected.') }}</p>
+                    <p class="mt-1 text-xs text-gray-400">{{ __('Events') }}: <code class="break-all text-gray-700 dark:text-gray-300">BILLING.SUBSCRIPTION.*, PAYMENT.SALE.COMPLETED, PAYMENT.CAPTURE.COMPLETED</code></p>
                 </div>
 
                 <div class="mb-4">
@@ -467,7 +468,7 @@
                         <p>{{ __('Create these endpoints in the Stripe Dashboard.') }}</p>
                         <p>{{ __('Payments') }}: <code class="text-gray-700 dark:text-gray-300">{{ site_url }}/webhooks/stripe</code></p>
                         <p>{{ __('Subscriptions') }}: <code class="text-gray-700 dark:text-gray-300">{{ site_url }}/webhooks/stripe/subscriptions</code></p>
-                        <p>{{ __('Events') }}: <code class="text-gray-700 dark:text-gray-300">checkout.session.completed, customer.subscription.updated, customer.subscription.deleted, invoice.paid</code></p>
+                        <p>{{ __('Events') }}: <code class="text-gray-700 dark:text-gray-300">checkout.session.completed, checkout.session.async_payment_succeeded, customer.subscription.updated, customer.subscription.deleted, invoice.paid, invoice.payment_failed</code></p>
                     </div>
                 </div>
 

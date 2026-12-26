@@ -14,11 +14,15 @@ use ValeApp\Application\Webhook\OutboundWebhookService;
 use ValeApp\Domain\Membership\Repository\PlanRepositoryInterface;
 use ValeApp\Domain\Newsletter\Repository\SubscriberRepositoryInterface;
 use ValeApp\Domain\Shared\Event\EventDispatcherInterface;
+use ValeApp\Domain\Shop\Entity\Order;
 use ValeApp\Domain\Shop\Port\PaymentGatewayInterface;
 use ValeApp\Domain\Shop\Repository\CouponRepositoryInterface;
 use ValeApp\Domain\Shop\Repository\OrderLogRepositoryInterface;
 use ValeApp\Domain\Shop\Repository\OrderRepositoryInterface;
 use ValeApp\Domain\Shop\Repository\ProductRepositoryInterface;
+use ValeApp\Infrastructure\Payment\Money;
+use ValeApp\Infrastructure\Payment\PaymentConfirmation;
+use ValeApp\Infrastructure\Payment\PaymentSettlement;
 use ValeApp\Infrastructure\Payment\PayPalGateway;
 
 /**
@@ -69,12 +73,12 @@ final class WebhookController
             return $this->json($response, ['error' => 'Gateway not configured'], 503);
         }
 
-        $event = $gw->handleWebhook($payload, $signature);
-        if ($event === null) {
-            return $this->json($response, ['ok' => true]);
-        }
-
         try {
+            $event = $gw->handleWebhook($payload, $signature);
+            if ($event === null) {
+                return $this->json($response, ['ok' => true]);
+            }
+
             $this->processSubscriptionEvent($event);
         } catch (\Throwable $e) {
             error_log('[Stripe Subscription Webhook] ' . $e->getMessage());
@@ -110,12 +114,12 @@ final class WebhookController
             }
         }
 
-        $event = $gw->handleWebhook($payload, $request->getHeaderLine('Paypal-Transmission-Sig'));
-        if ($event === null) {
-            return $this->json($response, ['ok' => true]);
-        }
-
         try {
+            $event = $gw->handleWebhook($payload, $request->getHeaderLine('Paypal-Transmission-Sig'));
+            if ($event === null) {
+                return $this->json($response, ['ok' => true]);
+            }
+
             $eventType = $event['event'] ?? '';
             if (in_array($eventType, ['subscription_updated', 'subscription_deleted', 'checkout_session_completed', 'invoice_paid', 'invoice_failed'], true)) {
                 if ($this->subscriptionService !== null) {
@@ -159,12 +163,12 @@ final class WebhookController
         $payload   = (string) $request->getBody();
         $signature = $sigHeader !== '' ? $request->getHeaderLine($sigHeader) : '';
 
-        $event = $gw->handleWebhook($payload, $signature);
-        if ($event === null) {
-            return $this->json($response, ['ok' => true]); // ignored
-        }
-
         try {
+            $event = $gw->handleWebhook($payload, $signature);
+            if ($event === null) {
+                return $this->json($response, ['ok' => true]); // ignored
+            }
+
             $this->processEvent($event, $gatewayName);
         } catch (\Throwable $e) {
             error_log('[Webhook] ' . $e->getMessage());
@@ -184,8 +188,14 @@ final class WebhookController
         }
 
         $type  = (string) ($event['event'] ?? '');
-        $subId = (string) ($event['subscription_id']
-            ?? ($type === 'checkout_session_completed' ? ($event['subscription'] ?? '') : ''));
+        $subId = (string) ($event['subscription_id'] ?? '');
+        if ($type === 'checkout_session_completed') {
+            $subId = (string) ($event['subscription'] ?? '');
+            // One-time plans are paid without a Stripe subscription.
+            if ($subId === '' && ($event['mode'] ?? '') === 'payment') {
+                $subId = SubscriptionService::LIFETIME_PREFIX . (string) ($event['payment_intent'] ?? $event['session_id'] ?? '');
+            }
+        }
 
         if ($subId === '') {
             return;
@@ -198,10 +208,14 @@ final class WebhookController
                 return;
             }
 
+            if (!in_array($event['payment_status'] ?? '', ['paid', 'no_payment_required'], true)) {
+                return;
+            }
+
             $metadata    = $event['metadata'] ?? [];
             $planId      = (int) ($metadata['plan_id'] ?? 0);
             $userId      = (int) ($metadata['user_id'] ?? 0);
-            $stripeSubId = (string) ($event['subscription'] ?? '');
+            $stripeSubId = $subId;
 
             if ($planId === 0 || $userId === 0 || $stripeSubId === '') {
                 return;
@@ -218,7 +232,8 @@ final class WebhookController
                 return;
             }
 
-            $trialEndsAt = $plan->getTrialDays() > 0
+            $hasTrial    = $plan->getTrialDays() > 0 && $plan->getInterval() !== 'one_time';
+            $trialEndsAt = $hasTrial
                 ? new \DateTimeImmutable('+' . $plan->getTrialDays() . ' days')
                 : null;
 
@@ -227,19 +242,19 @@ final class WebhookController
                 $plan,
                 'stripe',
                 $stripeSubId,
-                $plan->getTrialDays() > 0 ? 'trialing' : 'active',
+                $hasTrial ? 'trialing' : 'active',
                 $trialEndsAt,
             );
 
-            if ($plan->getTrialDays() > 0 && $plan->getTrialTag() !== null && $plan->getTrialTag() !== '') {
+            if ($hasTrial && $plan->getTrialTag() !== null && $plan->getTrialTag() !== '') {
                 $this->subscriptionService->assignTrialTag($subscriber, $plan);
             } else {
                 $this->subscriptionService->assignPlanTag($subscriber, $plan);
             }
 
             $amount          = $event['amount'] ?? 0;
-            $amountFormatted = number_format((float) $amount / 100, 2);
             $currency        = strtoupper((string) ($event['currency'] ?? '')) ?: 'USD';
+            $amountFormatted = Money::fromMinorUnits((int) $amount, $currency);
 
             // Free trials charge nothing — recording a zero-completed order
             // would let the trial sweep flip the membership to active.
@@ -255,7 +270,7 @@ final class WebhookController
                     'signup:' . $stripeSubId,
                 );
 
-                $this->stampCouponFromMetadata($metadata, (int) $orderId);
+                $this->stampCouponFromMetadata($metadata, (int) $orderId, $currency);
             }
 
             return;
@@ -269,11 +284,24 @@ final class WebhookController
         if ($type === 'subscription_updated') {
             $status            = $event['subscription_status']  ?? '';
             $cancelAtPeriodEnd = $event['cancel_at_period_end'] ?? false;
+            $localStatus       = (string) $subRow['status'];
 
             if ($status === 'canceled') {
+                if (SubscriptionService::keepsAccessUntilPeriodEnd($subRow)) {
+                    return;
+                }
                 $this->subscriptionService->markCancelled($subId);
-            } elseif ($cancelAtPeriodEnd && in_array($subRow['status'], ['active', 'trialing'], true)) {
-                $this->subscriptionService->updateSubscriptionStatus($subId, 'cancelling');
+            } elseif ($localStatus === 'cancelled'
+                || ($localStatus === 'expired' && (!empty($subRow['cancel_at_period_end']) || !empty($subRow['pending_plan_id'])))
+                || ($localStatus === 'cancelling' && ($subRow['gateway'] ?? '') === 'paypal')
+            ) {
+                // Events are not ordered: a late one must not revive a
+                // membership that has already ended.
+                return;
+            } elseif ($cancelAtPeriodEnd && in_array($localStatus, ['active', 'trialing', 'cancelling'], true)) {
+                if ($localStatus !== 'cancelling') {
+                    $this->subscriptionService->updateSubscriptionStatus($subId, 'cancelling');
+                }
             } else {
                 $subscriptionStatus = match ($status) {
                     'active'             => 'active',
@@ -346,6 +374,11 @@ final class WebhookController
                 if ($plan !== null) {
                     $amount = (int) ($event['amount'] ?? 0);
 
+                    $reason = (string) ($event['billing_reason'] ?? '');
+                    if ($amount > 0 || $reason === 'subscription_update') {
+                        $this->subscriptionService->confirmPlanChange($subId);
+                    }
+
                     // A free trial starts with a $0 invoice. Recording it as a
                     // paid renewal would activate the trial early and extend
                     // the membership by a period nobody paid for.
@@ -353,12 +386,25 @@ final class WebhookController
                         return;
                     }
 
-                    $amountFormatted = number_format((float) $amount / 100, 2);
                     $gateway         = $event['gateway'] ?? 'stripe';
                     $currency        = strtoupper((string) ($event['currency'] ?? '')) ?: 'USD';
+                    $amountFormatted = Money::fromMinorUnits($amount, $currency);
                     // Stripe supplies an invoice id, PayPal a per-charge id —
                     // either works as the dedup key for this renewal.
                     $reference       = (string) ($event['invoice_id'] ?? ($event['transaction_ref'] ?? ''));
+                    // PayPal reports the setup fee like any other charge.
+                    if (isset($event['charged_at'])
+                        && $this->subscriptionService->isSignupCharge($subId, $amountFormatted, (string) $event['charged_at'])
+                    ) {
+                        return;
+                    }
+
+                    // The first invoice is the signup payment that the checkout
+                    // session (webhook or browser return) records as well.
+                    $transactionKey  = $reason === 'subscription_create'
+                        ? 'signup:' . $subId
+                        : ($reference !== '' ? 'charge:' . $reference : null);
+                    $isRedelivery = $transactionKey !== null && $this->subscriptionService->isPaymentRecorded($transactionKey);
                     $this->subscriptionService->recordPayment(
                         $userId,
                         $plan,
@@ -367,10 +413,14 @@ final class WebhookController
                         $amountFormatted,
                         $currency,
                         [],
-                        $reference !== '' ? 'charge:' . $reference : null,
+                        $transactionKey,
                     );
 
-                    $this->subscriptionService->extendRenewal($subId);
+                    if (!$isRedelivery && in_array($reason, ['', 'subscription_cycle'], true)) {
+                        $this->subscriptionService->renewAfterCharge($subId);
+                    } else {
+                        $this->subscriptionService->extendRenewal($subId);
+                    }
                 }
             }
         }
@@ -384,53 +434,63 @@ final class WebhookController
             return;
         }
 
-        $order = $this->orders->findByOrderNumber($orderNumber);
+        $order = $this->orders->findByOrderNumber((string) $orderNumber);
         if ($order === null) {
             return;
         }
 
+        $settlement = new PaymentSettlement(
+            $this->orders,
+            $this->products,
+            $this->events,
+            $this->coupons,
+            $this->orderLogs,
+        );
+
         $status = $event['status'] ?? null;
-        if ($status === 'paid' && $order->getStatus() === 'pending') {
-            $statusValue = $order->isAllItemsDigital($this->products) ? 'completed' : 'processing';
-            $order->setStatus($statusValue);
-            $order->setPaidAt(new \DateTimeImmutable());
-            if (!empty($event['payment_id'])) {
-                $order->setTransactionId($event['payment_id']);
+        if (str_starts_with((string) $order->getSubscriptionId(), SubscriptionService::LIFETIME_PREFIX)) {
+            if ($status === 'paid') {
+                $this->activateLifetimeMembership($order, $event);
             }
-            $this->orders->save($order);
-            $this->orderLogs?->add(
-                $order->getId(),
-                'payment_received',
-                __('Payment confirmed via :gateway. Transaction: :transaction', [':gateway' => ucfirst($gatewayName), ':transaction' => $event['payment_id'] ?? 'n/a'])
-            );
 
-            // Fire outbound webhook event
-            $this->events->doAction('order.paid', $order);
-
-            // Tag subscriber if exists
-            $this->tagSubscriberOrderPaid($order);
-        } elseif ($status === 'failed') {
-            $order->setStatus('failed');
-            $this->orders->save($order);
-            $this->orderLogs?->add(
-                $order->getId(),
-                'payment_failed',
-                __('Payment failed reported by :gateway.', [':gateway' => ucfirst($gatewayName)])
-            );
-
-            // Return the coupon use — nothing was purchased. The atomic
-            // claim makes this idempotent against a checkout cancel or an
-            // admin-side status change.
-            $couponCode = $order->getCouponCode();
-            if ($couponCode !== null && $couponCode !== ''
-                                     && $this->orders->claimCouponReturn((int) $order->getId())
-            ) {
-                $coupon = $this->coupons->findByCode($couponCode);
-                if ($coupon !== null) {
-                    $this->coupons->decrementUses((int) $coupon->getId());
-                }
-            }
+            return;
         }
+
+        if ($status === 'paid') {
+            // The signed event names the order it paid for.
+            $settled = $settlement->settle(
+                $order,
+                $event,
+                __('Payment confirmed via :gateway. Transaction: :transaction', [
+                    ':gateway'     => ucfirst($gatewayName),
+                    ':transaction' => (string) ($event['payment_id'] ?? 'n/a'),
+                ]),
+                true,
+            );
+            if ($settled) {
+                $this->tagSubscriberOrderPaid($order);
+            }
+        } elseif ($status === 'failed') {
+            $settlement->fail(
+                $order,
+                'payment_failed',
+                __('Payment failed reported by :gateway.', [':gateway' => ucfirst($gatewayName)]),
+            );
+        }
+    }
+
+    /** @param array<string, mixed> $event */
+    private function activateLifetimeMembership(Order $order, array $event): void
+    {
+        $mismatch = PaymentConfirmation::mismatch($order, $event, true);
+        if ($mismatch !== null) {
+            error_log('[Payment] Order ' . $order->getOrderNumber() . ' not marked as paid: ' . $mismatch . '.');
+            $this->orderLogs?->add((int) $order->getId(), 'payment_mismatch', 'Payment rejected: ' . $mismatch . '.');
+
+            return;
+        }
+
+        $this->subscriptionService?->activateLifetimeOrder((int) $order->getId(), (string) ($event['payment_id'] ?? ''));
     }
 
     private function getGateway(string $name): ?PaymentGatewayInterface
@@ -448,7 +508,7 @@ final class WebhookController
      *
      * @param array<string, mixed> $metadata
      */
-    private function stampCouponFromMetadata(array $metadata, int $orderId): void
+    private function stampCouponFromMetadata(array $metadata, int $orderId, string $currency): void
     {
         $couponCode = strtoupper(trim((string) ($metadata['coupon_code'] ?? '')));
         if ($couponCode === '' || $this->coupons === null || $this->db === null) {
@@ -456,12 +516,12 @@ final class WebhookController
         }
 
         $discountCents = (int) ($metadata['discount_cents'] ?? 0);
-        $discount      = $discountCents > 0 ? round($discountCents / 100, 2) : 0.0;
+        $discount      = $discountCents > 0 ? (float) Money::fromMinorUnits($discountCents, $currency) : 0.0;
 
         $stamped = $this->db->executeStatement(
-            'UPDATE ' . VL_DB_PREFIX . 'orders SET coupon_code = ?, discount = ?'
+            'UPDATE ' . VL_DB_PREFIX . 'orders SET coupon_code = ?, discount = ?, subtotal = total + ?'
             . " WHERE id = ? AND (coupon_code IS NULL OR coupon_code = '')",
-            [$couponCode, $discount, $orderId],
+            [$couponCode, $discount, $discount, $orderId],
         );
         if ($stamped === 0) {
             return;

@@ -177,6 +177,14 @@ final class Money
         return (int) self::toFloat(self::round2(self::mul(self::round2($amount), '100')));
     }
 
+    /** Plain decimal string (no thousands separator) of an amount in minor units. */
+    public static function fromMinorUnits(int $minorUnits, string $currency): string
+    {
+        return self::isZeroDecimal($currency)
+            ? (string) $minorUnits
+            : self::round2(self::div((string) $minorUnits, '100'));
+    }
+
     /**
      * API string amount: no decimals for zero-decimal currencies (JPY),
      * two decimals otherwise.

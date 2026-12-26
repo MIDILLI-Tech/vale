@@ -44,9 +44,8 @@ final class SubscriptionReconciliationService
 
         $prefix = VL_DB_PREFIX;
         $rows   = $this->db->fetchAllAssociative(
-            "SELECT us.*, o.billing
+            "SELECT us.*
              FROM {$prefix}user_subscriptions us
-             LEFT JOIN {$prefix}orders o ON o.subscription_id = us.gateway_subscription_id AND o.order_type = 'subscription'
              WHERE us.status IN ('active', 'trialing', 'cancelling')
              AND us.gateway IN ('stripe', 'paypal')
              AND us.gateway_subscription_id NOT LIKE 'LIFETIME-%'
@@ -78,7 +77,7 @@ final class SubscriptionReconciliationService
 
             $result['checked']++;
 
-            if ($this->isTerminalStatus($gatewayStatus)) {
+            if ($this->isTerminalStatus($gatewayStatus) && !SubscriptionService::keepsAccessUntilPeriodEnd($row)) {
                 $this->subscriptionService->updateSubscriptionStatus($gatewaySubId, 'cancelled');
                 $this->subscriptionService->removePlanTagBySubscriptionId($gatewaySubId);
                 $result['corrected']++;

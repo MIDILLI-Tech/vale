@@ -23,6 +23,8 @@ use ValeApp\Domain\Shop\Repository\OrderLogRepositoryInterface;
 use ValeApp\Domain\Shop\Repository\OrderRepositoryInterface;
 use ValeApp\Domain\User\Repository\UserRepositoryInterface;
 use ValeApp\Infrastructure\ExchangeRate\ExchangeRateService;
+use ValeApp\Infrastructure\Payment\Money;
+use ValeApp\Infrastructure\Payment\PaymentConfirmation;
 use ValeApp\Infrastructure\Payment\PayPalGateway;
 use ValeApp\Infrastructure\Payment\StripeGateway;
 use ValeApp\Infrastructure\Persistence\DbalSettingsRepository;
@@ -171,9 +173,16 @@ final class MembershipCheckoutController
             return $response->withHeader('Location', $this->membershipPrefix())->withStatus(302);
         }
 
+        // The checkout page refuses this too, but a second tab or a repeated
+        // submit would still start another paid agreement.
+        if ($this->subscriptionService->findActiveByUserId((int) $userId) !== null) {
+            $this->session->flash('error', __('You already have an active subscription.'));
+            return $response->withHeader('Location', $this->membershipPrefix())->withStatus(302);
+        }
+
         $paymentMethod = $body['payment_method'] ?? $plan->getGateway();
 
-        $couponCode = strtoupper(trim((string) ($body['coupon_code'] ?? '')));
+        $couponCode = strtoupper(trim(is_string($body['coupon_code'] ?? null) ? $body['coupon_code'] : ''));
         $discount   = 0.0;
         $duration   = 'once';
 
@@ -230,7 +239,7 @@ final class MembershipCheckoutController
     public function stripeReturn(Request $request, Response $response): Response
     {
         $sessionId = $request->getQueryParams()['session_id'] ?? '';
-        error_log('[Membership] Stripe return: session_id=' . $sessionId);
+        $sessionId = is_string($sessionId) ? $sessionId : '';
         if ($sessionId === '') {
             $this->session->flash('error', __('Stripe session ID missing.'));
             return $response->withHeader('Location', $this->membershipPrefix())->withStatus(302);
@@ -267,10 +276,12 @@ final class MembershipCheckoutController
             if ($session['payment_status'] !== 'paid' && $session['payment_status'] !== 'no_payment_required') {
                 throw new \RuntimeException('Payment not completed.');
             }
+            $this->assertOwnStripeSession($session, $sessionId, $planId, (int) $userId);
 
             $stripeSubId = $session['subscription'] ?? ('LIFETIME-' . ($session['payment_intent'] ?? $sessionId));
 
-            $trialEndsAt = $plan->getTrialDays() > 0
+            $hasTrial    = $plan->getTrialDays() > 0 && $plan->getInterval() !== 'one_time';
+            $trialEndsAt = $hasTrial
                 ? new \DateTimeImmutable('+' . $plan->getTrialDays() . ' days')
                 : null;
 
@@ -279,11 +290,11 @@ final class MembershipCheckoutController
                 $plan,
                 'stripe',
                 $stripeSubId,
-                $plan->getTrialDays() > 0 ? 'trialing' : 'active',
+                $hasTrial ? 'trialing' : 'active',
                 $trialEndsAt,
             );
 
-            if ($plan->getTrialDays() > 0 && $plan->getTrialTag() !== null && $plan->getTrialTag() !== '') {
+            if ($hasTrial && $plan->getTrialTag() !== null && $plan->getTrialTag() !== '') {
                 $this->subscriptionService->assignTrialTag($subscriber, $plan);
             } else {
                 $this->subscriptionService->assignPlanTag($subscriber, $plan);
@@ -294,40 +305,24 @@ final class MembershipCheckoutController
                 'email' => $user['email']    ?? '',
             ];
 
-            $couponCode     = $this->session->get('membership_coupon_code_' . $planId);
-            $discountAmount = (float) ($this->session->get('membership_discount_amount_' . $planId, 0.0));
-
-            $currency       = $this->orderCurrency();
-            $fxRate         = $this->orderFxRate();
-            $basePrice      = (float) $plan->getPrice();
-            $priceToRecord  = $basePrice;
-
-            if ($discountAmount > 0.0) {
-                $priceToRecord = max(0.0, $basePrice - $discountAmount);
-            }
-
-            $convertedPrice = round($priceToRecord * $fxRate, 2);
-
-            // A pure free trial charges nothing at signup — recording a
-            // completed zero payment would let the trial sweep flip it to
-            // active early. Paid trials / discounted signups still record.
-            $isFreeTrialSignup = $plan->getTrialDays() > 0 && $discountAmount <= 0.0;
+            // Record what Stripe collected, not what the plan costs today.
             $amountCharged     = (int) ($session['amount_total'] ?? 0);
+            $currency          = strtoupper((string) ($session['currency'] ?? '')) ?: $this->orderCurrency();
+            $chargedPrice      = Money::fromMinorUnits($amountCharged, $currency);
+            $isFreeTrialSignup = $hasTrial && $amountCharged <= 0;
             $orderId           = null;
 
-            if ($amountCharged > 0 || !$isFreeTrialSignup) {
+            if (!$isFreeTrialSignup) {
                 $orderId = $this->subscriptionService->recordPayment(
                     (int) $userId,
                     $plan,
                     'stripe',
                     $stripeSubId,
-                    (string) $convertedPrice,
+                    $chargedPrice,
                     $currency,
                     $customerData,
                     'signup:' . $stripeSubId,
                 );
-
-                $this->stampMembershipCoupon((int) $orderId, $planId);
             } else {
                 $orderId = $this->subscriptionService->recordTrialStart(
                     (int) $userId,
@@ -339,9 +334,11 @@ final class MembershipCheckoutController
                 );
             }
 
+            $this->stampMembershipCoupon((int) $orderId, $planId, $currency);
+
             $this->signupLogger?->log(
                 $orderId,
-                $isFreeTrialSignup && $amountCharged <= 0
+                $isFreeTrialSignup
                     ? __('Free trial started.')
                     : __('Subscription created via Stripe Checkout.'),
                 (int) $userId,
@@ -351,20 +348,21 @@ final class MembershipCheckoutController
             $localSub   = $this->subscriptionService->findActiveByUserId((int) $userId);
             $subExpires = $localSub['expires_at'] ?? null;
             $this->sendSubscriptionMail(
-                $isFreeTrialSignup ? 'trial_started' : 'welcome',
+                $hasTrial ? 'trial_started' : 'welcome',
                 (int) $userId,
                 $plan->getName(),
                 $subExpires ? (new \DateTimeImmutable($subExpires))->format('Y-m-d') : null,
-                (string) $convertedPrice,
-                $isFreeTrialSignup && $trialEndsAt !== null ? $trialEndsAt->format('Y-m-d') : null,
+                $hasTrial ? $this->formatPlanPrice($plan, $planId, $currency) : $chargedPrice,
+                $trialEndsAt !== null ? $trialEndsAt->format('Y-m-d') : null,
             );
 
             $this->session->set('stripe_pending_plan_id', null);
+            $this->session->set('stripe_pending_session_id', null);
             $this->clearMembershipCouponSession($planId);
             $this->session->flash('success', __('Subscription created successfully!'));
             return $response->withHeader('Location', $this->accountPrefix() . '/subscription')->withStatus(302);
         } catch (\Throwable $e) {
-            $this->session->flash('error', __('Stripe subscription failed: :message', [':message' => htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8')]));
+            $this->session->flash('error', $this->providerError('Stripe return', $e));
             return $response->withHeader('Location', $this->membershipPrefix())->withStatus(302);
         }
     }
@@ -372,9 +370,7 @@ final class MembershipCheckoutController
 
     public function paypalReturn(Request $request, Response $response): Response
     {
-        $params     = $request->getQueryParams();
-        $safeParams = array_intersect_key($params, array_flip(['token', 'ba_token', 'paymentId', 'PayerID']));
-        error_log('[Membership] PayPal return: ' . json_encode($safeParams));
+        $params = array_filter($request->getQueryParams(), is_string(...));
 
         $token   = $params['token']    ?? '';
         $baToken = $params['ba_token'] ?? '';
@@ -447,39 +443,28 @@ final class MembershipCheckoutController
                 'email' => $user['email']    ?? '',
             ];
 
-            $couponCode     = $this->session->get('membership_coupon_code_' . $planId);
-            $discountAmount = (float) ($this->session->get('membership_discount_amount_' . $planId, 0.0));
-
-            $currency       = $this->orderCurrency();
-            $fxRate         = $this->orderFxRate();
-            $basePrice      = (float) $plan->getPrice();
-            $priceToRecord  = $basePrice;
-
-            if ($discountAmount > 0.0) {
-                $priceToRecord = max(0.0, $basePrice - $discountAmount);
+            // Only the setup fee (first period, paid trial or discounted price)
+            // is collected when the agreement is executed.
+            $currency = (string) ($this->session->get('membership_charge_currency_' . $planId) ?: $this->orderCurrency());
+            $charged  = (float) ($this->session->get('membership_setup_fee_' . $planId) ?? 0.0);
+            $hasTrial = $plan->getTrialDays() > 0;
+            if ($charged <= 0.0 && !$hasTrial) {
+                $charged = (float) $this->formatPlanPrice($plan, $planId, $currency);
             }
-
-            $convertedPrice = round($priceToRecord * $fxRate, 2);
-
-            // Pure free trial: PayPal charges nothing at agreement execution.
-            // Skip the signup record so the trial sweep stays authoritative.
-            $isFreeTrialSignup = $plan->getTrialDays() > 0 && $discountAmount <= 0.0;
-            $setupFeeCharged   = (float) ($this->session->get('membership_setup_fee_' . $planId, 0.0));
+            $isFreeTrialSignup = $hasTrial && $charged <= 0.0;
             $orderId           = null;
 
-            if (!$isFreeTrialSignup || $setupFeeCharged > 0.0) {
+            if (!$isFreeTrialSignup) {
                 $orderId = $this->subscriptionService->recordPayment(
                     (int) $userId,
                     $plan,
                     'paypal',
                     $agreement['id'],
-                    (string) $convertedPrice,
+                    (string) $charged,
                     $currency,
                     $customerData,
                     'signup:' . $agreement['id'],
                 );
-
-                $this->stampMembershipCoupon((int) $orderId, $planId);
             } else {
                 $orderId = $this->subscriptionService->recordTrialStart(
                     (int) $userId,
@@ -491,9 +476,11 @@ final class MembershipCheckoutController
                 );
             }
 
+            $this->stampMembershipCoupon((int) $orderId, $planId, $currency);
+
             $this->signupLogger?->log(
                 $orderId,
-                $isFreeTrialSignup && $setupFeeCharged <= 0.0
+                $isFreeTrialSignup
                     ? __('Free trial started.')
                     : __('Subscription created via PayPal.'),
                 (int) $userId,
@@ -503,12 +490,12 @@ final class MembershipCheckoutController
             $localSub   = $this->subscriptionService->findActiveByUserId((int) $userId);
             $subExpires = $localSub['expires_at'] ?? null;
             $this->sendSubscriptionMail(
-                $isFreeTrialSignup ? 'trial_started' : 'welcome',
+                $hasTrial ? 'trial_started' : 'welcome',
                 (int) $userId,
                 $plan->getName(),
                 $subExpires ? (new \DateTimeImmutable($subExpires))->format('Y-m-d') : null,
-                (string) $convertedPrice,
-                $isFreeTrialSignup && $trialEndsAt !== null ? $trialEndsAt->format('Y-m-d') : null,
+                $hasTrial ? $this->formatPlanPrice($plan, $planId, $currency) : (string) $charged,
+                $trialEndsAt !== null ? $trialEndsAt->format('Y-m-d') : null,
             );
 
             $this->session->set('paypal_pending_plan_id', null);
@@ -516,7 +503,7 @@ final class MembershipCheckoutController
             $this->session->flash('success', __('PayPal subscription created successfully!'));
             return $response->withHeader('Location', $this->accountPrefix() . '/subscription')->withStatus(302);
         } catch (\Throwable $e) {
-            $this->session->flash('error', __('PayPal subscription failed: :message', [':message' => htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8')]));
+            $this->session->flash('error', $this->providerError('PayPal return', $e));
             return $response->withHeader('Location', $this->membershipPrefix())->withStatus(302);
         }
     }
@@ -544,7 +531,15 @@ final class MembershipCheckoutController
         $subscriber = $this->subscribers->findByUserId((int) $userId);
         $user       = $this->fetchUser((int) $userId);
 
+        // PayPal order ids are visible to the buyer: without this check any paid
+        // order, however cheap, could be handed in for the membership.
+        $expectedPayment = (string) ($this->session->get('paypal_pending_payment_id') ?? '');
+
         try {
+            if ($expectedPayment !== '' && !hash_equals($expectedPayment, $paymentId)) {
+                throw new \RuntimeException('The payment does not belong to this checkout.');
+            }
+
             try {
                 $result = $this->paypal->verifyPayment($paymentId);
             } catch (\Throwable) {
@@ -559,52 +554,56 @@ final class MembershipCheckoutController
                 throw new \RuntimeException('Payment not completed.');
             }
 
-            $this->subscriptionService->createSubscription(
-                (int) $userId,
-                $plan,
-                'paypal',
-                'LIFETIME-' . $paymentId,
-                'active',
-                null,
+            $pendingOrder = $this->orders?->findByOrderNumber(
+                (string) ($this->session->get('paypal_pending_order_number') ?? ''),
             );
+            if ($pendingOrder !== null && $pendingOrder->getSubscriptionId() === $gatewaySubId) {
+                $mismatch = PaymentConfirmation::mismatch($pendingOrder, $result, true);
+                if ($mismatch !== null) {
+                    throw new \RuntimeException('Payment rejected: ' . $mismatch . '.');
+                }
+                $this->subscriptionService->activateLifetimeOrder(
+                    (int) $pendingOrder->getId(),
+                    (string) ($result['transaction_id'] ?? $paymentId),
+                );
+            } else {
+                // Checkouts started before the pending order existed.
+                $currency  = $this->orderCurrency();
+                $price     = $this->formatPlanPrice($plan, $planId, $currency);
+                $paidOrder = (string) ($result['order_number'] ?? '');
+                if (($paidOrder !== '' && !str_starts_with($paidOrder, 'SUB-PAY-'))
+                    || (isset($result['amount']) && (int) $result['amount'] < Money::toMinorUnits((float) $price, $currency))
+                ) {
+                    throw new \RuntimeException('The payment does not belong to this checkout.');
+                }
 
-            $this->subscriptionService->assignPlanTag($subscriber, $plan);
-
-            $couponCode     = $this->session->get('membership_coupon_code_' . $planId);
-            $discountAmount = (float) ($this->session->get('membership_discount_amount_' . $planId, 0.0));
-
-            $currency      = $this->orderCurrency();
-            $fxRate        = $this->orderFxRate();
-            $basePrice     = (float) $plan->getPrice();
-            $priceToRecord = $basePrice;
-
-            if ($discountAmount > 0.0) {
-                $priceToRecord = max(0.0, $basePrice - $discountAmount);
+                $this->subscriptionService->createSubscription((int) $userId, $plan, 'paypal', $gatewaySubId);
+                if ($subscriber !== null) {
+                    $this->subscriptionService->assignPlanTag($subscriber, $plan);
+                }
+                $orderId = $this->subscriptionService->recordPayment(
+                    (int) $userId,
+                    $plan,
+                    'paypal',
+                    $gatewaySubId,
+                    $price,
+                    $currency,
+                    [
+                        'name'  => $user['username'] ?? '',
+                        'email' => $user['email']    ?? '',
+                    ]
+                );
+                $this->stampMembershipCoupon((int) $orderId, $planId, $currency);
             }
 
-            $price    = round($priceToRecord * $fxRate, 2);
-
-            $orderId = $this->subscriptionService->recordPayment(
-                (int) $userId,
-                $plan,
-                'paypal',
-                $gatewaySubId,
-                (string) $price,
-                $currency,
-                [
-                    'name'  => $user['username'] ?? '',
-                    'email' => $user['email']    ?? '',
-                ]
-            );
-
-            $this->stampMembershipCoupon((int) $orderId, $planId);
-
+            $this->session->set('paypal_pending_payment_id', null);
+            $this->session->set('paypal_pending_order_number', null);
             $this->session->set('paypal_pending_plan_id', null);
             $this->clearMembershipCouponSession($planId);
             $this->session->flash('success', __('Life-time membership active!'));
             return $response->withHeader('Location', $this->accountPrefix() . '/subscription')->withStatus(302);
         } catch (\Throwable $e) {
-            $this->session->flash('error', __('PayPal payment failed: :message', [':message' => $e->getMessage()]));
+            $this->session->flash('error', $this->providerError('PayPal payment', $e));
             return $response->withHeader('Location', $this->membershipPrefix())->withStatus(302);
         }
     }
@@ -629,7 +628,7 @@ final class MembershipCheckoutController
         }
 
         try {
-            $amountCents = (int) round((float) $plan->getPrice() * $this->orderFxRate() * 100);
+            $amountCents = Money::toMinorUnits((float) $plan->getPrice() * $this->orderFxRate(), $this->orderCurrency());
             $result      = $this->subscriptionService->requestPlanChange((int) $userId, $plan, $amountCents, $this->orderCurrency());
         } catch (\Throwable $e) {
             $this->session->flash('error', __('Plan change failed: :message', [
@@ -643,7 +642,7 @@ final class MembershipCheckoutController
                 ':plan' => $plan->getName(),
             ]));
         } else {
-            $this->session->flash('success', __('Your plan has been changed to :plan.', [':plan' => $plan->getName()]));
+            $this->session->flash('success', __('Your plan has been changed to :plan.', [':plan' => e($plan->getName())]));
         }
 
         return $response->withHeader('Location', $this->redirectTarget($request))->withStatus(302);
@@ -724,11 +723,11 @@ final class MembershipCheckoutController
             }
 
             $expiresAt = !empty($sub['expires_at']) ? (new \DateTimeImmutable($sub['expires_at']))->format('Y-m-d') : null;
-            $this->sendSubscriptionMail('cancelled', (int) $userId, $sub['plan_name'] ?? 'Membership', $expiresAt);
+            $this->sendSubscriptionMail('cancelled', (int) $userId, $this->plans->findById((int) $sub['plan_id'])?->getName() ?? 'Membership', $expiresAt);
 
             $this->session->flash('success', __('Subscription will be cancelled at the end of the billing period.'));
         } catch (\Throwable $e) {
-            $this->session->flash('error', __('Failed to cancel subscription: :message', [':message' => htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8')]));
+            $this->session->flash('error', $this->providerError('Cancellation', $e));
         }
 
         return $response->withHeader('Location', $this->accountPrefix() . '/subscription')->withStatus(302);
@@ -761,18 +760,18 @@ final class MembershipCheckoutController
             $basePrice      = (float) $plan->getPrice();
             $priceToCharge  = $basePrice;
 
-            if ($discount > 0.0 && $duration === 'forever') {
+            // Invoice items only reach subscription invoices, so a one-time
+            // price has to carry its discount itself.
+            if ($discount > 0.0 && ($duration === 'forever' || $interval === null)) {
                 $priceToCharge = max(0.0, $basePrice - $discount);
             }
 
-            $convertedPrice = round($priceToCharge * $fxRate, 2);
-            $planPriceCents = (int) round($convertedPrice * 100);
+            $planPriceCents = Money::toMinorUnits($priceToCharge * $fxRate, $currency);
 
-            $trialDays = $plan->getTrialDays() > 0 ? $plan->getTrialDays() : null;
+            $trialDays = $plan->getTrialDays() > 0 && $interval !== null ? $plan->getTrialDays() : null;
 
             $trialPriceRaw = (float) ($plan->getTrialPrice() ?? '0.00');
-            $trialPrice    = round($trialPriceRaw * $fxRate, 2);
-            $trialCents    = (int) round($trialPrice * 100);
+            $trialCents    = Money::toMinorUnits($trialPriceRaw * $fxRate, $currency);
 
             if ($trialDays !== null && $trialCents > 0) {
                 $this->stripe->createInvoiceItem(
@@ -785,9 +784,8 @@ final class MembershipCheckoutController
 
             $discountCents = 0;
             if ($discount > 0.0 && $duration === 'once') {
-                $discountConverted = round($discount * $fxRate, 2);
-                $discountCents     = (int) round($discountConverted * 100);
-                if ($discountCents > 0) {
+                $discountCents = Money::toMinorUnits($discount * $fxRate, $currency);
+                if ($discountCents > 0 && $interval !== null) {
                     $this->stripe->createInvoiceItem(
                         $customer['id'],
                         -$discountCents,
@@ -812,10 +810,11 @@ final class MembershipCheckoutController
             );
 
             $this->session->set('stripe_pending_plan_id', $planId);
+            $this->session->set('stripe_pending_session_id', $session['id']);
 
             return $response->withHeader('Location', $session['url'])->withStatus(302);
         } catch (\Throwable $e) {
-            $this->session->flash('error', __('Stripe checkout failed: :message', [':message' => htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8')]));
+            $this->session->flash('error', $this->providerError('Stripe checkout', $e));
             return $response->withHeader('Location', $this->membershipPrefix() . '/checkout/' . $planId)->withStatus(302);
         }
     }
@@ -839,7 +838,7 @@ final class MembershipCheckoutController
             $convertedPrice = round($priceToCharge * $fxRate, 2);
 
             if ($plan->getInterval() === 'one_time') {
-                $orderNumber = 'SUB-PAY-' . strtoupper(substr(md5(uniqid('', true)), 0, 8));
+                $orderNumber = 'SUB-PAY-' . strtoupper(bin2hex(random_bytes(8)));
                 $billing     = [
                     'name'  => $user['username'] ?? '',
                     'email' => $user['email']    ?? '',
@@ -864,40 +863,54 @@ final class MembershipCheckoutController
                 // Persist BEFORE redirecting: PayPal's webhook frequently beats
                 // the browser return; without a row the captured payment could
                 // not be reconciled to a membership.
-                $order->setStatus('pending');
-                $order->setPaymentMethod('paypal');
-                $this->orders?->save($order);
+                $this->subscriptionService->createPendingLifetimeOrder(
+                    (int) $user['id'],
+                    $plan,
+                    'paypal',
+                    $orderNumber,
+                    (string) $payment['payment_id'],
+                    $convertedOneTime,
+                    $currency,
+                    $billing,
+                    $discount > 0.0 ? $couponCode : '',
+                    round($discount * $fxRate, 2),
+                );
 
                 $this->session->set('paypal_pending_plan_id', $planId);
+                $this->session->set('paypal_pending_payment_id', (string) $payment['payment_id']);
+                $this->session->set('paypal_pending_order_number', $orderNumber);
 
                 return $response->withHeader('Location', $payment['redirect_url'])->withStatus(302);
             }
 
-            $trialDays  = $plan->getTrialDays();
-            $trialPrice = round((float) ($plan->getTrialPrice() ?? '0.00') * $fxRate, 2);
-            $setupFee   = null;
+            // The setup fee is what PayPal collects on approval; regular billing
+            // begins at the agreement's start date. A TRIAL cycle on top of that
+            // date would delay the first regular charge by a second trial.
+            $trialDays     = $plan->getTrialDays();
+            $trialPrice    = round((float) ($plan->getTrialPrice() ?? '0.00') * $fxRate, 2);
+            $setupFee      = $trialDays > 0 ? $trialPrice : $convertedPrice;
+            $discountDays  = 0;
+            $discountPrice = null;
 
             if ($discount > 0.0 && $duration === 'once') {
-                // Setup fee is the discounted price
-                $setupFee = round(max(0.0, $basePrice - $discount) * $fxRate, 2);
-                if ($trialDays === 0) {
-                    $intervalDays = match ($plan->getInterval()) {
+                $firstPrice = round(max(0.0, $basePrice - $discount) * $fxRate, 2);
+                if ($trialDays > 0) {
+                    // The first period after the trial is the discounted one.
+                    $discountPrice = $firstPrice;
+                    $discountDays  = match ($plan->getInterval()) {
                         'daily'  => 1,
                         'weekly' => 7,
                         'yearly' => 365,
                         default  => 30, // monthly
                     };
-                    $trialDays  = $intervalDays;
-                    $trialPrice = 0.00;
+                } else {
+                    $setupFee = $firstPrice;
                 }
             }
 
-            // The return handler needs to know whether the agreement
-            // execution charged anything (setup fee / paid trial).
-            $this->session->set(
-                'membership_setup_fee_' . $planId,
-                ($setupFee !== null && $setupFee > 0.0) ? $setupFee : (($trialPrice > 0.0 && $trialDays > 0) ? $trialPrice : null),
-            );
+            // The return handler records exactly what the execution charged.
+            $this->session->set('membership_setup_fee_' . $planId, $setupFee);
+            $this->session->set('membership_charge_currency_' . $planId, $currency);
 
             $billingPlan = $this->paypal->createBillingPlan(
                 $plan->getName(),
@@ -907,8 +920,8 @@ final class MembershipCheckoutController
                 $plan->getInterval(),
                 $appUrl . $this->membershipPrefix() . '/paypal-return',
                 $appUrl . $this->membershipPrefix() . '/cancel',
-                $trialDays,
-                $trialPrice > 0 ? $trialPrice : null,
+                $discountDays,
+                $discountPrice,
                 $setupFee
             );
 
@@ -934,7 +947,7 @@ final class MembershipCheckoutController
 
             return $response->withHeader('Location', $agreement['redirect_url'])->withStatus(302);
         } catch (\Throwable $e) {
-            $this->session->flash('error', __('PayPal setup failed: :message', [':message' => htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8')]));
+            $this->session->flash('error', $this->providerError('PayPal setup', $e));
             return $response->withHeader('Location', $this->membershipPrefix() . '/checkout/' . $planId)->withStatus(302);
         }
     }
@@ -948,10 +961,50 @@ final class MembershipCheckoutController
         return strtoupper($this->settings->get('currency', 'USD') ?? 'USD');
     }
 
+    /** Plan price after the coupon of this checkout, as a decimal string. */
+    private function formatPlanPrice(MembershipPlan $plan, int $planId, string $currency): string
+    {
+        $discount = (float) ($this->session->get('membership_discount_amount_' . $planId, 0.0) ?? 0.0);
+        $price    = max(0.0, (float) $plan->getPrice() - $discount);
+
+        return Money::formatForApi($price * $this->fxRateFor($currency), $currency);
+    }
+
+    /**
+     * The session id comes from the query string: an older or foreign paid
+     * session must not unlock the plan that is pending right now.
+     *
+     * @param array<string, mixed> $session
+     */
+    private function assertOwnStripeSession(array $session, string $sessionId, int $planId, int $userId): void
+    {
+        $expected = (string) ($this->session->get('stripe_pending_session_id') ?? '');
+        $metadata = is_array($session['metadata'] ?? null) ? $session['metadata'] : [];
+
+        if (($expected !== '' && !hash_equals($expected, $sessionId))
+            || (int) ($metadata['plan_id'] ?? $planId) !== $planId
+            || (int) ($metadata['user_id'] ?? $userId) !== $userId
+        ) {
+            throw new \RuntimeException('The payment does not belong to this checkout.');
+        }
+    }
+
+    /** Provider messages can quote keys and account data: log them, show a neutral text. */
+    private function providerError(string $context, \Throwable $e): string
+    {
+        error_log('[Membership] ' . $context . ' failed: ' . $e->getMessage());
+
+        return __('Something went wrong on our end. Please try again later.');
+    }
+
     private function orderFxRate(): float
     {
+        return $this->fxRateFor($this->orderCurrency());
+    }
+
+    private function fxRateFor(string $currentCurrency): float
+    {
         $defaultCurrency = strtoupper($this->settings->get('currency', 'USD') ?? 'USD');
-        $currentCurrency = $this->orderCurrency();
         if ($currentCurrency === $defaultCurrency) {
             return 1.0;
         }
@@ -1054,7 +1107,7 @@ final class MembershipCheckoutController
     public function applyCoupon(Request $request, Response $response): Response
     {
         $body   = (array) json_decode((string) $request->getBody(), true);
-        $code   = strtoupper(trim($body['code'] ?? ''));
+        $code   = strtoupper(trim(is_string($body['code'] ?? null) ? $body['code'] : ''));
         $planId = (int) ($body['plan_id'] ?? 0);
 
         $plan = $this->plans->findById($planId);
@@ -1187,7 +1240,7 @@ final class MembershipCheckoutController
      * Stamp coupon metadata on a recorded subscription order exactly once and count the use.
      * Safe against the webhook path doing the same concurrently.
      */
-    private function stampMembershipCoupon(int $orderId, int $planId): void
+    private function stampMembershipCoupon(int $orderId, int $planId, string $currency): void
     {
         $couponCode = $this->session->get('membership_coupon_code_' . $planId);
         if (!$couponCode || $this->coupons === null) {
@@ -1203,12 +1256,12 @@ final class MembershipCheckoutController
         }
 
         $discountAmount = (float) ($this->session->get('membership_discount_amount_' . $planId, 0.0));
-        $converted      = round($discountAmount * $this->orderFxRate(), 2);
+        $converted      = round($discountAmount * $this->fxRateFor($currency), Money::isZeroDecimal($currency) ? 0 : 2);
 
         $stamped = $this->db->executeStatement(
-            'UPDATE ' . VL_DB_PREFIX . 'orders SET coupon_code = ?, discount = ?'
+            'UPDATE ' . VL_DB_PREFIX . 'orders SET coupon_code = ?, discount = ?, subtotal = total + ?'
             . " WHERE id = ? AND (coupon_code IS NULL OR coupon_code = '')",
-            [$couponCode, $converted, $orderId],
+            [$couponCode, $converted, $converted, $orderId],
         );
         if ($stamped === 0) {
             return;
@@ -1226,6 +1279,7 @@ final class MembershipCheckoutController
         $this->session->set('membership_discount_amount_' . $planId, null);
         $this->session->set('membership_coupon_duration_' . $planId, null);
         $this->session->set('membership_setup_fee_' . $planId, null);
+        $this->session->set('membership_charge_currency_' . $planId, null);
     }
 
     private function couponRedirectError(Response $response, int $planId, string $message): Response

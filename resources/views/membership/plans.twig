@@ -49,7 +49,7 @@
                 {% endif %}
             </div>
             {% if not is_cancelling %}
-            <form method="POST" action="{{ url('/membership/cancel') }}" onsubmit="return confirm('{{ __('Are you sure you want to cancel your subscription?') }}')">
+            <form method="POST" action="{{ url('/membership/cancel') }}" onsubmit="return confirm('{{ __('Are you sure you want to cancel your subscription?')|e('js') }}')">
                 {{ csrf_field() }}
                 <button type="submit"
                         class="account-danger-button rounded-lg px-4 py-2 text-sm font-medium transition-colors">

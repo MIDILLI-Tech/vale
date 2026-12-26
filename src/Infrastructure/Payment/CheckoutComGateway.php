@@ -11,7 +11,7 @@ use ValeApp\Domain\Shop\Port\PaymentGatewayInterface;
  * Checkout.com gateway — Payment Links API (redirect flow).
  *
  * Uses Bearer token (Secret Key) for authentication.
- * Uses HMAC-SHA256 (base64-encoded) to verify webhook signatures
+ * Uses HMAC-SHA256 (hex or base64) to verify webhook signatures
  * via the `cko-signature` header.
  *
  * Settings from settings (payment group):
@@ -29,7 +29,22 @@ final class CheckoutComGateway implements PaymentGatewayInterface
         private readonly string $webhookUrl = '',
         private readonly string $baseUrlOverride = '',
         private readonly string $processingChannelId = '',
+        /** @var null|\Closure(string, string, array<string>, ?string, int): array<string, mixed> $http */
+        private readonly ?\Closure $http = null,
     ) {
+    }
+
+    /**
+     * @param string[] $headers
+     * @return array{ok: bool, status: int, body: string, headers: string, error: string}
+     */
+    private function send(string $method, string $url, array $headers = [], ?string $body = null, int $timeout = 15): array
+    {
+        if ($this->http !== null) {
+            return ($this->http)($method, $url, $headers, $body, $timeout);
+        }
+
+        return HttpTransport::request($method, $url, $headers, $body, $timeout);
     }
 
     public function getName(): string
@@ -69,9 +84,9 @@ final class CheckoutComGateway implements PaymentGatewayInterface
             ],
             'billing'     => [
                 'address' => [
-                    'address_line1' => $billing['address'] ?? '',
-                    'city'          => $billing['city']    ?? '',
-                    'zip'           => $billing['zip']     ?? '',
+                    'address_line1' => $billing['address']  ?? '',
+                    'city'          => $billing['city']     ?? '',
+                    'zip'           => $billing['postcode'] ?? $billing['zip'] ?? '',
                     'country'       => strtoupper($billing['country'] ?? 'US'),
                 ],
             ],
@@ -84,10 +99,12 @@ final class CheckoutComGateway implements PaymentGatewayInterface
         }
 
         if ($this->webhookUrl !== '' && !str_contains($this->webhookUrl, 'localhost') && !str_contains($this->webhookUrl, '127.0.0.1')) {
-            $payload['3ds'] = ['enabled' => false];
+            // Strong customer authentication is mandatory for EU/UK cards (PSD2);
+            // cards that are not enrolled still go through without a challenge.
+            $payload['3ds'] = ['enabled' => true, 'attempt_n3d' => true];
         }
 
-        $http = HttpTransport::request(
+        $http = $this->send(
             'POST',
             $this->baseUrl() . '/payment-links',
             [
@@ -133,7 +150,7 @@ final class CheckoutComGateway implements PaymentGatewayInterface
             throw new \RuntimeException('Checkout.com secret key is not configured.');
         }
 
-        $http = HttpTransport::request(
+        $http = $this->send(
             'GET',
             $this->baseUrl() . '/payment-links/' . urlencode($linkId),
             [
@@ -155,7 +172,7 @@ final class CheckoutComGateway implements PaymentGatewayInterface
 
         $result = json_decode((string) $raw, true);
         if (!is_array($result)) {
-            throw new \RuntimeException('Checkout.com verify invalid JSON (HTTP ' . $httpCode . '): ' . substr((string) $raw, 0, 200));
+            throw new \RuntimeException('Checkout.com verify invalid JSON (HTTP ' . $httpCode . ').');
         }
 
         // Checkout.com returns "Active", "Payment Received", "Paid", etc.
@@ -167,7 +184,29 @@ final class CheckoutComGateway implements PaymentGatewayInterface
         return [
             'status'         => $status,
             'transaction_id' => (string) $transactionId,
-        ];
+        ] + self::paymentFacts($result);
+    }
+
+    /**
+     * What the payment was created for, so callers can match it to an order.
+     *
+     * @param array<string, mixed> $payment
+     * @return array{order_number?: string, amount?: int, currency?: string}
+     */
+    private static function paymentFacts(array $payment): array
+    {
+        $facts = [];
+        if (!empty($payment['reference'])) {
+            $facts['order_number'] = (string) $payment['reference'];
+        }
+        if (isset($payment['amount'])) {
+            $facts['amount'] = (int) $payment['amount'];
+        }
+        if (!empty($payment['currency'])) {
+            $facts['currency'] = strtoupper((string) $payment['currency']);
+        }
+
+        return $facts;
     }
 
     /**
@@ -194,7 +233,7 @@ final class CheckoutComGateway implements PaymentGatewayInterface
             $payload['reference'] = mb_substr($note, 0, 100);
         }
 
-        $http = HttpTransport::request(
+        $http = $this->send(
             'POST',
             $this->baseUrl() . '/payments/' . rawurlencode($paymentId) . '/refunds',
             [
@@ -239,8 +278,10 @@ final class CheckoutComGateway implements PaymentGatewayInterface
             return null;
         }
 
-        $expected = base64_encode(hash_hmac('sha256', $payload, $this->webhookSecret, true));
-        if (!hash_equals($expected, $signature)) {
+        $digest = hash_hmac('sha256', $payload, $this->webhookSecret, true);
+        if (!hash_equals(bin2hex($digest), strtolower($signature))
+            && !hash_equals(base64_encode($digest), $signature)
+        ) {
             return null;
         }
 
@@ -267,6 +308,6 @@ final class CheckoutComGateway implements PaymentGatewayInterface
             'order_id'   => (string) $orderNumber,
             'status'     => 'paid',
             'payment_id' => (string) $paymentId,
-        ];
+        ] + self::paymentFacts($data['data']);
     }
 }

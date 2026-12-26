@@ -186,7 +186,12 @@ final class MembershipController
 
     public function destroy(Request $request, Response $response, array $args): Response
     {
-        $this->plans->delete((int) $args['id']);
+        try {
+            $this->plans->delete((int) $args['id']);
+        } catch (\DomainException) {
+            $this->session->flash('flash_error', $this->translator->get('This plan still has running subscriptions. Deactivate it instead.'));
+            return $response->withHeader('Location', admin_url('/membership/plans'))->withStatus(302);
+        }
         $this->session->flash('flash_success', $this->translator->get('Plan deleted.'));
         return $response->withHeader('Location', admin_url('/membership/plans'))->withStatus(302);
     }

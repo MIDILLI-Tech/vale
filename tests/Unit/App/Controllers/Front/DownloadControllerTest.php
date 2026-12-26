@@ -66,6 +66,28 @@ final class DownloadControllerTest extends TestCase
         );
     }
 
+    public function testAFailedDownloadDoesNotUseUpTheLimit(): void
+    {
+        foreach ([['https://127.0.0.1/file.zip', 0], [self::PUBLIC_FILE_URL, 1]] as [$url, $expected]) {
+            $counted   = 0;
+            $downloads = $this->createStub(DownloadRepositoryInterface::class);
+            $downloads->method('findGrantByToken')->willReturn($this->grant(str_repeat('a', 64), $url, false));
+            $downloads->method('incrementDownloadCount')->willReturnCallback(static function () use (&$counted): void {
+                $counted++;
+            });
+            $twig = $this->createStub(Twig::class);
+            $twig->method('render')->willReturnArgument(0);
+
+            (new DownloadController($downloads, $this->createStub(MediaRepositoryInterface::class), $twig))->serve(
+                $this->createStub(ServerRequestInterface::class),
+                new Response(),
+                ['token' => str_repeat('a', 64)],
+            );
+
+            self::assertSame($expected, $counted, $url);
+        }
+    }
+
     private static function redirectingFetcher(string $location): SafeRemoteFetcher
     {
         return new SafeRemoteFetcher(static fn (string $url): array => [

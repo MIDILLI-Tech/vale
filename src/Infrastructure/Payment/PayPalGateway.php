@@ -15,7 +15,12 @@ use ValeApp\Domain\Shop\Port\PaymentGatewayInterface;
  */
 final class PayPalGateway implements PaymentGatewayInterface
 {
+    /** Currencies PayPal rejects with decimals, on top of the zero-decimal ones. */
+    private const array WHOLE_UNIT_CURRENCIES = ['HUF', 'TWD'];
+
     private string $baseUrl;
+
+    private ?string $accessToken = null;
 
     public function __construct(
         private readonly string $clientId,
@@ -56,9 +61,10 @@ final class PayPalGateway implements PaymentGatewayInterface
             'intent'         => 'CAPTURE',
             'purchase_units' => [[
                 'reference_id' => $order->getOrderNumber(),
+                'custom_id'    => $order->getOrderNumber(),
                 'amount'       => [
                     'currency_code' => strtoupper($order->getCurrency()),
-                    'value'         => Money::formatForApi((float) $order->getTotal(), strtoupper($order->getCurrency())),
+                    'value'         => self::formatAmount((float) $order->getTotal(), $order->getCurrency()),
                 ],
             ]],
             'application_context' => [
@@ -118,8 +124,9 @@ final class PayPalGateway implements PaymentGatewayInterface
         // Capture the order
         $http = $this->send(
             'POST',
-            $this->baseUrl . '/v2/checkout/orders/' . $paymentId . '/capture',
+            $this->baseUrl . '/v2/checkout/orders/' . rawurlencode($paymentId) . '/capture',
             [
+                'Prefer: return=representation',
                 'Content-Type: application/json',
                 'Accept: application/json',
                 'Authorization: Bearer ' . $token,
@@ -132,14 +139,56 @@ final class PayPalGateway implements PaymentGatewayInterface
         }
         $result = json_decode($http['body'], true);
 
-        $rawStatus = $result['status'] ?? '';
-        $status    = $rawStatus === 'COMPLETED' ? 'paid' : 'pending';
-        $txId      = $result['purchase_units'][0]['payments']['captures'][0]['id'] ?? $paymentId;
+        return self::paymentFromOrder(is_array($result) ? $result : [], $paymentId);
+    }
+
+    /**
+     * An order is COMPLETED as soon as its capture was created, but the money
+     * only arrived when the capture itself is COMPLETED (eChecks and reviews
+     * stay PENDING, declined captures keep the order COMPLETED).
+     *
+     * @param array<string, mixed> $order
+     * @return array{status: string, transaction_id: string, order_number?: string, amount?: int, currency?: string}
+     */
+    private static function paymentFromOrder(array $order, string $fallbackId): array
+    {
+        $unit    = $order['purchase_units'][0]        ?? [];
+        $capture = $unit['payments']['captures'][0]   ?? [];
+        $paid    = strtoupper((string) ($order['status'] ?? ''))        === 'COMPLETED'
+            && strtoupper((string) ($capture['status'] ?? 'COMPLETED')) === 'COMPLETED';
+
+        $payment = [
+            'status'         => $paid ? 'paid' : 'pending',
+            'transaction_id' => (string) ($capture['id'] ?? $fallbackId),
+        ];
+        if (!empty($unit['reference_id']) && $unit['reference_id'] !== 'default') {
+            $payment['order_number'] = (string) $unit['reference_id'];
+        }
+
+        return $payment + self::amountFacts($capture['amount'] ?? null);
+    }
+
+    /** @return array{amount?: int, currency?: string} */
+    private static function amountFacts(mixed $amount): array
+    {
+        $currency = is_array($amount) ? strtoupper((string) ($amount['currency_code'] ?? '')) : '';
+        if ($currency === '' || !is_numeric($amount['value'] ?? null)) {
+            return [];
+        }
 
         return [
-            'status'         => $status,
-            'transaction_id' => $txId,
+            'amount'   => Money::toMinorUnits((float) $amount['value'], $currency),
+            'currency' => $currency,
         ];
+    }
+
+    private static function formatAmount(float $amount, string $currency): string
+    {
+        $currency = strtoupper($currency);
+
+        return in_array($currency, self::WHOLE_UNIT_CURRENCIES, true)
+            ? (string) (int) round(max(0.0, $amount))
+            : Money::formatForApi($amount, $currency);
     }
 
     /**
@@ -147,7 +196,8 @@ final class PayPalGateway implements PaymentGatewayInterface
      * fallback when a webhook already captured the order before the browser
      * returned (capture would throw ORDER_ALREADY_CAPTURED).
      *
-     * @return array{status:string,transaction_id:string}|null null on any failure
+     * @return array{status: string, transaction_id: string, order_number?: string, amount?: int, currency?: string}|null
+     *         null on any failure
      */
     public function getOrderStatus(string $paypalOrderId): ?array
     {
@@ -181,13 +231,7 @@ final class PayPalGateway implements PaymentGatewayInterface
             return null;
         }
 
-        $completed = strtoupper((string) ($result['status'] ?? '')) === 'COMPLETED';
-        $txId      = $result['purchase_units'][0]['payments']['captures'][0]['id'] ?? $paypalOrderId;
-
-        return [
-            'status'         => $completed ? 'paid' : 'pending',
-            'transaction_id' => (string) $txId,
-        ];
+        return self::paymentFromOrder($result, $paypalOrderId);
     }
 
     /**
@@ -205,7 +249,7 @@ final class PayPalGateway implements PaymentGatewayInterface
 
         $payload = [
             'amount' => [
-                'value'         => Money::formatForApi($amount, $currency),
+                'value'         => self::formatAmount($amount, $currency),
                 'currency_code' => strtoupper($currency),
             ],
         ];
@@ -280,7 +324,7 @@ final class PayPalGateway implements PaymentGatewayInterface
                 'cycles'               => '1',
                 'amount'               => [
                     'currency' => strtoupper($currency),
-                    'value'    => Money::formatForApi($trialPrice ?? 0.0, $currency),
+                    'value'    => self::formatAmount($trialPrice ?? 0.0, $currency),
                 ],
             ];
         }
@@ -293,7 +337,7 @@ final class PayPalGateway implements PaymentGatewayInterface
             'cycles'               => '0',
             'amount'               => [
                 'currency' => strtoupper($currency),
-                'value'    => Money::formatForApi($price, $currency),
+                'value'    => self::formatAmount($price, $currency),
             ],
         ];
 
@@ -307,7 +351,7 @@ final class PayPalGateway implements PaymentGatewayInterface
             'merchant_preferences' => [
                 'setup_fee'             => [
                     'currency' => strtoupper($currency),
-                    'value'    => Money::formatForApi($effectiveSetupFee, $currency),
+                    'value'    => self::formatAmount($effectiveSetupFee, $currency),
                 ],
                 'return_url'                 => $returnUrl ?: $this->returnUrl,
                 'cancel_url'                 => $cancelUrl ?: $this->cancelUrl,
@@ -457,7 +501,15 @@ final class PayPalGateway implements PaymentGatewayInterface
         if (!$http['ok']) {
             throw new \RuntimeException('PayPal cancel billing agreement HTTP error: ' . $http['error']);
         }
-        // Cancel returns empty 204 on success
+
+        // Cancel returns an empty 204 on success. An error is only harmless
+        // when the agreement cannot charge any more.
+        if ($http['status'] >= 400) {
+            $state = strtolower((string) ($this->getBillingAgreementStatus($agreementId)['state'] ?? ''));
+            if (!in_array($state, ['cancelled', 'canceled', 'expired'], true)) {
+                throw new \RuntimeException('PayPal cancel billing agreement failed (HTTP ' . $http['status'] . ').');
+            }
+        }
     }
 
     /**
@@ -519,7 +571,6 @@ final class PayPalGateway implements PaymentGatewayInterface
         }
         $result = json_decode($http['body'], true);
         if (!is_array($result) || empty($result['id'])) {
-            error_log('PayPal executeBillingAgreement response: ' . $http['body']);
             $detail = is_array($result) ? ($result['message'] ?? '') : '';
             if ($detail === '' && !empty($result['details'][0]['issue'])) {
                 $detail = $result['details'][0]['issue'];
@@ -530,11 +581,8 @@ final class PayPalGateway implements PaymentGatewayInterface
             if ($detail === '' && !empty($result['name'])) {
                 $detail = $result['name'];
             }
-            $bodyPreview = mb_substr($http['body'], 0, 1500);
             throw new \RuntimeException(
-                'PayPal agreement execute failed (HTTP ' . $http['status'] . '): '
-                . ($detail ?: 'unknown error')
-                . ' | Response: ' . $bodyPreview
+                'PayPal agreement execute failed (HTTP ' . $http['status'] . '): ' . ($detail ?: 'unknown error')
             );
         }
 
@@ -565,8 +613,7 @@ final class PayPalGateway implements PaymentGatewayInterface
             }
         }
 
-        $event = json_decode($payload, true);
-        if (!is_array($event)) {
+        if (!is_array(json_decode($payload, true))) {
             return false;
         }
 
@@ -584,15 +631,16 @@ final class PayPalGateway implements PaymentGatewayInterface
                 'Accept: application/json',
                 'Authorization: Bearer ' . $token,
             ],
-            (string) json_encode([
+            // The event must reach PayPal byte for byte: decoding and encoding
+            // it again turns {} into [] and breaks the signature.
+            substr((string) json_encode([
                 'auth_algo'         => $headers['auth_algo'],
                 'cert_url'          => $headers['cert_url'],
                 'transmission_id'   => $headers['transmission_id'],
                 'transmission_sig'  => $headers['transmission_sig'],
                 'transmission_time' => $headers['transmission_time'],
                 'webhook_id'        => $this->webhookId,
-                'webhook_event'     => $event,
-            ]),
+            ]), 0, -1) . ',"webhook_event":' . $payload . '}',
             15,
         );
 
@@ -623,10 +671,21 @@ final class PayPalGateway implements PaymentGatewayInterface
                 return null;
             }
 
+            // The browser return may have captured already, or this capture's
+            // response got lost: ask for the state before giving up. A failure
+            // that stays unresolved is thrown so PayPal delivers the event again.
+            $failure = null;
             try {
                 $result = $this->verifyPayment($paypalOrderId);
-            } catch (\Throwable) {
-                return null;
+            } catch (\Throwable $e) {
+                $failure = $e;
+                $result  = null;
+            }
+            if (($result['status'] ?? '') !== 'paid') {
+                $result = $this->getOrderStatus($paypalOrderId) ?? $result;
+            }
+            if ($result === null) {
+                throw new \RuntimeException('PayPal capture could not be confirmed.', 0, $failure);
             }
 
             if ($result['status'] !== 'paid') {
@@ -638,6 +697,43 @@ final class PayPalGateway implements PaymentGatewayInterface
                 'order_id'   => $orderNumber,
                 'status'     => 'paid',
                 'payment_id' => $result['transaction_id'],
+            ] + $result;
+        }
+
+        // Settles captures that were still pending when the customer returned.
+        if ($eventType === 'PAYMENT.CAPTURE.COMPLETED') {
+            $orderNumber = (string) ($data['resource']['custom_id'] ?? '');
+            if ($orderNumber === '') {
+                return null;
+            }
+
+            return [
+                'event'      => 'payment_succeeded',
+                'order_id'   => $orderNumber,
+                'status'     => 'paid',
+                'payment_id' => (string) ($data['resource']['id'] ?? ''),
+            ] + self::amountFacts($data['resource']['amount'] ?? null);
+        }
+
+        // Every charge of a billing agreement, the setup fee included.
+        if ($eventType === 'PAYMENT.SALE.COMPLETED') {
+            $sale        = is_array($data['resource'] ?? null) ? $data['resource'] : [];
+            $agreementId = (string) ($sale['billing_agreement_id'] ?? '');
+            $amount      = $sale['amount']['total'] ?? 0;
+            $currency    = strtoupper((string) ($sale['amount']['currency'] ?? ''));
+
+            if ($agreementId === '' || !is_numeric($amount) || (float) $amount <= 0) {
+                return null;
+            }
+
+            return [
+                'event'           => 'invoice_paid',
+                'gateway'         => 'paypal',
+                'subscription_id' => $agreementId,
+                'amount'          => Money::toMinorUnits((float) $amount, $currency),
+                'currency'        => $currency,
+                'transaction_ref' => (string) ($sale['id'] ?? $data['id'] ?? ''),
+                'charged_at'      => (string) ($sale['create_time'] ?? ''),
             ];
         }
 
@@ -651,13 +747,19 @@ final class PayPalGateway implements PaymentGatewayInterface
                 return null;
             }
 
+            $currency = strtoupper((string) ($data['resource']['amount']['currency']
+                ?? $data['resource']['amount']['currency_code']
+                ?? ''));
+
             return [
                 'event'           => 'invoice_paid',
                 'gateway'         => 'paypal',
                 'subscription_id' => $subId,
-                'amount'          => (float) $amount * 100, // PayPal sends dollars, convert to cents
-                'currency'        => strtoupper((string) ($data['resource']['amount']['currency'] ?? '')),
-                'transaction_ref' => $data['resource']['id'] ?? '',
+                'amount'          => Money::toMinorUnits((float) $amount, $currency),
+                'currency'        => $currency,
+                // The resource id is the subscription itself; the event id is
+                // what differs per charge and stays the same on redelivery.
+                'transaction_ref' => (string) ($data['id'] ?? $subId),
             ];
         }
 
@@ -723,6 +825,10 @@ final class PayPalGateway implements PaymentGatewayInterface
 
     private function getAccessToken(): string
     {
+        if ($this->accessToken !== null) {
+            return $this->accessToken;
+        }
+
         $http = $this->send(
             'POST',
             $this->baseUrl . '/v1/oauth2/token',
@@ -744,6 +850,6 @@ final class PayPalGateway implements PaymentGatewayInterface
             throw new \RuntimeException('PayPal auth failed: ' . $detail);
         }
 
-        return $result['access_token'];
+        return $this->accessToken = (string) $result['access_token'];
     }
 }

@@ -289,6 +289,150 @@ final class StripeSubscriptionWebhookTest extends TestCase
         ), 'Only the signup order may exist.');
     }
 
+    public function testAnUnpaidCheckoutSessionGrantsNothingUntilTheMoneyArrives(): void
+    {
+        $event                                     = $this->checkoutEvent();
+        $event['data']['object']['payment_status'] = 'unpaid';
+        $this->sendEvent($event);
+        self::assertSame('', $this->subscriptionStatus());
+
+        $event['type']                             = 'checkout.session.async_payment_succeeded';
+        $event['data']['object']['payment_status'] = 'paid';
+        $this->sendEvent($event);
+        self::assertSame('active', $this->subscriptionStatus());
+    }
+
+    public function testADuplicateCheckoutEventCreatesOneSubscriptionAndOneOrder(): void
+    {
+        $this->sendEvent($this->checkoutEvent());
+        $this->sendEvent($this->checkoutEvent());
+
+        self::assertSame(1, $this->countRows('user_subscriptions', 'gateway_subscription_id'));
+        self::assertSame(1, $this->countRows('orders', 'subscription_id'));
+    }
+
+    public function testTheWebhookOrderCarriesTheCustomerEmail(): void
+    {
+        $this->sendEvent($this->checkoutEvent());
+
+        $billing = json_decode((string) self::$db->fetchOne(
+            'SELECT billing FROM ' . VL_DB_PREFIX . 'orders WHERE subscription_id = ?',
+            [self::STRIPE_SUB_ID],
+        ), true);
+
+        self::assertSame(
+            self::$db->fetchOne('SELECT email FROM ' . VL_DB_PREFIX . 'users WHERE id = ?', [$this->userId()]),
+            $billing['email'],
+            'The public cancellation page finds the contract by this address.',
+        );
+    }
+
+    public function testARepeatedCancellationNoticeKeepsTheCancellation(): void
+    {
+        $this->sendEvent($this->checkoutEvent());
+        $this->sendEvent($this->subscriptionUpdatedEvent('active', true));
+        self::assertSame('cancelling', $this->subscriptionStatus());
+
+        $this->sendEvent($this->subscriptionUpdatedEvent('active', true));
+        self::assertSame('cancelling', $this->subscriptionStatus());
+
+        // The customer resumed the subscription in the Stripe portal.
+        $this->sendEvent($this->subscriptionUpdatedEvent('active', false));
+        self::assertSame('active', $this->subscriptionStatus());
+    }
+
+    public function testALateUpdateDoesNotReviveACancelledSubscription(): void
+    {
+        $this->sendEvent($this->checkoutEvent());
+        $this->sendEvent([
+            'type' => 'customer.subscription.deleted',
+            'data' => ['object' => ['id' => self::STRIPE_SUB_ID, 'status' => 'canceled']],
+        ]);
+
+        $this->sendEvent($this->subscriptionUpdatedEvent('active', false));
+
+        self::assertSame('cancelled', $this->subscriptionStatus());
+        self::assertNotContains(self::PLAN_TAG, $this->subscriberTags());
+    }
+
+    public function testThePaidInvoiceRevivesATrialTheSweepAlreadyExpired(): void
+    {
+        $this->sendEvent($this->checkoutEvent());
+        self::$db->update(
+            VL_DB_PREFIX . 'user_subscriptions',
+            ['status' => 'expired', 'expires_at' => (new \DateTimeImmutable('-1 hour'))->format('Y-m-d H:i:s')],
+            ['gateway_subscription_id' => self::STRIPE_SUB_ID],
+        );
+        self::$db->executeStatement('DELETE FROM ' . VL_DB_PREFIX . 'newsletter_subscriber_tags WHERE tag = ?', [self::PLAN_TAG]);
+
+        $this->sendEvent($this->invoicePaidEvent(999, 'in_first_real'));
+
+        self::assertSame('active', $this->subscriptionStatus());
+        self::assertContains(self::PLAN_TAG, $this->subscriberTags());
+        self::assertGreaterThan(date('Y-m-d H:i:s'), $this->subscriptionField('expires_at'));
+    }
+
+    public function testARenewalChargedShortlyBeforeThePeriodEndIsNotLost(): void
+    {
+        $this->sendEvent($this->checkoutEvent());
+        $end = (new \DateTimeImmutable('+2 hours'))->format('Y-m-d H:i:s');
+        self::$db->update(
+            VL_DB_PREFIX . 'user_subscriptions',
+            ['expires_at' => $end],
+            ['gateway_subscription_id' => self::STRIPE_SUB_ID],
+        );
+
+        $this->sendEvent($this->invoicePaidEvent(999, 'in_early'));
+        $renewed = $this->subscriptionField('expires_at');
+        self::assertGreaterThan((new \DateTimeImmutable('+20 days'))->format('Y-m-d H:i:s'), $renewed);
+
+        $this->sendEvent($this->invoicePaidEvent(999, 'in_early'));
+        self::assertSame($renewed, $this->subscriptionField('expires_at'), 'A redelivery must not add a period.');
+    }
+
+    public function testAPaidInvoiceSettlesAnEarlierPlanChange(): void
+    {
+        $this->sendEvent($this->checkoutEvent());
+        self::$db->update(
+            VL_DB_PREFIX . 'user_subscriptions',
+            ['previous_plan_id' => $this->planId()],
+            ['gateway_subscription_id' => self::STRIPE_SUB_ID],
+        );
+
+        $this->sendEvent($this->invoicePaidEvent(999, 'in_after_change'));
+
+        self::assertSame('', $this->subscriptionField('previous_plan_id'));
+    }
+
+    private function countRows(string $table, string $column): int
+    {
+        return (int) self::$db->fetchOne(
+            'SELECT COUNT(*) FROM ' . VL_DB_PREFIX . $table . ' WHERE ' . $column . ' = ?',
+            [self::STRIPE_SUB_ID],
+        );
+    }
+
+    private function subscriptionField(string $column): string
+    {
+        return (string) self::$db->fetchOne(
+            'SELECT ' . $column . ' FROM ' . VL_DB_PREFIX . 'user_subscriptions WHERE gateway_subscription_id = ?',
+            [self::STRIPE_SUB_ID],
+        );
+    }
+
+    /** @return array<string, mixed> */
+    private function subscriptionUpdatedEvent(string $status, bool $cancelAtPeriodEnd): array
+    {
+        return [
+            'type' => 'customer.subscription.updated',
+            'data' => ['object' => [
+                'id'                   => self::STRIPE_SUB_ID,
+                'status'               => $status,
+                'cancel_at_period_end' => $cancelAtPeriodEnd,
+            ]],
+        ];
+    }
+
     public function testAnInvalidSignatureCreatesNothing(): void
     {
         $payload = json_encode($this->checkoutEvent());

@@ -122,6 +122,19 @@ final class CouponRepositoryTest extends TestCase
         self::assertSame(5, $repo->findByCode('NOLIMIT')?->getUsesCount());
     }
 
+    public function testSavingAnEditedCouponKeepsRedemptionsMadeMeanwhile(): void
+    {
+        $repo   = $this->repository();
+        $coupon = $this->makeCoupon('EDITED', 5);
+        $repo->incrementUsesIfAvailable((int) $coupon->getId());
+
+        $coupon->setMaxUses(10);
+        $repo->save($coupon);
+
+        self::assertSame(1, $repo->findByCode('EDITED')?->getUsesCount());
+        self::assertSame(10, $repo->findByCode('EDITED')?->getMaxUses());
+    }
+
     public function testDecrementUsesFloorsAtZeroAndRollsBack(): void
     {
         $repo   = $this->repository();
