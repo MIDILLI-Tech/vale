@@ -9,7 +9,7 @@ metadata:
 
 # Translation Workflow
 
-Language files: `resources/lang/en.json`, `tr.json`, `fr.json` — flat `"source string": "translation"` maps keyed by the **English source text**. Tooling (see `composer.json` scripts):
+Language files: `resources/lang/en.json`, `de.json`, `es.json`, `fr.json`, `it.json`, `tr.json` — flat `"source string": "translation"` maps keyed by the **English source text**. Tooling (see `composer.json` scripts):
 
 | Command | What it does |
 |---|---|
@@ -33,7 +33,7 @@ Typical flows:
 ```bash
 # After adding new UI strings
 composer translations          # writes missing keys, lists unused
-# Fill in tr.json/fr.json values for the newly added keys
+# Fill in the values in every other catalog (de, es, fr, it, tr) for the newly added keys
 composer translations:check    # must pass before commit
 ```
 
@@ -60,7 +60,7 @@ When filling values manually, edit only the value side; keys are canonical Engli
 
 ### Editor/admin JavaScript (`resources/js/editor/*` and other admin JS)
 
-Strings must be pre-populated server-side via `window.VL_I18N` in `resources/views/admin/layout.twig`, then read with the global `tjs()` helper:
+Strings must be pre-populated server-side via `window.VL_I18N` in `resources/views/admin/layout.twig`, then read with the global `tjs()` helper. The layout has two blocks: `window.VL_I18N = {…}` in `<head>` for strings any admin screen uses, and `Object.assign(window.VL_I18N, {…})` for strings only the block editor uses (sent only to screens with an editor):
 
 ```twig
 "Your New String": "{{ __('Your New String')|e('js') }}",

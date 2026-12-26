@@ -9,7 +9,7 @@ metadata:
 
 # Create a Phinx Migration
 
-Migrations live in `database/migrations/`, filename format `YYYYMMDDHHMMSS_snake_case_name.php`. Run with `composer migrate` (= `php vale migrate`; supports `--dry-run`). Config comes from `phinx.php` which reads `.env` (`DB_DRIVER` mysql|sqlite|pgsql, `DB_PREFIX` → adapter option `db_prefix`).
+Migrations live in `database/migrations/`, filename format `YYYYMMDDHHMMSS_snake_case_name.php`. Run with `composer migrate` (= `php vale migrate`; options `--dry-run` = status preview, `--status`, `--fake`, `--rollback`). Config comes from `phinx.php` which reads `.env` (`DB_DRIVER` mysql|sqlite|pgsql, `DB_PREFIX` → adapter option `db_prefix`).
 
 ## Phase 1 — Ask (required before writing any code)
 
@@ -76,19 +76,27 @@ public function up(): void
 {
     $p = $this->getAdapter()->getOption('db_prefix') ?? 'vl_';
 
-    // Batched to keep memory/lock footprint low; works on all three engines
+    // `key` is a reserved word in MySQL — let the adapter quote it for the active engine
+    $key   = $this->getAdapter()->quoteColumnName('key');
+    $value = $this->getAdapter()->quoteColumnName('value');
+
     $this->execute(
-        "UPDATE {$p}settings SET setting_value = '1'"
-        . " WHERE setting_key = 'example_flag' AND (setting_value IS NULL OR setting_value = '')"
+        "UPDATE {$p}settings SET {$value} = '1'"
+        . " WHERE {$key} = 'example_flag' AND ({$value} IS NULL OR {$value} = '')"
     );
 }
 
 public function down(): void
 {
     $p = $this->getAdapter()->getOption('db_prefix') ?? 'vl_';
-    $this->execute("UPDATE {$p}settings SET setting_value = '0' WHERE setting_key = 'example_flag'");
+    $key   = $this->getAdapter()->quoteColumnName('key');
+    $value = $this->getAdapter()->quoteColumnName('value');
+
+    $this->execute("UPDATE {$p}settings SET {$value} = '0' WHERE {$key} = 'example_flag'");
 }
 ```
+
+The settings table is small, so one statement is fine. For large tables select id ranges and update them in chunks.
 
 ## Cross-DB compatibility rules (AGENTS.md §14 — mandatory)
 
@@ -96,6 +104,8 @@ All SQL must run on **MySQL 8.4+, MariaDB 11.8+, PostgreSQL 18+ and SQLite**:
 
 - Use `CONCAT(a, b)` — never `||` (that's OR in MySQL)
 - Use `COALESCE(col, default)` for fallbacks
+- Compare boolean columns with `= TRUE` / `= FALSE`, never `= 1` / `= 0` (PostgreSQL rejects the integer)
+- MySQL `text` holds only 64 KB; for documents or serialized snapshots pass `'limit' => MysqlAdapter::TEXT_MEDIUM` on MySQL only (see `20261227000000_widen_invoice_documents.php`)
 - Use `LOWER()`/`UPPER()` — not `LCASE()`/`UCASE()`
 - No engine-specific DDL (`ENGINE=`, `AUTO_INCREMENT`, backtick-quoted identifiers in raw SQL — prefer Phinx Table API which abstracts all three)
 - Avoid `GROUP BY` on non-aggregated columns
@@ -110,7 +120,7 @@ Ask the user which driver(s) apply, then per AGENTS.md test with both before com
 php vale migrate --dry-run     # preview first, always
 php vale migrate               # apply (MySQL .env)
 # then switch DB_DRIVER=sqlite (+ path) in .env and re-test on a copy
-php vale rollback              # verify reversibility of down()/change()
+php vale migrate --rollback    # verify reversibility of down()/change()
 ```
 
 Also confirm the app boots after migrating (schema matches entity/repository expectations — e.g. new columns need matching entity fields or they stay unused).

@@ -9,7 +9,7 @@ metadata:
 
 # Add a Shortcode
 
-All shortcodes are processed by `src/Infrastructure/Content\ShortcodeProcessor::process()` — plain `preg_replace_callback` chains over the stored HTML body. Existing examples to mimic: `[form slug="..."]`, `[newsletter_form]`, `[toc]`, `[pages]`, `[link_button]` (single button) and `[link_button_group layout="..." gap="..."]...[/link_button_group]` (block that wraps one or more inner `[link_button]` children).
+All shortcodes are processed by `ShortcodeProcessor::process()` (`src/Infrastructure/Content/ShortcodeProcessor.php`) — plain `preg_replace_callback` chains over the stored HTML body. Existing examples to mimic: `[form slug="..."]`, `[newsletter_form]`, `[toc]`, `[pages]`, `[link_button]` (single button) and `[link_button_group layout="..." gap="..."]...[/link_button_group]` (block that wraps one or more inner `[link_button]` children).
 
 Note: `[toc]` renders list-item classes relative to the shallowest heading present (`vl-toc-h1` for the topmost level found), so an H2-only list starts at the first column. Keep this normalization when touching `processToc()`.
 
@@ -18,7 +18,7 @@ Note: `[toc]` renders list-item classes relative to the shallowest heading prese
 1. Tag name? (lowercase, `[a-z0-9_-]+`, e.g. `mybox`)
 2. Attributes? For each: name, required?, default? free-text or enum?
 3. Output: static HTML block / data-driven (needs a repository injected?) / interactive (JS needed)?
-4. Needs CSS or JS assets on pages where it appears? (if yes → set `$this->hadShortcodes = true` so the layout can load assets conditionally)
+4. Needs CSS or JS assets on pages where it appears? (if yes → see Step 3; the layouts do not load assets per shortcode)
 5. Should it be insertable from the Tiptap slash menu/editor later? (editor integration is a separate follow-up task)
 
 ## Phase 2 — Generate
@@ -63,12 +63,12 @@ if (str_contains($content, '[divider]') || str_contains($content, '[divider ')) 
 ### Step 2 — Render method
 
 ```php
-/** @param array<string,string> $attrs */
+/** $rawAttrs is the decoded attribute string, e.g. `color="red"`. */
 private function renderMyBox(string $rawAttrs, string $inner): string
 {
-    parse_str(str_replace('&amp;', '&', $rawAttrs), $pairs);
-    $color = in_array($pairs['color'] ?? '', ['red', 'green', 'blue'], true)
-        ? $pairs['color']
+    $attrs = $this->parseAttributes($rawAttrs);
+    $color = in_array($attrs['color'] ?? '', ['red', 'green', 'blue'], true)
+        ? $attrs['color']
         : 'blue';
 
     $this->hadShortcodes = true;
@@ -83,27 +83,31 @@ private function renderMyBox(string $rawAttrs, string $inner): string
 
 Attribute-parsing notes (match existing helpers):
 - Always pass raw attr strings through `$this->decodeAttrs(...)` first (it runs `html_entity_decode` with `ENT_QUOTES | ENT_HTML5`, so both `&quot;` and `&apos;` decode).
-- `parseAttributes()` requires the closing quote to match the opening one (backreference), so apostrophes inside double-quoted values (`button="Get to know when it's out"`) are not mistaken for closing delimiters.
+- Read attributes with `$this->parseAttributes()`, never `parse_str()` (that parses query strings and finds nothing in `color="red"`). It requires the closing quote to match the opening one (backreference), so apostrophes inside double-quoted values (`button="Get to know when it's out"`) are not mistaken for closing delimiters.
 - Whitelist/validate every attribute value before echoing; escape dynamic text with `htmlspecialchars`.
-- Set `$this->hadShortcodes = true` when the shortcode actually renders something that needs assets.
+- Set `$this->hadShortcodes = true` when the shortcode rendered something, like the existing renderers. The flag is only exposed through `hadShortcodes()`; no layout reads it today.
 - If you need repository data (posts, products, settings), constructor-inject the interface into `ShortcodeProcessor` and add it to its DI factory definition in `config/services.php`.
 
-### Step 3 — Assets (only if Phase 1 answer says needed)
+### Step 3 — Feeds: `stripForFeed()`
 
-Expose styles via the theme CSS or enqueue conditionally where `hadShortcodes()` is consumed. Never inject global `<style>` tags from the processor.
+RSS and product feeds do not run `process()`. Add the new tag to `stripForFeed()` (same `<p>`-wrapped and bare variants, `"` and `&quot;`), otherwise the raw `[mybox …]` text shows up in feed readers.
+
+### Step 4 — Assets (only if Phase 1 answer says needed)
+
+Put styles into the shared front-end CSS (`resources/views/layout.twig` and the standalone theme layouts) or use Tailwind utilities, and behaviour into `resources/js/app.js`. Never inject global `<style>` tags from the processor.
 
 ## Phase 3 — Verify
 
 - `php -l src/Infrastructure/Content/ShortcodeProcessor.php`
 - `composer lint:changed`
-- Unit test if `tests/Infrastructure` covers shortcodes (follow existing test style): assert rendering, attribute defaults, invalid-value fallback, and `<p>`-wrapped vs bare input.
+- Unit test in `tests/Unit/Infrastructure/Content/ShortcodeProcessorTest.php`: assert rendering, attribute defaults, invalid-value fallback, and `<p>`-wrapped vs bare input.
 - Manual: create a post containing both `[mybox color="red"]Hi[/mybox]` and the `<p>`-wrapped variant via admin editor; confirm both render identically on frontend.
 
 ## Checklist
 
 - [ ] Both `<p>`-wrapped and bare regex variants added
 - [ ] Attr strings decoded via decodeAttrs; values whitelisted/escaped
-- [ ] hadShortcodes set when assets needed
+- [ ] `hadShortcodes` set, tag added to `stripForFeed()`
 - [ ] No raw SQL / no unescaped user input in output
 - [ ] Tests + manual editor round-trip verified
 - [ ] **All 4 themes** (default, dark, nova, vivid) render the shortcode output correctly — check meta areas if the shortcode injects UI elements — see AGENTS.md §22

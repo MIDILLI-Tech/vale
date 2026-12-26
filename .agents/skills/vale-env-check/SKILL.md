@@ -39,7 +39,7 @@ Run checks with the shell tool. Collect results as a table: `Check | Status | Fi
 
 | Check | Command | Pass condition | Fix |
 |---|---|---|---|
-| Required extensions | `php -m` | contains: `pdo_mysql` (or `pdo_pgsql`/`pdo_sqlite` per DB_DRIVER), `gd`, `mbstring`, `json`, `sodium`, `xml`, `intl`, `curl`, `fileinfo`, `zip`, `bcmath` | enable in `php.ini`, restart web server/PHP |
+| Required extensions | `php -m` | contains: `PDO` + `pdo_mysql` (or `pdo_pgsql`/`pdo_sqlite` per DB_DRIVER), `mbstring`, `json`, `openssl`, `fileinfo`, `sodium`, `zip`. Recommended: `bcmath`, `xml`, `dom`, `gd`, `intl`, `curl`, OPcache (catalog: `config/reference-data.php`) | enable in `php.ini`, restart web server/PHP |
 | System health | `php vale doctor` | no FAIL lines | follow doctor's own hints |
 | APP_KEY | inspect `.env` for non-empty `APP_KEY` | set | `php vale key:generate` |
 | ENCRYPT_PII | inspect `.env` for `ENCRYPT_PII` | present (`true`/`false`) with a comment | add `ENCRYPT_PII=false` (opt-in address encryption) to `.env`; see `developer/security` docs |
@@ -90,8 +90,8 @@ If yes, run fixes one by one (never batch destructive ones like `db:reset` witho
 
 When `.env.example` keys are added, removed, or renamed (or `config/*.php` env defaults change), update the following in the **same change set** so the real env surface stays consistent everywhere:
 
-1. `scripts/environment-generator.html` — the browser-based `.env` generator (add/remove the field, its JS read in `generateEnvContent()`, and the matching `rawEntries.push(...)` line).
+1. `scripts/environment-generator.html` — the browser-based `.env` generator (add/remove the field, its JS read in `generateEnvContent()`, and the matching `{ key: '…', val: …, comment: '…' }` entry in `rawEntries`).
 2. `public/install.php` — the installer's generated `.env` heredoc template (matches `.env.example` already, but verify the new key appears).
-3. Vale docs — `C:\xampp2\htdocs\vale-docs\en\latest\developer\env.md` (the env reference must stay in sync with `.env.example` per its own maintenance note).
+3. Vale docs — `../vale-docs/en/latest/developer/env.md` in the sibling docs checkout (the env reference must stay in sync with `.env.example` per its own maintenance note).
 
 Quick cross-check: search for the key across `.env.example`, `scripts/environment-generator.html`, `public/install.php`, and `vale-docs/en/latest/developer/env.md` and confirm it exists (with a meaningful description) in all four.

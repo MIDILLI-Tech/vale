@@ -88,7 +88,7 @@ Never add `|raw` to text that comes from a form field; only trusted rendered bod
 
 ### 3.1 Page template — `templates/page-templates/<name>.twig`
 
-Variables in scope: `page` (`title`, `excerpt`, `body`, `hideTitle`, `pageTemplate`, `publishedAt`, `featuredImageId`, `getMetaValue('key', '')`), `seo`, `has_access`, `access_tags`, `is_preview`, `admin_edit_url`, plus the site globals (`site_name`, `site_url`, menu arrays are **not** available inside the include — they live in `layout.twig`).
+Variables in scope: `page` (`title`, `excerpt`, `body`, `hideTitle`, `pageTemplate`, `publishedAt`, `featuredImageId`, `getMetaValue('key', '')`), `seo`, `has_access`, `access_tags`, `is_preview`, `admin_edit_url`, plus the site globals (`site_name`, `site_url`, `menu_<location>`).
 
 Dynamic shell with an editable body:
 
@@ -141,7 +141,7 @@ When the design is a complete marketing page that must not show the Vale header/
 {% extends (page.pageTemplate == 'none' or page.pageTemplate in ['home', 'about-us', 'pricing']) ? 'layout_bare.twig' : 'layout.twig' %}
 ```
 
-`themes/<theme>/templates/page.twig` is a theme override of the core view — put it in a child theme when the active theme is bundled, otherwise the next Vale update replaces it (the admin editor shows the same warning).
+`themes/<theme>/templates/page.twig` is a theme override of the core view — put it in a child theme when the active theme is bundled, otherwise the next Vale update replaces it (the admin editor shows the same warning). Copy the whole core `resources/views/page.twig` and change only its first line. The admin editor cannot create `page.twig`; `default` and `dark` do not ship one, so there this shape needs a child-theme ZIP, or use the one-off `None` body.
 
 Skeleton matching this convention:
 
@@ -171,6 +171,8 @@ Skeleton matching this convention:
     document.documentElement.classList.add('js');
 </script>
 ```
+
+The bare layout loads neither Tailwind, Alpine nor the theme CSS: bring your own styles for every class you use (including `.btn-primary`) and use plain JS.
 
 Rules for this shape: no `<!DOCTYPE>`/`<html>`/`<head>` (the bare layout owns them), `<style>` stays inline, every `<script>` carries the nonce, shared chrome lives in partials, and links go through `{{ url() }}` unless they point at another host. Content linked from the static page (`/terms-and-conditions`, `/privacy-policy`, …) should use the page's real slug so a future slug change is a single edit.
 
@@ -222,7 +224,7 @@ The product view owns gallery, variations, add-to-cart form and price JS. **Do n
 3. Paste the generated Twig into the editor → **Save**. A syntax error comes back as a red `Twig Syntax Error` toast and nothing is written; a successful save reloads the template list and clears the compiled/page cache for it.
 4. Pages: edit the page → right rail **Publish → Template** → pick the new template (the dropdown description is the `DESCRIPTION` comment, so the display name must lead it) → Save. CPTs need no assignment: `<type-slug>.twig` is picked up automatically.
 5. Standalone design: also add the slug to the `page.twig` bare-layout list (3.1b). Without that step the template still renders — but inside the normal site header/footer.
-5. If the theme is bundled, repeat the update warning to the user: new files normally survive, edited shipped files (`post.twig`, `shop/product.twig`) do not.
+6. If the theme is bundled, repeat the update warning to the user: new files normally survive, edited shipped files (`post.twig`, `shop/product.twig`) do not.
 
 ### Option B — Child-theme ZIP (post and shop overrides, bulk delivery)
 
@@ -235,7 +237,7 @@ The product view owns gallery, variations, add-to-cart form and price JS. **Do n
     └── shop/product.twig
 ```
 
-`theme.json` must sit at the ZIP root or in a single top-level folder, and a `templates/` directory must exist — `ThemeController::store()` rejects the upload otherwise. **System → Themes → Upload Theme** → choose the ZIP → after extraction, **Activate** it. A child theme inherits every file it does not define from `parent`, so shipping one file is valid. Uploading never activates automatically, and an existing folder is not overwritten unless *Overwrite* is ticked.
+`theme.json` must sit at the ZIP root or in a single top-level folder, and a `templates/` directory must exist — `ThemeController::store()` rejects the upload otherwise. **System → Themes → Upload Theme** → choose the ZIP → after extraction, **Activate** it. A child theme inherits every file it does not define from `parent`, so shipping one file is valid. Uploading never activates automatically, and an existing folder is not touched unless *Overwrite* is ticked — which deletes the whole old folder first, including templates created in the admin editor.
 
 ### Option C — Filesystem / repository access
 

@@ -24,7 +24,7 @@ CLI commands are Symfony Console `Command` classes in `app/Commands/`, registere
 4. Does it need user-confirmation before side effects (interactive `confirm`) beyond `--dry-run`?
 5. Docs: confirm `vale-docs/en/latest/admin/system/cli.md` + `AGENTS.md` §21 should be updated (default yes).
 
-**Dry-run rule (AGENTS.md §21):** All state-changing commands support `--dry-run` for a non-destructive preview. Commands *without* it are only `key:generate`, `update:check`, `backup:list`, `doctor`. If the new command is state-changing, add `--dry-run` and guard destructive work behind it, and the `--dry-run` guard must be the **first** thing `execute()` checks.
+**Dry-run rule (AGENTS.md §21):** All state-changing commands support `--dry-run` for a non-destructive preview. Commands *without* it are `key:generate` and read-only ones such as `update:check`, `backup:list`, `doctor`, `role:list`, `plugin:list`. If the new command is state-changing, add `--dry-run` and guard destructive work behind it, and the `--dry-run` guard must be the **first** thing `execute()` checks.
 
 ## Phase 2 — Generate
 
@@ -103,7 +103,7 @@ Add the `use` import at the top:
 use ValeApp\App\Commands\ExampleThingCommand;
 ```
 
-Then add a factory arm inside the `FactoryCommandLoader([...])` array (~line 87+), keeping strings aligned like neighbours:
+Then add a factory arm inside the `FactoryCommandLoader([...])` array in `vale`, keeping strings aligned like neighbours:
 
 ```php
 'example:thing' => fn () => new ExampleThingCommand($connection, $container->get(SomeService::class)),
@@ -121,7 +121,7 @@ If the command needs a new use case / repository / service, register it in `conf
 ### Step 4 — Docs
 
 - Add a `### <slug>` section to `vale-docs/en/latest/admin/system/cli.md` under the matching group (only `en/latest`, never versioned snapshots per vale-docs `AGENTS.md`). Include the options table and any guard/behavior notes (mirror the `media:webp-remove` section style).
-- `AGENTS.md` §21 Quick Commands Reference: add the command line under the matching group, and **add it to the `--dry-run` list** (line ~740) if state-changing.
+- `AGENTS.md` §21 Quick Commands Reference: add the command line under the matching group, and **add it to the `--dry-run` list** if state-changing.
 
 ## Phase 3 — Verify (mandatory)
 
@@ -146,7 +146,7 @@ If the command needs a new use case / repository / service, register it in `conf
 - [ ] Loader arm lazy (`fn () => new ...`) so unrelated commands don't force DB/DI
 - [ ] `php -l` + `composer lint:changed` clean
 - [ ] `--dry-run` verified non-destructive
-- [ ] Dummy-data test done and **rolled back** (fixture fully removed, settings/settings untouched afterward)
+- [ ] Dummy-data test done and **rolled back** (fixture fully removed, settings unchanged afterward)
 - [ ] Docs: `vale-docs/en/latest/admin/system/cli.md` (en/latest only) updated
 - [ ] `AGENTS.md` §21 command list + `--dry-run` list updated
 - [ ] If a new skill-worthy pattern emerged, update this skill's context map
@@ -154,4 +154,4 @@ If the command needs a new use case / repository / service, register it in `conf
 ## Notes
 
 - If a command can regress a pattern this skill (or another skill) covers, keep the matching `SKILL.md` in sync in the same change set (AGENTS.md §24).
-- Read-only report commands (list/doctor-style) do not need `--dry-run`; keep `instanceof Command` small and testable.
+- Read-only report commands (list/doctor-style) do not need `--dry-run`.

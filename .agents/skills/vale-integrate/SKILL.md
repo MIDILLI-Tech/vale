@@ -22,7 +22,7 @@ Always ask the user to clarify their integration direction, domain/URL, platform
 ### Step 1: Ask Direction
 > **"What is the direction of your integration?"**
 > - **A) Webhooks (Vale → External):** Vale reaches out to your system when something happens (e.g. order placed, user registered, form submitted, product created).
-> - **B) REST API (External → Vale):** Your external system/script calls Vale to perform actions (e.g. create products, fetch orders, update users, generate coupons).
+> - **B) REST API (External → Vale):** Your external system/script calls Vale to perform actions (e.g. create products, fetch or update orders, manage subscribers, publish posts).
 
 ### Step 2: Ask Domain / Target URL
 > **"What is your domain or target URL?"**
@@ -52,12 +52,12 @@ Based on user selection in Phase 1, generate the complete, self-contained implem
 
 ### Branch A: Webhooks (Vale → External System)
 
-Vale sends a `POST` request with JSON body when events occur.
+Vale sends a `POST` request with JSON body when events occur. Payload keys carry the entity prefix (`order_total`, `product_name`, `user_email`) — see [REFERENCE.md](REFERENCE.md).
 
 #### Event Catalog
 - `order.paid`, `order.status_changed`
 - `product.created`, `product.updated`, `product.deleted`
-- `post.created`, `post.published`, `post.updated`
+- `post.created`, `post.published`, `post.updated`, `post.deleted`
 - `user.registered`
 - `form.submitted`
 - `subscriber.created`
@@ -68,18 +68,21 @@ Vale sends a `POST` request with JSON body when events occur.
   "event": "order.paid",
   "timestamp": "2026-08-26T12:00:00+00:00",
   "data": {
-    "id": 101,
+    "order_id": 101,
     "order_number": "ORD-2026-001",
-    "total": 299.99,
+    "order_status": "processing",
+    "order_total": "299.99",
     "currency": "USD",
-    "customer_email": "customer@example.com"
+    "order_customer_email": "customer@example.com",
+    "order_customer_name": "Jane Doe",
+    "items": []
   }
 }
 ```
 
 #### Signature Verification Header
 If a secret is set in Vale Admin, requests include `X-VL-Signature: sha256=<HMAC_HEX>`.
-External receivers **must** verify this header using HMAC-SHA256 over the raw request body.
+External receivers **must** verify this header using HMAC-SHA256 over the raw request body and reject everything when no secret is configured.
 
 ---
 
@@ -93,7 +96,8 @@ const express = require('express');
 const crypto = require('crypto');
 
 const app = express();
-const WEBHOOK_SECRET = process.env.VALE_WEBHOOK_SECRET || 'your_webhook_secret';
+const WEBHOOK_SECRET = process.env.VALE_WEBHOOK_SECRET;
+if (!WEBHOOK_SECRET) throw new Error('VALE_WEBHOOK_SECRET is not set');
 
 // Parse raw body for signature verification
 app.use(express.json({
@@ -101,24 +105,21 @@ app.use(express.json({
 }));
 
 app.post('/webhook/vale', (req, res) => {
-  const signature = req.headers['x-vl-signature'];
+  const signature = Buffer.from(String(req.headers['x-vl-signature'] || ''));
+  const expected = Buffer.from('sha256=' + crypto
+    .createHmac('sha256', WEBHOOK_SECRET)
+    .update(req.rawBody || '')
+    .digest('hex'));
 
-  if (WEBHOOK_SECRET) {
-    const expectedSig = 'sha256=' + crypto
-      .createHmac('sha256', WEBHOOK_SECRET)
-      .update(req.rawBody)
-      .digest('hex');
-
-    if (signature !== expectedSig) {
-      return res.status(401).json({ error: 'Invalid signature' });
-    }
+  if (signature.length !== expected.length || !crypto.timingSafeEqual(signature, expected)) {
+    return res.status(401).json({ error: 'Invalid signature' });
   }
 
   const { event, data } = req.body;
   console.log(`Received event: ${event}`);
 
   if (event === 'order.paid') {
-    console.log(`Order #${data.order_number} paid! Total: $${data.total}`);
+    console.log(`Order #${data.order_number} paid! Total: ${data.order_total} ${data.currency}`);
     // Your custom logic here (e.g. send email, notify Slack)
   }
 
@@ -140,26 +141,27 @@ import os
 from flask import Flask, request, jsonify
 
 app = Flask(__name__)
-WEBHOOK_SECRET = os.getenv("VALE_WEBHOOK_SECRET", "your_webhook_secret").encode('utf-8')
+WEBHOOK_SECRET = os.environ["VALE_WEBHOOK_SECRET"].encode('utf-8')  # fails at startup when unset
+if not WEBHOOK_SECRET:
+    raise RuntimeError("VALE_WEBHOOK_SECRET is empty")
 
 @app.route('/webhook/vale', methods=['POST'])
 def handle_vale_webhook():
     signature = request.headers.get('X-VL-Signature', '')
     raw_body = request.get_data()
 
-    if WEBHOOK_SECRET:
-        expected_sig = 'sha256=' + hmac.new(WEBHOOK_SECRET, raw_body, hashlib.sha256).hexdigest()
-        if not hmac.compare_digest(signature, expected_sig):
-            return jsonify({'error': 'Invalid signature'}), 401
+    expected_sig = 'sha256=' + hmac.new(WEBHOOK_SECRET, raw_body, hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(signature.encode(), expected_sig.encode()):
+        return jsonify({'error': 'Invalid signature'}), 401
 
     payload = request.get_json()
     event = payload.get('event')
     data = payload.get('data', {})
 
     if event == 'order.paid':
-        print(f"Order #{data.get('order_number')} paid! Total: {data.get('total')}")
+        print(f"Order #{data.get('order_number')} paid! Total: {data.get('order_total')}")
     elif event == 'product.created':
-        print(f"New product added: {data.get('name')}")
+        print(f"New product added: {data.get('product_name')}")
 
     return jsonify({'ok': True}), 200
 
@@ -172,30 +174,40 @@ if __name__ == '__main__':
 <summary><b>3. Telegram Bot Notification (Python)</b></summary>
 
 ```python
-import requests
+import hashlib
+import hmac
 import os
+import requests
 from flask import Flask, request, jsonify
 
 app = Flask(__name__)
 
-TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "YOUR_BOT_TOKEN")
-TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "YOUR_CHAT_ID")
+WEBHOOK_SECRET = os.environ["VALE_WEBHOOK_SECRET"].encode()
+if not WEBHOOK_SECRET:
+    raise RuntimeError("VALE_WEBHOOK_SECRET is empty")
+TELEGRAM_BOT_TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
+TELEGRAM_CHAT_ID = os.environ["TELEGRAM_CHAT_ID"]
 
 def send_telegram_message(text):
     url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
-    requests.post(url, json={"chat_id": TELEGRAM_CHAT_ID, "text": text, "parse_mode": "Markdown"})
+    # Plain text on purpose: names and emails come from visitors and could break or inject Markdown.
+    requests.post(url, json={"chat_id": TELEGRAM_CHAT_ID, "text": text}, timeout=10)
 
 @app.route('/webhook/vale', methods=['POST'])
 def vale_to_telegram():
+    expected = 'sha256=' + hmac.new(WEBHOOK_SECRET, request.get_data(), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(request.headers.get('X-VL-Signature', '').encode(), expected.encode()):
+        return jsonify({'error': 'Invalid signature'}), 401
+
     payload = request.get_json()
     event = payload.get('event')
     data = payload.get('data', {})
 
     if event == 'order.paid':
-        msg = f"🛍️ *New Order Received!*\n\n*Order No:* #{data.get('order_number')}\n*Total:* {data.get('total')} {data.get('currency', 'USD')}\n*Customer:* {data.get('customer_email')}"
+        msg = f"🛍️ New order received!\n\nOrder No: #{data.get('order_number')}\nTotal: {data.get('order_total')} {data.get('currency')}\nCustomer: {data.get('order_customer_email')}"
         send_telegram_message(msg)
     elif event == 'user.registered':
-        msg = f"👤 *New User Registered!*\n\n*Email:* {data.get('email')}\n*Name:* {data.get('name')}"
+        msg = f"👤 New user registered!\n\nEmail: {data.get('user_email')}\nName: {data.get('user_name')}"
         send_telegram_message(msg)
 
     return jsonify({'ok': True}), 200
@@ -232,9 +244,12 @@ External systems call Vale's `/api/v1/*` endpoints using a **Bearer Token**.
 | List Order Notes | `GET /api/v1/orders/{id}/notes` | `read:orders` or `*` |
 | Add Order Note | `POST /api/v1/orders/{id}/notes` | `write:orders` or `*` |
 | Delete Order Note | `DELETE /api/v1/orders/{id}/notes/{noteId}` | `write:orders` or `*` |
-| List Coupons | `GET /api/v1/coupons` | `coupons:read` or `*` |
-| Create Coupon | `POST /api/v1/coupons` | `coupons:write` or `*` |
-| List Users | `GET /api/v1/users` | `users:read` or `*` |
+| List / Create Posts | `GET` / `POST /api/v1/posts` | `read:posts` / `write:posts` or `*` |
+| Get Post | `GET /api/v1/posts/{slug}` | `read:posts` or `*` |
+| Update / Delete Post | `PUT` / `DELETE /api/v1/posts/{id}` (omitted fields keep their value) | `write:posts` / `delete:posts` or `*` |
+| List / Add Subscribers | `GET` / `POST /api/v1/subscribers` | `read:subscribers` / `write:subscribers` or `*` |
+
+Pages and media have endpoints too. There are **no** coupon or user endpoints; adding one is core work (see the `vale-api-endpoint` skill).
 
 Abilities follow the `verb:resource` convention (`read:orders`, not `orders:read`). The full endpoint→ability reference lives in `vale-docs/en/latest/developer/api.md`.
 
@@ -276,7 +291,7 @@ Abilities follow the `verb:resource` convention (`read:orders`, not `orders:read
 
 ```javascript
 const VALE_URL = 'https://your-vale-site.com';
-const API_TOKEN = 'your_api_bearer_token_here';
+const API_TOKEN = process.env.VALE_API_TOKEN;
 
 async function createProduct() {
   const response = await fetch(`${VALE_URL}/api/v1/products`, {
@@ -312,10 +327,11 @@ createProduct();
 <summary><b>2. Python (Requests) — Get a Vale Order & Write Back a Fulfillment Note</b></summary>
 
 ```python
+import os
 import requests
 
 VALE_URL = "https://your-vale-site.com"
-API_TOKEN = "your_api_bearer_token_here"
+API_TOKEN = os.environ["VALE_API_TOKEN"]
 
 headers = {
     "Authorization": f"Bearer {API_TOKEN}",
@@ -344,18 +360,17 @@ else:
 </details>
 
 <details>
-<summary><b>3. cURL Command — Create Coupon in Vale</b></summary>
+<summary><b>3. cURL Command — Add a Newsletter Subscriber</b></summary>
 
 ```bash
-curl -X POST https://your-vale-site.com/api/v1/coupons \
-  -H "Authorization: Bearer YOUR_API_TOKEN_HERE" \
+curl -X POST https://your-vale-site.com/api/v1/subscribers \
+  -H "Authorization: Bearer $VALE_API_TOKEN" \
   -H "Content-Type: application/json" \
   -H "Accept: application/json" \
   -d '{
-    "code": "SUMMER2026",
-    "type": "percentage",
-    "value": 20,
-    "max_uses": 100
+    "email": "jane@example.com",
+    "name": "Jane Doe",
+    "tags": ["newsletter"]
   }'
 ```
 </details>
@@ -369,13 +384,13 @@ Always guide the user step-by-step on how to configure Vale's Admin Panel based 
 ### If using Webhooks (Vale → External System):
 
 1. **Log in to Vale Admin Panel** (e.g. `https://your-site.com/admin`).
-2. Go to **Settings → Advanced** (`/admin/settings/advanced`).
-3. Scroll to the **Webhooks** section and click **Add Webhook**.
+2. Go to **Settings → Advanced → Webhooks** (`/admin/settings?tab=advanced&subtab=webhooks`).
+3. Click **Add Webhook**.
 4. Configure the settings:
-   - **Target URL:** Enter your external receiver URL (e.g. `https://your-app.com/webhook/vale` or Zapier catch hook URL).
+   - **Endpoint URL:** Enter your external receiver URL (e.g. `https://your-app.com/webhook/vale` or Zapier catch hook URL).
    - **Secret:** Enter a random secret string (used for HMAC signature verification).
    - **Events:** Select the events you want Vale to trigger (e.g. `order.paid`, `user.registered`, `product.created`).
-5. Click **Save Settings**.
+5. Click **Add Webhook** in the dialog to save it.
 6. **Test the integration:** Click the **Test** button next to your webhook to send a sample payload and verify that your receiver handles it correctly.
 
 ---
@@ -383,12 +398,12 @@ Always guide the user step-by-step on how to configure Vale's Admin Panel based 
 ### If using REST API (External System → Vale):
 
 1. **Log in to Vale Admin Panel** (e.g. `https://your-site.com/admin`).
-2. Go to **Settings → Advanced** (`/admin/settings/advanced`).
-3. Scroll to the **API Tokens** section and click **Create Token**.
+2. Go to **Settings → Advanced → API Tokens** (`/admin/settings?tab=advanced&subtab=api-tokens`).
+3. Click **Create New Token**.
 4. Configure the token:
    - **Token Name:** Give it a descriptive name (e.g., `Python Inventory Sync`, `Zapier Integration`).
    - **Abilities:** Select required permissions (e.g. `read:products`, `write:products`, `read:orders`, `write:orders`) or `*` for full access.
-5. Click **Generate** and **copy the API Token**. *(Important: Keep this token secret!)*
+5. Click **Generate Token** and **copy the API Token**. *(Important: Keep this token secret!)*
 6. Use this token as an HTTP Header in your external requests:
    ```http
    Authorization: Bearer YOUR_COPIED_TOKEN
@@ -401,7 +416,7 @@ Always guide the user step-by-step on how to configure Vale's Admin Panel based 
 Ask the user if they would like to execute an instant live test:
 
 > **"Would you like to test this integration right now?"**
-> - If **Yes (REST API)**: Ask the user for their **API Bearer Token**. Execute a sample `cURL` request against their Vale site domain (e.g., `GET /api/v1/products`) and display the real response.
+> - If **Yes (REST API)**: Never ask for the token in the chat. Have the user set it as the environment variable `VALE_API_TOKEN` (or run the command themselves), then execute a sample `cURL` request with `-H "Authorization: Bearer $VALE_API_TOKEN"` against their Vale site domain (e.g., `GET /api/v1/products`) and display the real response.
 > - If **Yes (Webhooks)**: Advise them to use the built-in **Test** button in Admin Panel (**Settings → Advanced → Webhooks**), or send a simulated webhook payload to their receiver URL to verify signature verification.
 
 ---
@@ -410,7 +425,7 @@ Ask the user if they would like to execute an instant live test:
 
 - [ ] Interactive questions asked to clarify direction (Webhooks vs API), domain/target URL, platform, and action.
 - [ ] Complete, runnable integration code provided (Node.js / Python / PHP / cURL / Telegram / Zapier).
-- [ ] Signature verification included for Webhook receivers (`X-VL-Signature`).
+- [ ] Signature verification included for Webhook receivers (`X-VL-Signature`), refusing requests when no secret is set.
 - [ ] Bearer Token authentication headers included for API requests (`Authorization: Bearer <token>`).
 - [ ] Clear Admin Panel configuration steps provided for Settings → Advanced.
 - [ ] Live testing option offered at the end.

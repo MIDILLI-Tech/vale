@@ -42,7 +42,7 @@ This document provides exact, code-verified JSON envelopes for Vale CMS REST API
     "width": "15",
     "height": "10"
   },
-  "shipping_class": "standard",
+  "shipping_class": "custom",
   "shipping_cost": 5.00,
   "gtin": "1234567890123",
   "mpn": "MPN-100",
@@ -57,14 +57,14 @@ This document provides exact, code-verified JSON envelopes for Vale CMS REST API
   "pattern": "Solid",
   "custom_label_0": "Summer Promo",
   "gmc_exclude": false,
-  "download_source": "file",
+  "download_source": "external",
   "download_url": "https://example.com/files/download.zip",
   "download_limit": 5,
   "download_expiry_days": 30,
   "download_files": [
     "https://example.com/files/manual.pdf"
   ],
-  "vat_mode": "standard",
+  "vat_mode": "custom",
   "vat_rate": 20.0,
   "refund_mode": "allow",
   "meta_title": "SEO Title",
@@ -89,7 +89,12 @@ This document provides exact, code-verified JSON envelopes for Vale CMS REST API
 }
 ```
 
+Allowed values: `type` = `simple|variable|digital`; `shipping_class` = `use_global|free|digital|custom|do_not_ship`; `vat_mode` = `use_global|custom`; `download_source` = `none|internal|external`. Variations also accept `use_parent` for `shipping_class` and `vat_mode`.
+
 #### Response Envelope (`201 Created`)
+
+Shortened: the product also returns the compliance fields (`min_age`, `batch_number`, `unit`, `base_amount`, `manufacturer_*`, `eu_responsible_*`, `country_of_origin`, `safety_warnings`, `warranty_months`, `manual_url`, `manual_label`, `digital_waiver`), and each variation `batch_number`, `warranty_months`, `unit`, `base_amount`, `manual_documents`.
+
 ```json
 {
   "message": "Product created",
@@ -162,7 +167,7 @@ This document provides exact, code-verified JSON envelopes for Vale CMS REST API
     "custom_label_3": null,
     "custom_label_4": null,
     "gmc_exclude": false,
-    "download_source": "file",
+    "download_source": "external",
     "download_url": "https://example.com/files/download.zip",
     "download_limit": 5,
     "download_expiry_days": 30,
@@ -174,10 +179,10 @@ This document provides exact, code-verified JSON envelopes for Vale CMS REST API
     "comment_status": "open",
     "vote_status": "open",
     "total_sold": 0,
-    "vat_mode": "standard",
+    "vat_mode": "custom",
     "vat_rate": 20.0,
     "refund_mode": "allow",
-    "shipping_class": "standard",
+    "shipping_class": "custom",
     "shipping_cost": 5.0,
     "weight": 1.5,
     "dimensions": "20 x 15 x 10",
@@ -207,10 +212,11 @@ Requires a token with the `read:orders` ability. Useful for verifying an order (
     "total": 49.0,
     "payment_method": "stripe",
     "paid_at": "2026-05-18T12:00:00+00:00",
+    "age_confirmed_at": null,
     "created_at": "2026-05-18T11:59:00+00:00",
     "customer_email": "john.doe@example.com",
     "items": [
-      { "product_id": 101, "variation_id": null, "name": "LumiFind Pro", "sku": "LUMI-PRO", "quantity": 1 }
+      { "product_id": 101, "variation_id": null, "name": "LumiFind Pro", "sku": "LUMI-PRO", "batch_number": null, "warranty_months": null, "quantity": 1 }
     ]
   }
 }
@@ -343,6 +349,8 @@ Protected fields rejected with `422`: `subtotal`, `shipping`, `discount`, `total
     "product_stock": 50,
     "product_min_age": null,
     "product_batch_number": "LOT-2026-04",
+    "product_warranty_months": null,
+    "product_warranty_months_resolved": 24,
     "variations": [
       {
         "id": 1,
@@ -352,7 +360,8 @@ Protected fields rejected with `422`: `subtotal`, `shipping`, `discount`, `total
         "sale_price": 149.90,
         "stock_quantity": 25,
         "stock_status": "in_stock",
-        "batch_number": "LOT-VAR"
+        "batch_number": "LOT-VAR",
+        "warranty_months": null
       }
     ]
   }
@@ -401,10 +410,9 @@ Protected fields rejected with `422`: `subtotal`, `shipping`, `discount`, `total
   "timestamp": "2026-05-18T12:00:00+00:00",
   "data": {
     "user_id": 42,
-    "email": "jane@example.com",
-    "name": "Jane Smith",
-    "role": "customer",
-    "created_at": "2026-05-18T12:00:00+00:00"
+    "user_name": "Jane Smith",
+    "user_email": "jane@example.com",
+    "roles": ["customer"]
   }
 }
 ```

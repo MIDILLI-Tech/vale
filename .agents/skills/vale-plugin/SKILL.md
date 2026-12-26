@@ -90,7 +90,7 @@ return [
     'license'       => 'MIT',
     'homepage'      => 'https://example.com/acme-tax',
     'requires_plugin' => ['acme-core' => '^1.0'], // must be installed + enabled
-    'requires_vale' => '^0.77',     // Composer constraint; skipped when unmet
+    'requires_vale' => '>=0.90',    // Composer constraint; '^0.90' would exclude 0.91+
     'requires_php'  => '>=8.3',
     'requires_ext'  => ['curl', 'gd'], // PHP extensions; unmet → skipped
     'capabilities'  => ['filesystem_read'], // sensitive APIs the plugin uses (see below)
@@ -149,13 +149,11 @@ Rules:
   `fsockopen`, `pfsockopen`, `stream_socket_client`, DNS lookups). It is a
   static name match, not a sandbox: qualified calls count (`\shell_exec()`,
   `Support\shell_exec()` — the last segment is looked up), while method calls,
-  method definitions, `::` references and `new \Class()` are ignored;
+  method definitions, `::` references and `new` of other classes are ignored;
   classification follows the function name, so `file_get_contents('https://…')`
-  needs `filesystem_read`, not `network`. Calls it cannot resolve —
-  `call_user_func()`, variable functions (`$fn('id')`), `use function … as …`
-  aliases, `include`/`require` of a non-`.php` file (only `*.php` files are
-  scanned), `SplFileObject`, `DirectoryIterator`, `hash_file()`, `stat()` and
-  names computed at runtime and DBAL reads are missed; `use function … as`
+  needs `filesystem_read`, not `network`. `new SplFileObject()` and
+  the directory iterators need `filesystem_read` too. Function names computed at
+  runtime and DBAL reads are missed; `use function … as`
   imports (group imports too), parenthesized constant calls (`('sys' . 'tem')()`)
   and literal concatenations (`'sys' . 'tem'`) are resolved. `.php`, `.inc`, `.phtml` and
   `php3`–`php8` files are scanned; literal `call_user_func('fn', …)` and
@@ -219,13 +217,13 @@ accepted.
 |---|---|
 | Route | `$app->get()/post()/map()` inside `register()` — plugin routes register before the `/{path:.+}` page catch-all |
 | DI override | `$c->set(Interface::class, $implementation)` (services resolved afterwards use it) |
-| Actions / filters | `EventDispatcherInterface` (`order.paid`, `post.updated`, `form.submitted`, …) |
+| Actions / filters | `EventDispatcherInterface` (`order.paid`, `order.reversed`, `order.shipped`, `order.status_changed`, `post.*`, `product.*`, `user.registered`; `form.submitted` is an outbound webhook only, not an action) |
 | Admin nav entry | `addFilter('admin_nav_groups', …)` — entries get the same base-path prefixing as core links |
 | Declarative admin link | `'admin' => [...]` in `plugin.php` — injected by `PluginLoader` on load; gone when the plugin is off |
 | Twig templates | Put them in `templates/` and include `@<slug>/card.twig` from your own code paths |
 | Home page title | `addFilter('front_page_title', fn ($title, $entityTitle, $path) => …)` — `$entityTitle` is null on the home/listing pages; check the path to scope it |
 | Settings storage | `SettingsRepositoryInterface` with `plugin:<slug>:<key>` keys |
-| Admin routes | Add them under `/admin/…` in `register()` and guard with your own permission check |
+| Admin routes | Add them under `/admin/…` in `register()` and guard them yourself (see *Security rules*) — the core `/admin` middleware does not cover plugin routes |
 
 Declarative `admin` entries are only injected when the plugin **loads** (enabled,
 compatible, `register()` did not throw), so activation drives the sidebar with no
@@ -254,7 +252,7 @@ a plugin cannot replace `post.twig`; use a child theme for that.
 $app->get('/acme/page', function ($request, $response) use ($c) {
     $twig = $c->get(\Slim\Views\Twig::class);
 
-    return $twig->render($response, '@acme/page.twig', [
+    return $twig->render($response, '@acme-tax/page.twig', [
         'css' => plugin_asset_url('acme-tax', 'css/acme.css'),
     ]);
 });
@@ -287,13 +285,14 @@ declare(strict_types=1);
 
 return [
     'up' => static function (\Doctrine\DBAL\Connection $db): void {
-        $db->executeStatement(
-            'CREATE TABLE ' . VL_DB_PREFIX . 'acme_notes (
-                id INTEGER PRIMARY KEY,
-                order_id INT NOT NULL,
-                note VARCHAR(255) NOT NULL
-            )'
-        );
+        // Schema API: auto-increment ids have no SQL spelling common to all three engines.
+        $table = new \Doctrine\DBAL\Schema\Table(VL_DB_PREFIX . 'acme_notes');
+        $table->addColumn('id', 'integer', ['autoincrement' => true]);
+        $table->addColumn('order_id', 'integer');
+        $table->addColumn('note', 'string', ['length' => 255]);
+        $table->setPrimaryKey(['id']);
+
+        $db->createSchemaManager()->createTable($table);
     },
 ];
 ```
@@ -407,7 +406,7 @@ not executable code:
   "version": "1.2.0",
   "download_url": "https://example.com/acme-tax-1.2.0.zip",
   "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-  "requires_vale": "^0.77",
+  "requires_vale": ">=0.90",
   "requires_php": ">=8.3",
   "requires_ext": ["curl"],
   "requires_plugin": {"acme-core": "^1.0"},
@@ -496,8 +495,22 @@ that runs on every request, not once.
   no `eval`, no `extract()` on request data.
 - Escape output (`{{ }}` in Twig does it; `e()` in PHP helpers).
 - All SQL through Doctrine DBAL with bound parameters; `VL_DB_PREFIX` for tables.
-- Admin-only screens need `AdminMiddleware` + a permission check, exactly like
-  core admin routes.
+- Admin-only screens need the same three guards as core admin routes. Slim runs
+  the last added middleware first, so keep this order:
+
+  ```php
+  $session = $c->get(\ValeApp\Infrastructure\Session\SessionManager::class);
+
+  $app->get('/admin/acme-tax', function ($request, $response) { /* … */ return $response; })
+      ->add(new \ValeApp\App\Middleware\PermissionMiddleware($session, ['settings.view']))
+      ->add(\ValeApp\App\Middleware\AdminMiddleware::class)
+      ->add(\ValeApp\App\Middleware\AuthMiddleware::class);
+  ```
+
+- `POST`/`PUT`/`PATCH`/`DELETE` routes are CSRF-checked: put `{{ csrf_field() }}`
+  in the form. Paths starting with `/api/` or `/webhook` are exempt, and those
+  must verify a token or signature themselves.
+- Fetch user-supplied URLs through `Infrastructure\Http\SafeRemoteFetcher`.
 
 ## Verification checklist
 

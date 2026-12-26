@@ -10,13 +10,13 @@ metadata:
 
 # Add a REST API v1 Endpoint
 
-All API routes live under `/api/v1` in `routes/api.php`, protected per-route by **Bearer token auth** (`ApiAuthMiddleware`) plus an **ability check** (`ApiAbilityMiddleware`, e.g. `coupons:read`). Tokens are managed in Admin → Settings → Advanced → API Tokens; each token carries comma-separated abilities or `*`. The whole group is wrapped by the `rate_limit.api` middleware — do not remove it.
+All API routes live under `/api/v1` in `routes/api.php`, protected per-route by **Bearer token auth** (`ApiAuthMiddleware`) plus an **ability check** (`ApiAbilityMiddleware`, `verb:resource`, e.g. `read:coupons`). Tokens are managed in Admin → Settings → Advanced → API Tokens; each token carries comma-separated abilities or `*`. The whole group is wrapped by the `rate_limit.api` middleware — do not remove it.
 
-`ApiAuthMiddleware` resolves the token with an `INNER JOIN vl_users u ON u.id = api_tokens.user_id AND u.is_active = 1`, so a token is only valid while its owner's account is active. Deactivating a user revokes every token they own on the next request, and the answer is the same `401 Invalid or expired token.` as an unknown token (no account-state disclosure). Role changes and password resets do **not** revoke tokens — the abilities stored on the token, not the user's RBAC permissions, authorize each call.
+`ApiAuthMiddleware` resolves the token with an `INNER JOIN vl_users u ON u.id = api_tokens.user_id AND u.is_active = TRUE`, so a token is only valid while its owner's account is active. Deactivating a user revokes every token they own on the next request, and the answer is the same `401 Invalid or expired token.` as an unknown token (no account-state disclosure). Role changes and password resets do **not** revoke tokens — the abilities stored on the token, not the user's RBAC permissions, authorize each call.
 
 ## Phase 1 — Ask (required before writing any code)
 
-1. Resource name (singular + plural)? → drives route path, controller name, ability prefix (e.g. coupons → `read|write|delete:coupons`. Caution: follow verb:resource)
+1. Resource name (singular + plural)? → drives route path, controller name, ability prefix (e.g. coupons → `read:coupons`, `write:coupons`, `delete:coupons` — always verb:resource)
 2. Operations: index/show/store/update/destroy — which?
 3. Backing data: existing repository interface (which?) or new one? If new → also plan Domain interface + Dbal implementation + DI factory (follow AGENTS.md §17 patterns)
 4. Pagination needed for list endpoints? (default yes)
@@ -24,9 +24,9 @@ All API routes live under `/api/v1` in `routes/api.php`, protected per-route by 
 
 ## Phase 2 — Generate
 
-### Step 1 — Controller: `app/Controllers/App/../Api/CouponApiController.php`
+### Step 1 — Controller: `app/Controllers/Api/CouponApiController.php`
 
-Path: `app/Controllers/Api/CouponApiController.php`. Model on `MediaApiController`:
+Model on `MediaApiController`:
 
 ```php
 <?php
@@ -37,7 +37,6 @@ namespace ValeApp\App\Controllers\Api;
 
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
-use ValeApp\Domain\Shared\ValueObject\Pagination;
 
 final class CouponApiController
 {
@@ -52,8 +51,11 @@ final class CouponApiController
         $page    = max(1, (int) ($params['page'] ?? 1));
         $perPage = min(100, max(1, (int) ($params['per_page'] ?? 30)));
 
-        $items = $this->coupons->findAll(new Pagination($page, $perPage));
-        $total = $this->coupons->count();
+        // CouponRepositoryInterface::findAll() is not paginated. Large tables need a
+        // paginated finder: findAll(new Pagination($page, $perPage), $filters) + a count.
+        $all   = $this->coupons->findAll();
+        $total = count($all);
+        $items = array_slice($all, ($page - 1) * $perPage, $perPage);
 
         return $this->json($response, [
             'data' => array_map(fn ($c) => $this->serializeOne($c), $items),
@@ -66,10 +68,10 @@ final class CouponApiController
         ]);
     }
 
-    /** GET /api/v1/coupons/{slug} */
+    /** GET /api/v1/coupons/{code} */
     public function show(ServerRequestInterface $request, ResponseInterface $response, array $args): ResponseInterface
     {
-        $coupon = $this->coupons->findByCode((string) ($args['slug'] ?? ''));
+        $coupon = $this->coupons->findByCode((string) ($args['code'] ?? ''));
         if ($coupon === null) {
             return $this->error($response, 404, 'Resource not found');
         }
@@ -107,7 +109,7 @@ Conventions:
 ```php
 return $this->json($response->withStatus(422), [
     'error'  => 'Validation failed',
-    'errors' => ['code' => 'Code is required.'],
+    'errors' => ['code' => ['Code is required.']], // field => list of messages
 ]);
 ```
 
@@ -126,14 +128,14 @@ Inside the `/api/v1` group, follow the exact middleware stacking order (ability 
 $group->get('/coupons', [CouponApiController::class, 'index'])
     ->setName('api.coupons.index')
     ->add(function ($req, $handler) use ($c) {
-        return $c->get(ApiAbilityMiddleware::class)($req, $handler, 'coupons:read');
+        return $c->get(ApiAbilityMiddleware::class)($req, $handler, 'read:coupons');
     })
     ->add($c->get(ApiAuthMiddleware::class));
 
 $group->post('/coupons', [CouponApiController::class, 'store'])
     ->setName('api.coupons.store')
     ->add(function ($req, $handler) use ($c) {
-        return $c->get(ApiAbilityMiddleware::class)($req, $handler, 'coupons:write');
+        return $c->get(ApiAbilityMiddleware::class)($req, $handler, 'write:coupons');
     })
     ->add($c->get(ApiAuthMiddleware::class));
 ```
@@ -150,7 +152,7 @@ Place under the matching suite — existing API controller tests live in `tests/
 
 ### Step 5 — Token abilities note
 
-New abilities (`coupons:*`) work automatically — tokens stored as comma-separated strings; `*` grants everything. Mention to the user that they must create/update a token with the new abilities in Admin → Settings → Advanced → API Tokens before testing.
+New abilities (`read:coupons`, `write:coupons`, …) work automatically — tokens stored as comma-separated strings; `*` grants everything. Mention to the user that they must create/update a token with the new abilities in Admin → Settings → Advanced → API Tokens before testing.
 
 Do not add a route-level role or permission check: API authorization is ability-based, and `ApiAuthMiddleware` already rejects tokens whose owner is inactive. A subscriber with a `*` token can write — abilities live on the token and are independent of the owner's RBAC permissions.
 
@@ -158,7 +160,7 @@ Do not add a route-level role or permission check: API authorization is ability-
 
 - `php -l` on touched PHP files
 - `composer lint:changed`
-- `vendor/bin/phpunit tests/Api` (or the created test)
+- `vendor/bin/phpunit tests/Unit/Api` and `vendor/bin/phpunit tests/Integration/Api` (or the created test)
 - Manual smoke test with curl:
 
 ```bash
@@ -175,8 +177,8 @@ Expect `{data: [...], meta: {...}}`; without token expect 401; wrong ability exp
 - [ ] New repository wired in DI (if applicable)
 - [ ] Tests added and green (`vendor/bin/phpunit tests/Unit/Api` covers the OpenAPI drift test)
 - [ ] OpenAPI: operation added to `resources/api/openapi.json` with `operationId` = route name and `x-vale-abilities`
-- [ ] resources\views\admin\api-tokens user side text ability etc. updated
-- [ ] resources\views\admin\webhooks user side text ability etc. updated
+- [ ] Ability buttons in `resources/views/admin/settings/_advanced_api_tokens.twig` extended with the new abilities
+- [ ] `resources/views/admin/settings/_advanced_webhooks.twig` checked if a new outbound event was added
 - [ ] Docs: update `vale-docs/en/latest/developer/api.md` endpoint list (only `en/latest`, not versioned snapshots)
 - [ ] Docs: update `vale-docs/en/latest/admin/settings/advanced.md` ability list (and webhook event table if a new outbound event was added)
 - [ ] Docs: update `vale-docs/en/latest/developer/api.md` webhook payload note if a new event fires

@@ -24,8 +24,8 @@ Key files and locations:
 | Top-level entry | `index.twig` (includes all tab panels) |
 | JS wiring | `_scripts.twig` (activateTab, activateSubTab, dirty tracking) |
 | Macro for fields | `resources/views/admin/macros/vl-setting.twig` (`vl.attrs()`) |
-| Controller | `app/Controllers/Admin/SettingsController.php` (group-agnostic) |
-| Translations | `resources/lang/en.json`, `resources/lang/tr.json` |
+| Controller | `app/Controllers/Admin/SettingsController.php` (saves any posted key; validation and secrets are per key) |
+| Translations | `resources/lang/*.json` (en, de, es, fr, it, tr) |
 | Feature gating (nav + Twig globals) | `app/Middleware/FlashMiddleware.php::process()` — reads `..._enabled`, `setGlobal()`s them, filters `$navGroups` |
 | Admin nav | `config/admin-nav.php` |
 | Feature toggles (source of truth) | `_general_features.twig` (General → Features cards) |
@@ -36,7 +36,7 @@ Key files and locations:
 Before writing any code, ask the user:
 
 1. **Where does this setting belong?**
-   - Which top-level tab? (General, Content, E-Commerce, Registration, SEO, Mail, Privacy, Analytics, Maintenance, Advanced)
+   - Which top-level tab? (General, Content, Discussion, E-Commerce, Registration, Security, SEO, Mail, Legal, Analytics, Maintenance, Advanced; the `tab-btn` list in `index.twig` is authoritative)
    - Which sub-tab within that tab? (or create a new sub-tab?)
    - Which section heading within the sub-tab?
 
@@ -46,7 +46,7 @@ Before writing any code, ask the user:
    - New feature toggle that controls tab/sub-tab visibility
 
 3. **Which feature does it belong to?**
-   - Is it part of an existing toggleable module (`blog_enabled`, `pages_enabled`, `newsletter_enabled`, `form_builder_enabled`, `custom_content_types_enabled`, `multi_language_content`, `advertisement_enabled`, `shop_enabled`, `subscriptions_enabled`, `registration_enabled`, `seo_enabled`, `analytics_enabled`)? → it MUST be hidden when that module is off (§25 in AGENTS.md).
+   - Is it part of an existing toggleable module (`blog_enabled`, `pages_enabled`, `newsletter_enabled`, `form_builder_enabled`, `custom_content_types_enabled`, `multi_language_content`, `advertisement_enabled`, `shop_enabled`, `subscriptions_enabled`, `registration_enabled`, `seo_enabled`, `analytics_enabled`, `pwa_enabled`)? → it MUST be hidden when that module is off (§25 in AGENTS.md).
    - Or is it a new toggle that controls a tab/sub-tab? Which `vlFeatures` key will it use?
 
 4. **Is it translatable?**
@@ -68,9 +68,16 @@ Before writing any code, ask the user:
 
 ```twig
 <div {{ vl.attrs('<tab>', __('<Label>'), '<setting_key>', '<subtab>', '<Section Heading>', 'keyword1 keyword2') }}>
-    <label class="block text-sm font-medium text-gray-700">{{ __('<Label>') }}</label>
+    <label class="block text-sm font-medium text-gray-700 dark:text-gray-300">{{ __('<Label>') }}</label>
     <input type="text" name="setting_key" value="{{ settings.setting_key|default('') }}">
 </div>
+```
+
+A checkbox needs a hidden `0` before it, otherwise switching it off posts nothing and the old value stays:
+
+```twig
+<input type="hidden" name="setting_key" value="0">
+<input type="checkbox" name="setting_key" value="1" {{ settings.setting_key|default('0') == '1' ? 'checked' : '' }}>
 ```
 
 Parameters:
@@ -144,7 +151,7 @@ Extract and add translations:
 composer translations
 ```
 
-Add keys to `resources/lang/en.json` and `resources/lang/tr.json` alphabetically.
+Translate the new keys in every `resources/lang/*.json` (en, de, es, fr, it, tr), alphabetically.
 
 ### Step 7: Documentation
 
@@ -156,7 +163,7 @@ Update the relevant docs in `vale-docs/en/latest/admin/settings/`:
 ## Verification Checklist
 
 - [ ] `php vendor/bin/phpunit` passes (if controller/settings logic changed)
-- [ ] All modified templates pass Twig parse check (`tlint.php` or equivalent)
+- [ ] All modified templates pass Twig parse check (`composer lint:twig`)
 - [ ] New field appears in search results with correct breadcrumb
 - [ ] Setting/field/link hides when its module is off (Twig gate for the render; `x-show`/`$watch` when the toggle can be flipped on the same screen)
 - [ ] No link, nav entry, `<option>` or dashboard card still points into a disabled module (nav gating lives in `FlashMiddleware::process()`)
@@ -169,7 +176,7 @@ Update the relevant docs in `vale-docs/en/latest/admin/settings/`:
 ## Anti-Patterns to Avoid
 
 - **Don't** add inline Save buttons — the floating save bar is the only save mechanism for settings forms.
-- **Don't** modify `SettingsController::update()` for new fields — it auto-saves all `_group`/`_subtab` form keys by name.
+- **Don't** modify `SettingsController::update()` for plain fields — it saves posted form keys by name. Do extend it for fields that need server-side validation (whitelist or clamp, as the existing blocks do) and for secrets: render `••••••••`, add the key to `$maskedSecretKeys` and to the encrypted-key list in `DbalSettingsRepository`.
 - **Don't** use raw HTML in `vl.attrs` parameters — always use `__('...')` for translatable strings.
 - **Don't** forget `x-cloak` on `x-show` elements that depend on feature toggles.
 - **Don't** ship a setting, nav entry, link or `<option>` for a toggleable module without gating it — a switched-off module must not show or link to its own UI.

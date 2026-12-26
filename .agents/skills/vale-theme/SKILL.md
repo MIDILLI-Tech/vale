@@ -21,7 +21,7 @@ Template resolution order (Twig loader paths): **active theme `templates/` → p
 2. **Parent inheritance** (`"parent": "default"` — only ship the files you change) or standalone full copy?
 3. Scope: **blog only** (home/blog/post/page/layout) or **blog + shop** (+ `shop/index.twig`, `shop/product.twig`)?
 4. Menu locations? (e.g. primary, footer)
-5. Color variables: default 10-variable schema or custom set?
+5. Color variables: default 13-variable schema or custom set?
 6. Custom page template(s) for the admin dropdown?
 7. Language switcher partial needed (multi-language sites)?
 
@@ -33,9 +33,8 @@ Directory layout to create:
 themes/<slug>/
 ├── theme.json
 ├── theme.png            # optional thumbnail (admin grid)
-├── assets/
-│   └── css/theme.css    # consumed via asset() helper
 └── templates/
+    ├── partials/_theme_css.twig  # theme CSS as an inline <style>
     ├── page-templates/  # optional — must live under templates/, never at the theme root
     ├── layout.twig
     ├── home.twig
@@ -63,17 +62,17 @@ themes/<slug>/
     },
     "color_variables": {
         "--theme-primary":       { "label": "Primary Color",  "default": "#111827" },
+        "--theme-primary-text":  { "label": "Text on Primary Color", "default": "#ffffff" },
         "--theme-bg":            { "label": "Background",     "default": "#f9fafb" },
         "--theme-surface":       { "label": "Card Surface",   "default": "#ffffff" },
         "--theme-text":          { "label": "Text",           "default": "#111827" },
         "--theme-text-muted":    { "label": "Muted Text",     "default": "#4b5563" },
         "--theme-border":        { "label": "Border",         "default": "#e5e7eb" }
-    },
-    "assets": { "css": [], "js": [] }
+    }
 }
 ```
 
-Notes: drop `"parent"` (or omit) for standalone. If no `color_variables` is declared Vale falls back to its built-in schema. Gradient defaults belong directly in `"default"` (e.g. `"linear-gradient(135deg, #0f172a 0%, #1e293b 100%)"`) and must be bound with the `background` shorthand, not `background-color`.
+Notes: ship CSS inline (see below) — `asset()` resolves under `public/`, and nginx serves only images from `/themes/`, so a theme stylesheet file would be a 404/403. An optional `tables` block (`border`, `header_background`) feeds the editor's table preview. Drop `"parent"` (or omit) for standalone. If no `color_variables` is declared Vale falls back to its built-in schema. Gradient defaults belong directly in `"default"` (e.g. `"linear-gradient(135deg, #0f172a 0%, #1e293b 100%)"`) and must be bound with the `background` shorthand, not `background-color`.
 
 ### `templates/layout.twig` (skeleton)
 
@@ -83,12 +82,24 @@ Notes: drop `"parent"` (or omit) for standalone. If no `color_variables` is decl
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>{% block title %}{{ site_title|default('Vale') }}{% endblock %}</title>
+    <title>{% block title %}{{ site_name|default('Vale') }}{% endblock %}</title>
+    <meta name="description" content="{% block meta_description %}{% endblock %}">
     {% include 'partials/_pwa_head.twig' %}
+    {# Tailwind + Alpine: without them the utilities and x-data below do nothing #}
+    {% if assets_use_cdn %}
+    <script nonce="{{ csp_nonce }}" src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <script nonce="{{ csp_nonce }}" defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+    <script nonce="{{ csp_nonce }}" defer src="{{ asset('assets/build/app.js') }}"></script>
+    {% else %}
+    {% include 'partials/_build_assets.twig' %}
+    {% endif %}
+    {% include 'partials/_theme_css.twig' %}
     {{ theme_hook('head') }}
-    <link rel="stylesheet" href="{{ asset('css/theme.css') }}">
+    {% block head %}{% endblock %}
+    {% if settings.custom_css %}<style>{{ settings.custom_css|raw }}</style>{% endif %}
+    {% if settings.custom_header_scripts %}{{ settings.custom_header_scripts|csp_nonce|raw }}{% endif %}
 </head>
-<body class="bg-[--theme-bg]">
+<body style="background-color: var(--theme-bg); color: var(--theme-text);">
 {% include 'partials/_language_switcher_js.twig' %}
 
 <header style="background: var(--theme-header-bg, #fff);" x-data="{ mobileOpen: false }">
@@ -156,6 +167,10 @@ Notes: drop `"parent"` (or omit) for standalone. If no `color_variables` is decl
         <a href="{{ item.url }}">{{ item.label }}</a>
     {% endfor %}
 </footer>
+{% block scripts %}{% endblock %}
+{% if settings.custom_footer_scripts %}{{ settings.custom_footer_scripts|csp_nonce|raw }}{% endif %}
+{% include 'partials/_embed_gate.twig' %}
+{% include 'partials/_consent_banner.twig' %}
 </body>
 </html>
 ```
@@ -173,9 +188,12 @@ Only include the language-switcher partial when requested; remove `menu_primary`
 
 Rules: keep `{{ theme_hook('head') }}` in `<head>` (SEO meta + saved colors inject there, AFTER your own styles — saved values win) and include `partials/_pwa_head.twig` next to it — the installable app's manifest and service worker are not part of `theme_hook('head')`, so omitting the partial silently disables PWA on the theme. Escape everything by default; `|raw` only for trusted rendered bodies. Use `{{ __('...') }}` for user-facing strings.
 
-### `assets/css/theme.css`
+### `templates/partials/_theme_css.twig`
 
-```css
+```twig
+<style>
+[x-cloak] { display: none !important; }
+
 :root {
     --theme-primary: #111827;
     --theme-primary-text: #ffffff;
@@ -189,6 +207,7 @@ Rules: keep `{{ theme_hook('head') }}` in `<head>` (SEO meta + saved colors inje
 main .bg-white   { background-color: var(--theme-surface) !important; }
 main .text-gray-900 { color: var(--theme-text) !important; }
 .btn-primary { background-color: var(--theme-primary); color: var(--theme-primary-text); }
+</style>
 ```
 
 `--theme-primary-text` is the text color used on primary-colored surfaces: front-end `.btn-primary`, the mail header and every transactional-mail button. Always declare it in `theme.json` `color_variables` (default `#ffffff`) so it is editable in Settings → Themes → Colors and Settings → Mail → Email Colors.
@@ -253,6 +272,7 @@ foreach (glob('themes/<slug>/templates/*.twig') ?: [] as $f) {
 - [ ] `theme.json` valid, slug === folder name, colors for preview in the listing
 - [ ] `templates/` files only for chosen scope
 - [ ] `theme_hook('head')` present in layout
+- [ ] `partials/_embed_gate.twig` + `_consent_banner.twig` included before `</body>` (consent gating)
 - [ ] `partials/_pwa_head.twig` included in layout `<head>` (PWA manifest + service worker)
 - [ ] Menus declared in theme.json match loops used
 - [ ] CSS consumes `--theme-*` vars; gradient defaults bound via `background`

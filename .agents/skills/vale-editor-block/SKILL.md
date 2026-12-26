@@ -19,7 +19,7 @@ The editor lives under `resources/js/editor/`. It is a TipTap 3 instance split a
 4. **Settings dialog needed?** — simple inline controls inside `addNodeView` (e.g. TOC level, Spacer size) or full `openBlockSettings` dialog with a field schema?
 5. **Storage format** — stores as HTML `data-*` attributes inside a `<div>` (most embeds), as an HTML comment (`<!--more-->`, `<!--nextpage-->`, `<!--spacer ...-->`), or as a shortcode (`[carousel ...]`, `[form ...]`)? If shortcode-backed, a converter pair is required.
 6. **Editable inner content?** — does the block contain inner ProseMirror-editable zones (like LinkButton's button text or MediaText's text column)? If yes, the node view must return `contentDOM` and implement `stopEvent()` / `ignoreMutation()`.
-7. **Feature flag?** — should the block be hidden unless a module is enabled? Available flags: `_VL_SHOP_ENABLED`, `_VL_NEWSLETTER_ENABLED`, `_VL_FORMS_ENABLED`, `_VL_PAGES_ENABLED`, `_VL_SUBSCRIPTIONS_ENABLED`. If a new flag is needed, it must be declared in `resources/views/admin/layout.twig` and plumbed from PHP.
+7. **Feature flag?** — should the block be hidden unless a module is enabled? Available flags: `_VL_SHOP_ENABLED`, `_VL_NEWSLETTER_ENABLED`, `_VL_FORMS_ENABLED`, `_VL_PAGES_ENABLED`, `_VL_SUBSCRIPTIONS_ENABLED`, `_VL_BLOG_ENABLED`, `_VL_MEMBERSHIP_ENABLED`, `_VL_MULTI_LANG_ENABLED`. If a new flag is needed, it must be declared in `resources/views/admin/layout.twig` and plumbed from PHP.
 
 ## Phase 2 — Generate
 
@@ -139,7 +139,7 @@ For repeatable item layouts (button groups, card grids), model on `link-button-g
 **Simple node skeleton (`nodes/my-node.js`):**
 
 ```js
-import { Node } from '@tiptap/core';
+import { Node, mergeAttributes } from '@tiptap/core';
 
 const MyNode = Node.create({
   name: 'myNode',
@@ -166,7 +166,7 @@ export { MyNode };
 **Extension/mark skeleton (`extensions/my-mark.js`):**
 
 ```js
-import { Mark } from '@tiptap/core';
+import { Mark, mergeAttributes } from '@tiptap/core';
 
 const MyMark = Mark.create({
   name: 'myMark',
@@ -265,47 +265,16 @@ body.appendChild(sizeInput);
 
 If the block stores as a shortcode (or HTML comment), add a bidirectional converter pair in `resources/js/editor/converters.js`.
 
-**Shortcode ↔ div pattern (model on `formEmbedToShortcode` / `shortcodeToFormEmbed`):**
-
-```js
-function myEmbedToShortcode(html) {
-  html = html.replace(
-    /<div[^>]*data-my-embed="1"[^>]*>(.*?)<\/div>/gs,
-    (match) => {
-      const myAttr = (match.match(/data-my-attr="([^"]*)"/) || [])[1] || '';
-      return `[my_embed my_attr="${myAttr}"]`;
-    }
-  );
-  return html;
-}
-
-function shortcodeToMyEmbed(html) {
-  html = html.replace(
-    /<p>\s*\[my_embed(?:\s+([^\]]*))?\](.*?)\[\/my_embed\]\s*<\/p>/s,
-    (m, rawAttrs) => {
-      const myAttr = (rawAttrs.match(/my_attr="([^"]*)"/) || [])[1] || '';
-      return `<div data-my-embed="1" data-my-attr="${myAttr}"></div>`;
-    }
-  );
-  html = html.replace(
-    /\[my_embed(?:\s+([^\]]*))?\](.*?)\[\/my_embed\]/s,
-    (m, rawAttrs) => {
-      const myAttr = (rawAttrs.match(/my_attr="([^"]*)"/) || [])[1] || '';
-      return `<div data-my-embed="1" data-my-attr="${myAttr}"></div>`;
-    }
-  );
-  return html;
-}
-```
+**Shortcode ↔ div pattern:** add the replacements inside `formEmbedToShortcode()` / `shortcodeToFormEmbed()` — code in Step 4.
 
 **HTML comment pattern (model on `commentToMore` / `moreToComment`):**
 
 ```js
 function commentToMyNode(html) {
   return html.replace(
-    /<!--\s*my_node(?:\s+([^\]]*))?\s*-->/,
+    /<!--\s*my_node(?:\s+(.*?))?\s*-->/g,
     (m, raw) => {
-      const size = (raw.match(/size=([0-9]+)/) || [])[1] || '50';
+      const size = ((raw || '').match(/size=([0-9]+)/) || [])[1] || '50';
       return `<div data-my-node="1" data-size="${size}"></div>`;
     }
   );
@@ -313,8 +282,8 @@ function commentToMyNode(html) {
 
 function myNodeToComment(html) {
   return html.replace(
-    /<div[^>]*data-my-node="1"[^>]*data-size="([^"]*)"[^>]*><\/div>/g,
-    (m, size) => `<!-- my_node size=${size} -->`
+    /<div([^>]*data-my-node="1"[^>]*)>.*?<\/div>/g,
+    (m, openTag) => `<!-- my_node size=${(openTag.match(/data-size="([0-9]+)"/) || [])[1] || '50'} -->`
   );
 }
 ```
@@ -323,14 +292,14 @@ Conventions:
 - Always provide **two regex variants**: one wrapped in `<p>` (Tiptap may wrap tags) and one bare. This is MANDATORY.
 - Normalize `&quot;` to `"` before parsing attribute strings: `rawAttrs.replace(/&quot;/g, '"')`.
 - Use non-greedy `.*?` in regexes — greedy `.*` swallows multiple blocks.
-- Export the converter functions so `index.js` can import them.
+- Values copied from one attribute string to the other are already entity-encoded; anything you decode, build or put into `innerHTML` goes through `resources/js/editor/escape.js` (`escapeHtml`, `unescapeHtml`, `safeCssColor`, `withoutScripts`).
 - **Attribute order is not stable**: TipTap `getHTML()` emits `data-*` attributes in `addAttributes` declaration order (yours first, `data-<block>` and `class` last), which differs from hand-written div order. NEVER capture only the substring after your marker attribute — capture the whole opening tag (`/<div([^>]*data-my-embed="1"[^>]*)>/`) and read each `data-*` from that. Reading a suffix silently yields empty strings after a real editor save (silent data loss).
 - **Serialize `renderHTML` structure, not nodeView DOM**: `editor.getHTML()` uses `renderHTML` output (no editor chrome like toolbars/badges). Design div→shortcode regexes against `renderHTML` shapes; convert nested child divs (e.g. title/desc) innermost-first, then the parent wrapper.
 - For parent+children blocks, replace child divs globally first (their content is inline-only, so no nested-div ambiguity), then the parent (its inner HTML is shortcode-only by then).
 
-### Step 4 — Register converters in `converters.js` + `index.js`
+### Step 4 — Register converters in `converters.js`
 
-Conversion is centralized: `converters.js` exports `formEmbedToShortcode` (editor HTML → storage) and `shortcodeToFormEmbed` (storage → editor HTML), and `index.js` already wires both into the initial-load chain and the save chain. Add your block's replacements **inside** those two functions (model on the `[link_button_group]` / `[card_group]` sections) — do not create a parallel pipeline.
+Conversion is centralized: `converters.js` exports `formEmbedToShortcode` (editor HTML → storage) and `shortcodeToFormEmbed` (storage → editor HTML), and `storageToEditor()` / `editorToStorage()` at the end of the file chain them with the comment converters. `index.js` calls only those two. Add your block's replacements **inside** those two functions (model on the `[link_button_group]` / `[card_group]` sections) — do not create a parallel pipeline. An HTML comment pair (Step 3) is added to the `storageToEditor()` and `editorToStorage()` chains instead.
 
 ```js
 // Inside formEmbedToShortcode(html) — editor divs → shortcode:
@@ -346,7 +315,8 @@ html = html.replace(
 html = html.replace(
   /(?:<p>\s*)?\[my_embed(?:\s+([^\]]*))?\](?:\s*<\/p>)?/g,
   (_, attrs) => {
-    const myAttr = ((attrs || '').match(/my_attr=(?:["']|&quot;)([^"]*)(?:["']|&quot;)/) || [])[1] || '';
+    const raw = (attrs || '').replace(/&quot;/g, '"');
+    const myAttr = (raw.match(/my_attr="([^"]*)"/) || [])[1] || '';
     return `<div data-my-embed="1" data-my-attr="${myAttr}"></div>`;
   }
 );
@@ -388,15 +358,16 @@ Conventions:
      MyEmbed,
    ],
    ```
-3. If the block uses a converter, add it to the initial load + onUpdate chains (see Step 4).
+3. If the block uses a converter, wire it in `converters.js` (Step 4); `index.js` needs no change.
 4. If the block should open settings on double-click, add its class to the `dblclick` listener:
    ```js
    const embed = target.closest('.vl-newsletter-embed-block, .vl-carousel-embed-block, .vl-product-embed-block, .vl-my-embed-block');
    ```
 5. If the block needs a keyboard shortcut, add it to the `keydown` handler:
    ```js
-   else if (e.altKey && e.key === 'm') { e.preventDefault(); editor.commands.insertContent({ type: 'myEmbed' }); }
+   else if (e.altKey && e.key === 'b') { e.preventDefault(); editor.commands.insertContent({ type: 'myEmbed' }); }
    ```
+   Check the handler for taken keys first (`t`, `d`, `m`, `e`, `v`, `f`, … are in use).
 
 **`toolbar.js`:**
 
@@ -435,19 +406,19 @@ Add an entry to the `SLASH_ITEMS` array (after the built-in formatting items, be
 
 ### Step 7 — Translations (`resources/views/admin/layout.twig` + `resources/lang/*.json`)
 
-Every user-facing string in editor JS **must** have a matching key in `window.VL_I18N`. If the block is gated by a feature flag, the flag script must also be added to `layout.twig`.
+Every user-facing string in editor JS **must** have a matching key in `window.VL_I18N`. The layout fills it in two blocks: `window.VL_I18N = {…}` in the head holds strings any admin screen uses, `Object.assign(window.VL_I18N, {…})` holds editor strings and is sent only to screens with an editor. Block strings belong in the second one. If the block is gated by a feature flag, the flag script must also be added to `layout.twig`.
 
 **In `resources/views/admin/layout.twig`:**
 
 1. Add the feature flag script (if needed) near the top, inside the `<head>`:
    ```html
-   <script>window._VL_MY_MODULE_ENABLED = '{{ my_module_enabled|e('js') }}';</script>
+   <script nonce="{{ csp_nonce }}">window._VL_MY_MODULE_ENABLED = '{{ my_module_enabled|e('js') }}';</script>
    ```
-   The corresponding PHP variable must be passed from the controller (model on existing `shop_enabled`, `newsletter_enabled`, etc.).
+   The corresponding PHP variable is published by `FlashMiddleware::process()` with `setGlobal()` (model on existing `shop_enabled`, `newsletter_enabled`, etc.).
 
-2. Add strings to `window.VL_I18N`:
+2. Add strings to the editor block (skip keys that already exist in either block):
    ```js
-   window.VL_I18N = {
+   Object.assign(window.VL_I18N, {
      // ... existing keys ...
      "My Block": "{{ __('My Block')|e('js') }}",
      "My Block Settings": "{{ __('My Block Settings')|e('js') }}",
@@ -464,7 +435,7 @@ Every user-facing string in editor JS **must** have a matching key in `window.VL
      "Enabled": "{{ __('Enabled')|e('js') }}",
      "Link to page": "{{ __('Link to page')|e('js') }}",
      "Select a page...": "{{ __('Select a page...')|e('js') }}",
-   };
+   });
    ```
 
 3. In all editor JS files, use `tjs('...')` instead of raw strings:
@@ -496,8 +467,9 @@ The editor only produces storage format; the public-site HTML is rendered by `Sh
 - `npm run build:editor` — production bundle to `public/assets/build/editor.js` (if assets are built for deployment).
 - Manual smoke test: open Admin → Posts → Edit, find the block in the toolbar "Insert element" dropdown and in the slash menu (`/`), insert it, open settings, change values, save, reload, confirm the block persists with the correct attributes.
 - Dark mode test: toggle admin theme to dark, confirm the block chrome is readable.
-- Feature flag test: disable the module flag in `.env` or settings, confirm the block is hidden from toolbar and slash menu.
-- `php -l resources/views/admin/layout.twig` if Twig was modified.
+- Feature flag test: switch the module off in Settings → General → Features, confirm the block is hidden from toolbar and slash menu.
+- `composer lint:twig` if Twig was modified.
+- `php scripts/check-editor-i18n.php` — fails when a `tjs()` key is missing in `VL_I18N`, `en.json` or `tr.json`.
 
 ## Checklist
 
@@ -508,14 +480,14 @@ The editor only produces storage format; the public-site HTML is rendered by `Sh
 - [ ] If inner editable content: `contentDOM`, `stopEvent()`, and `ignoreMutation()` implemented
 - [ ] Registered in `index.js` extensions array + imported at top
 - [ ] Settings dialog uses `openBlockSettings` with declared field keys (or inline controls for simple blocks)
-- [ ] Converter added if shortcode-backed: bidirectional, both `<p>`-wrapped and bare regex variants, `&quot;` safe, registered in `index.js` load + onUpdate chains
+- [ ] Converter added if shortcode-backed: bidirectional, both `<p>`-wrapped and bare regex variants, `&quot;` safe, wired in `converters.js`
 - [ ] CSS added to `styles.js` with `.dark` variants for every color/bg/border property
 - [ ] Toolbar entry added in `toolbar.js` "Insert element" dropdown
 - [ ] Slash menu entry added in `slash-menu.js` `SLASH_ITEMS` array
 - [ ] Double-click handler added in `index.js` if applicable
 - [ ] Keyboard shortcut added in `index.js` if applicable
-- [ ] Feature flag added to `layout.twig` + PHP controller variable if gated
-- [ ] All user-facing strings added to `window.VL_I18N` in `layout.twig`
+- [ ] Feature flag added to `layout.twig` (with nonce) + `FlashMiddleware` global if gated
+- [ ] All user-facing strings added to the `Object.assign(window.VL_I18N, …)` block in `layout.twig`
 - [ ] Translation keys added to `resources/lang/en.json` (and other locale files)
 - [ ] `npm run build:editor:dev` succeeds
 - [ ] Docs: update `vale-docs/en/latest/admin/content/editor.md` with a short block entry (name, description, gating flag)
