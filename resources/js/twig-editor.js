@@ -1,3 +1,4 @@
+// Own bundle (twig-editor.js): only the theme and mail template editors load it.
 import { CodeJar } from 'codejar'
 import Prism from 'prismjs'
 import 'prismjs/components/prism-markup-templating.js'
@@ -10,16 +11,18 @@ function withLineNumbers(highlight) {
     const paintGutter = (editor, gutter) => {
         // Count logical lines from text (immune to Prism markup).
         const lineCount = countLines(editor);
-        let gutterHtml = '';
-        for (let i = 1; i <= lineCount; i++) {
-            gutterHtml += `<div>${i}</div>`;
+        // Highlighting runs on every edit; most edits keep the line count.
+        if (gutter.childElementCount !== lineCount) {
+            let gutterHtml = '';
+            for (let i = 1; i <= lineCount; i++) {
+                gutterHtml += `<div>${i}</div>`;
+            }
+            gutter.innerHTML = gutterHtml;
         }
-        gutter.innerHTML = gutterHtml;
         // Re-anchor on every repaint: content switches or layout
         // changes (e.g. fullscreen) can clamp the editor scroll
         // without firing a scroll event, leaving a stale offset.
         gutter.style.transform = `translateY(${-editor.scrollTop}px)`;
-        window.console?.log?.('[codejar-gutter] painted lines=' + lineCount);
     };
 
     const syncGutter = (editor, gutter) => {
@@ -47,7 +50,14 @@ function withLineNumbers(highlight) {
                 // programmatically scrollable — transform always works.
                 if (!gutter._scrollSynced) {
                     gutter._scrollSynced = true;
-                    editor.addEventListener('scroll', () => syncGutter(editor, gutter));
+                    let frame = 0;
+                    editor.addEventListener('scroll', () => {
+                        if (frame) return;
+                        frame = requestAnimationFrame(() => {
+                            frame = 0;
+                            syncGutter(editor, gutter);
+                        });
+                    }, { passive: true });
                 }
             }
         }

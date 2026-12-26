@@ -7,6 +7,7 @@ import { Mark } from '@tiptap/core';
 
 import { TextColor } from './extensions/text-color.js';
 import { NextPageNode } from './nodes/next-page-node.js';
+import { escapeHtml, unescapeHtml } from './escape.js';
 import { bp, getCsrfToken, embedBaseUrl } from './utils.js';
 
 // Serialize a single <div data-link-button> match into a [link_button] shortcode.
@@ -51,8 +52,8 @@ function linkButtonShortcodeToDiv(attrs, content) {
   const attrMap = {
     href: 'data-href',
     target: 'data-target',
-    internalType: 'data-internal-type',
-    internalId: 'data-internal-id',
+    internal_type: 'data-internal-type',
+    internal_id: 'data-internal-id',
     bgColor: 'data-bg-color',
     textColor: 'data-text-color',
     borderWidth: 'data-border-width',
@@ -574,6 +575,7 @@ function heroShortcodeToDiv(attrs, heading, subtitle) {
     image: 'data-image-src',
     imageAlt: 'data-image-alt',
     imageFit: 'data-image-fit',
+    mediaAutoplay: 'data-media-autoplay',
     mediaType: 'data-media-type',
     carouselImages: 'data-carousel-images',
     carouselAutoplay: 'data-carousel-autoplay',
@@ -748,7 +750,10 @@ function stripVideoWidth(html) {
 
 function injectVideoWidth(tag, width) {
   const style = `max-width:${width};margin-left:auto;margin-right:auto;`;
-  if (/\sstyle="/i.test(tag)) return tag.replace(/\sstyle="/i, ` style="${style}`);
+  // Appended, so the wrapper's own `margin` shorthand cannot undo the centering.
+  if (/\sstyle="/i.test(tag)) {
+    return tag.replace(/(\sstyle=")([^"]*)"/i, (_, open, css) => `${open}${css.trim().replace(/;?$/, css.trim() ? ';' : '')}${style}"`);
+  }
   return tag.replace(/\s*>$/, ` style="${style}">`);
 }
 
@@ -788,14 +793,14 @@ function appendSubtitleTrack(html, track) {
   // human-readable instead of a bare URL.
   const label = track.label || String(track.url).split('/').pop() || track.url;
   const attrs = [
-    'src="' + track.url + '"',
+    'src="' + escapeHtml(track.url) + '"',
     'kind="subtitles"',
-    track.srclang ? 'srclang="' + track.srclang + '"' : 'srclang="und"',
-    'label="' + label + '"',
+    'srclang="' + escapeHtml(track.srclang || 'und') + '"',
+    'label="' + escapeHtml(label) + '"',
     track.isDefault ? ' default' : '',
-    track.id ? ` data-subtitle-id="${track.id}"` : '',
+    track.id ? ` data-subtitle-id="${escapeHtml(track.id)}"` : '',
   ].filter(Boolean).join(' ');
-  return html.replace(/<\/video>/i, `<track ${attrs}></video>`);
+  return html.replace(/<\/video>/i, () => `<track ${attrs}></video>`);
 }
 
 function subtitleTracksFromHtml(html) {
@@ -807,7 +812,7 @@ function subtitleTracksFromHtml(html) {
     const attrs = m[1];
     const grab = (name) => {
       const mm = attrs.match(new RegExp(name + '="([^"]*)"', 'i'));
-      return mm ? mm[1] : '';
+      return mm ? unescapeHtml(mm[1]) : '';
     };
     const url = grab('src');
     if (!url) continue;
@@ -857,6 +862,10 @@ function shortcodeToVideoEmbed(html) {
 
 // Convert <iframe>/<video> in raw HTML → <div data-video-html="..."> for Tiptap
 function htmlToVideoEmbed(html) {
+  // The wrapper goes along with its player: it carries the custom width, which
+  // was lost when only the inner tag was picked up.
+  html = html.replace(/<div\b[^>]*\bvl-video-(?:embed|width-wrap)["\s][^>]*>\s*<(iframe|video)\b[^>]*>[\s\S]*?<\/\1>\s*<\/div>/gi, m =>
+    `<div data-video-html="${encodeURIComponent(m)}"></div>`);
   html = html.replace(/<iframe\b[^>]*>[\s\S]*?<\/iframe>/gi, m =>
     `<div data-video-html="${encodeURIComponent(m)}"></div>`);
   html = html.replace(/<video\b[^>]*>[\s\S]*?<\/video>/gi, m =>
@@ -923,19 +932,21 @@ function normalizeImageFigures(html) {
 
 // After editor loads, fetch real form names and update any formEmbed nodes
 function resolveFormNames(editor) {
-  const { doc } = editor.state;
   const slugs = new Set();
-  doc.descendants(node => { if (node.type.name === 'formEmbed') slugs.add(node.attrs.slug); });
+  editor.state.doc.descendants(node => { if (node.type.name === 'formEmbed') slugs.add(node.attrs.slug); });
   if (!slugs.size) return;
 
   fetch(bp('/admin/forms/list-json'), { headers: { 'X-CSRF-Token': getCsrfToken() } })
-    .then(r => r.json())
+    .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
     .then(forms => {
+      if (editor.isDestroyed) return;
       const map = {};
       forms.forEach(f => { map[f.slug] = f.name; });
       const { tr } = editor.state;
       let changed = false;
-      doc.descendants((node, pos) => {
+      // Positions have to come from the current document: it may have been
+      // edited while the list was loading.
+      tr.doc.descendants((node, pos) => {
         if (node.type.name === 'formEmbed' && map[node.attrs.slug] && node.attrs.formName !== map[node.attrs.slug]) {
           tr.setNodeMarkup(pos, undefined, { ...node.attrs, formName: map[node.attrs.slug] });
           changed = true;
@@ -1009,6 +1020,14 @@ function htmlToSpacer(html) {
     });
 }
 
-// ── Fullscreen toggle ────────────────────────────────────────────────────────
+/** Stored HTML (shortcodes, comments, raw players) → markup the schema parses. */
+function storageToEditor(html) {
+  return htmlToSpacer(htmlToVideoEmbed(shortcodeToVideoEmbed(shortcodeToFormEmbed(commentToNextpage(commentToMore(normalizeImageFigures(html || '')))))));
+}
 
-export { formEmbedToShortcode, shortcodeToFormEmbed, shortcodeToVideoEmbed, videoEmbedHtmlForUrl, videoWidthFromHtml, setVideoWidth, subtitleTracksFromHtml, setSubtitleTracks, stripSubtitleTracks, htmlToVideoEmbed, videoEmbedToHtml, resolveFormNames, moreToComment, commentToMore, nextpageToComment, commentToNextpage, spacerToHtml, htmlToSpacer, normalizeImageFigures };
+/** Editor HTML → storage format; the exact counterpart of storageToEditor(). */
+function editorToStorage(html) {
+  return spacerToHtml(nextpageToComment(moreToComment(normalizeImageFigures(videoEmbedToHtml(formEmbedToShortcode(html))))));
+}
+
+export { storageToEditor, editorToStorage, formEmbedToShortcode, shortcodeToFormEmbed, shortcodeToVideoEmbed, videoEmbedHtmlForUrl, videoWidthFromHtml, setVideoWidth, subtitleTracksFromHtml, setSubtitleTracks, stripSubtitleTracks, htmlToVideoEmbed, videoEmbedToHtml, resolveFormNames, moreToComment, commentToMore, nextpageToComment, commentToNextpage, spacerToHtml, htmlToSpacer, normalizeImageFigures };

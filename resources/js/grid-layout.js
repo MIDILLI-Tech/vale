@@ -544,13 +544,25 @@ export class GridLayoutManager {
             const startH = card.offsetHeight;
             grip.setPointerCapture(evt.pointerId);
 
-            const onMove = moveEvt => {
-                const next = Math.min(1200, Math.max(140, startH + (moveEvt.clientY - startY)));
+            // Fitting measures every sibling, so it runs once per frame and
+            // not once per pointer event.
+            let frame = 0;
+            let next = null;
+            const paint = () => {
+                frame = 0;
                 card.style.minHeight = next + 'px';
                 card.classList.add('analytics-custom-height');
                 this.fitScrollAreas(card);
             };
+            const onMove = moveEvt => {
+                next = Math.min(1200, Math.max(140, startH + (moveEvt.clientY - startY)));
+                if (!frame) frame = requestAnimationFrame(paint);
+            };
             const onUp = () => {
+                if (frame) {
+                    cancelAnimationFrame(frame);
+                    paint();
+                }
                 grip.removeEventListener('pointermove', onMove);
                 grip.removeEventListener('pointerup', onUp);
                 grip.removeEventListener('pointercancel', onUp);
@@ -784,7 +796,8 @@ export class GridLayoutManager {
     }
 
     updateResetButtonVisibility() {
-        const isCustom = !!localStorage.getItem(this.storageKey);
+        let isCustom = false;
+        try { isCustom = !!localStorage.getItem(this.storageKey); } catch (e) { /* storage blocked */ }
         const resetBtns = this.container.querySelectorAll('[data-grid-reset]');
         resetBtns.forEach(btn => {
             const wrap = btn.closest('[data-grid-reset-wrap]') || btn;

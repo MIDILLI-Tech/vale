@@ -8,6 +8,8 @@ const MANIFEST_URL = __PWA_MANIFEST_URL__;
 const PRECACHE = 'vale-pwa-precache-' + PWA_VERSION;
 const RUNTIME = 'vale-pwa-runtime-' + PWA_VERSION;
 
+const RUNTIME_MAX = 200;
+
 const STATIC_PREFIXES = [
     PWA_BASE + '/assets/',
     PWA_BASE + '/themes/',
@@ -48,26 +50,52 @@ function isStaticAsset(pathname) {
     });
 }
 
-function cacheFirst(request) {
-    return caches.match(request).then(function (cached) {
-        if (cached) {
-            return cached;
-        }
-        return fetch(request).then(function (response) {
-            if (response && response.ok && response.type === 'basic') {
-                const copy = response.clone();
-                caches.open(RUNTIME).then(function (cache) {
-                    return cache.put(request, copy);
-                });
-            }
-            return response;
+function store(request, response) {
+    // 206 answers cannot be cached, and opaque or error answers must not be.
+    if (!response || response.status !== 200 || response.type !== 'basic') {
+        return Promise.resolve();
+    }
+    return caches.open(RUNTIME).then(function (cache) {
+        return cache.put(request, response).then(function () {
+            return cache.keys();
+        }).then(function (keys) {
+            return Promise.all(keys.slice(0, Math.max(0, keys.length - RUNTIME_MAX)).map(function (key) {
+                return cache.delete(key);
+            }));
         });
+    }).catch(function () {
+        return undefined;
+    });
+}
+
+function fetchAndStore(event) {
+    return fetch(event.request).then(function (response) {
+        event.waitUntil(store(event.request, response.clone()));
+        return response;
+    });
+}
+
+/* A versioned URL (?v=...) never changes its content: the cached copy is final.
+   Any other asset keeps its URL when it is replaced, so it is served from the
+   cache and refreshed in the background. */
+function cachedAsset(event, versioned) {
+    return caches.match(event.request).then(function (cached) {
+        if (!cached) {
+            return fetchAndStore(event);
+        }
+        if (!versioned) {
+            event.waitUntil(fetchAndStore(event).catch(function () {
+                return undefined;
+            }));
+        }
+        return cached;
     });
 }
 
 self.addEventListener('fetch', function (event) {
     const request = event.request;
-    if (request.method !== 'GET') {
+    // Media players ask for byte ranges; a whole cached file is no valid answer.
+    if (request.method !== 'GET' || request.headers.has('range')) {
         return;
     }
 
@@ -75,7 +103,10 @@ self.addEventListener('fetch', function (event) {
     if (url.origin !== self.location.origin) {
         return;
     }
-    if (/^\/(admin|api|pay|webhooks|cron)(\/|$)/.test(url.pathname)) {
+    const path = PWA_BASE && url.pathname.indexOf(PWA_BASE + '/') === 0
+        ? url.pathname.slice(PWA_BASE.length)
+        : url.pathname;
+    if (/^\/(admin|api|pay|webhooks|cron)(\/|$)/.test(path)) {
         return;
     }
 
@@ -92,6 +123,6 @@ self.addEventListener('fetch', function (event) {
     }
 
     if (isStaticAsset(url.pathname)) {
-        event.respondWith(cacheFirst(request));
+        event.respondWith(cachedAsset(event, url.searchParams.has('v')));
     }
 });

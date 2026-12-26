@@ -4,6 +4,7 @@
 import { Node, mergeAttributes } from '@tiptap/core';
 
 import { openCouponSettings } from '../settings/coupon-settings.js';
+import { escapeHtml } from '../escape.js';
 import { makeDuplicateButton } from '../ui/duplicate.js';
 
 const GenerateCouponEmbed = Node.create({
@@ -91,8 +92,8 @@ const GenerateCouponEmbed = Node.create({
       body.style.padding = '12px 16px';
 
       function renderPreview() {
-        body.innerHTML = '';
-        const attrs = node.attrs;
+        // Attribute values come from stored content and end up in innerHTML.
+        const attrs = Object.fromEntries(Object.entries(node.attrs).map(([key, value]) => [key, escapeHtml(value)]));
         const sym = window.CURRENCY_SYMBOL || '$';
         const discountText = attrs.discountPercent
           ? `${attrs.discountPercent}% OFF`

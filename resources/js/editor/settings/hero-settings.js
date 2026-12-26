@@ -11,6 +11,7 @@ import { openBlockSettings, renderField, labelEl } from './schema-modal.js';
 import { linkField } from './link-button-settings.js';
 import { CAROUSEL_SETTINGS_FIELDS, FIT_OPTIONS } from './carousel-settings.js';
 import { openMediaBrowserForCarousel, openMediaPickerExtended } from '../media/browse.js';
+import { escapeHtml } from '../escape.js';
 import { colorSwatchTitle, openColorPicker } from '../ui/color-picker.js';
 
 const VARIANT_OPTIONS = [
@@ -327,11 +328,11 @@ function buildMediaGroup(ctx) {
     const u = input.value.trim();
     if (!u) { prev.innerHTML = `<span>${tjs('No image')}</span>`; return; }
     if (isVideoUrl(u) && !u.includes('youtube.com') && !u.includes('youtu.be') && !u.includes('vimeo.com')) {
-      prev.innerHTML = `<video src="${u.replace(/"/g, '&quot;')}" muted playsinline style="width:100%;height:auto;display:block;"></video>`;
+      prev.innerHTML = `<video src="${escapeHtml(u)}" muted playsinline style="width:100%;height:auto;display:block;"></video>`;
     } else if (isVideoUrl(u)) {
       prev.innerHTML = `<div style="aspect-ratio:16/9;display:flex;align-items:center;justify-content:center;">🎬</div>`;
     } else {
-      prev.innerHTML = `<img src="${u.replace(/"/g, '&quot;')}" alt="">`;
+      prev.innerHTML = `<img src="${escapeHtml(u)}" alt="">`;
     }
   }
   paintPreview();

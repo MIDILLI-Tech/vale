@@ -6,6 +6,7 @@
 import { Node, mergeAttributes } from '@tiptap/core';
 
 import { openNewsletterSettings } from '../settings/newsletter-settings.js';
+import { escapeHtml } from '../escape.js';
 import { makeDuplicateButton } from '../ui/duplicate.js';
 
 const NewsletterEmbed = Node.create({
@@ -104,15 +105,17 @@ const NewsletterEmbed = Node.create({
       body.className = 'vl-newsletter-body';
 
       function renderPreview() {
+        // Attribute values come from stored content and end up in innerHTML.
+        const attrs = Object.fromEntries(Object.entries(node.attrs).map(([key, value]) => [key, escapeHtml(value)]));
         body.innerHTML = `
           <div class="vl-modal-flex-row mb-2">
-            <input type="text" disabled placeholder="${node.attrs.placeholder}" class="vl-input vl-newsletter-input flex-1">
-            <button type="button" disabled class="vl-btn vl-btn-primary vl-newsletter-btn">${node.attrs.buttonText}</button>
+            <input type="text" disabled placeholder="${attrs.placeholder}" class="vl-input vl-newsletter-input flex-1">
+            <button type="button" disabled class="vl-btn vl-btn-primary vl-newsletter-btn">${attrs.buttonText}</button>
           </div>
-          ${node.attrs.privacyPage ? `<div class="vl-newsletter-meta">⚖ ${tjs('Privacy Page')}: ${node.attrs.privacyPage}</div>` : ''}
-          ${node.attrs.tag ? `<div class="vl-newsletter-meta">🏷 ${tjs('Tag')}: ${node.attrs.tag}</div>` : ''}
-          ${node.attrs.captcha === 'honeypot' && node.attrs.honeypotName ? `<div class="vl-newsletter-meta">🍯 ${tjs('Honeypot Field')}: ${node.attrs.honeypotName}</div>` : ''}
-          ${node.attrs.captcha && node.attrs.captcha !== 'disabled' ? `<div class="vl-newsletter-meta">🛡 ${tjs('Captcha')}: ${node.attrs.captcha}</div>` : ''}
+          ${attrs.privacyPage ? `<div class="vl-newsletter-meta">⚖ ${tjs('Privacy Page')}: ${attrs.privacyPage}</div>` : ''}
+          ${attrs.tag ? `<div class="vl-newsletter-meta">🏷 ${tjs('Tag')}: ${attrs.tag}</div>` : ''}
+          ${attrs.captcha === 'honeypot' && attrs.honeypotName ? `<div class="vl-newsletter-meta">🍯 ${tjs('Honeypot Field')}: ${attrs.honeypotName}</div>` : ''}
+          ${attrs.captcha && attrs.captcha !== 'disabled' ? `<div class="vl-newsletter-meta">🛡 ${tjs('Captcha')}: ${attrs.captcha}</div>` : ''}
         `;
         const w = (node.attrs.width || 'auto').trim();
         if (/^\d+(\.\d+)?(px|%)$/.test(w) && w !== '100%') {

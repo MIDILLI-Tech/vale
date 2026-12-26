@@ -5,6 +5,7 @@
  * resulting inline styles into the editor, so what the author sees is exactly
  * the markup that gets saved and served by the four front-end themes.
  */
+import { escapeHtml } from './escape.js';
 import { colorSwatchTitle, openColorPicker } from './ui/color-picker.js';
 import { createModal } from './ui/modal.js';
 
@@ -211,7 +212,7 @@ function openTableProperties(editor) {
       <div class="vl-table-border-grid">
         <div class="vl-table-border-field">
           <span class="vl-table-border-label">${tjs('Size')}</span>
-          <input type="text" class="vl-input vl-tb-width" value="${border ? border.width : ''}" placeholder="${tjs('Theme default')}">
+          <input type="text" class="vl-input vl-tb-width" value="${escapeHtml(border ? border.width : '')}" placeholder="${tjs('Theme default')}">
         </div>
         <div class="vl-table-border-field">
           <span class="vl-table-border-label">${tjs('Style')}</span>
@@ -225,16 +226,16 @@ function openTableProperties(editor) {
         <div class="vl-table-border-field">
           <span class="vl-table-border-label">${tjs('Color')}</span>
           <span class="vl-tb-color-wrap">
-            <input type="text" class="vl-input vl-tb-color-hex" value="${border ? border.color : ''}" placeholder="${DEFAULT_BORDER_COLOR}">
-            <button type="button" class="vl-tb-color-swatch" title="${colorSwatchTitle()}" style="background:${border ? border.color : 'transparent'}"></button>
+            <input type="text" class="vl-input vl-tb-color-hex" value="${escapeHtml(border ? border.color : '')}" placeholder="${DEFAULT_BORDER_COLOR}">
+            <button type="button" class="vl-tb-color-swatch" title="${colorSwatchTitle()}" style="background:${escapeHtml(border ? border.color : 'transparent')}"></button>
           </span>
         </div>
       </div>
       <p class="text-xs text-gray-500 dark:text-gray-400 mt-1 mb-0">${tjs('Empty fields keep the theme border.')}</p>
       <label class="vl-label mt-3">${tjs('Cell padding')}</label>
-      <input type="text" class="vl-input vl-table-padding" value="${padding}" placeholder="${DEFAULT_PADDING}">
+      <input type="text" class="vl-input vl-table-padding" value="${escapeHtml(padding)}" placeholder="${DEFAULT_PADDING}">
       <label class="vl-label mt-3">${tjs('Width')}</label>
-      <input type="text" class="vl-input vl-table-width" value="${width}" placeholder="${tjs('e.g. 50%, 400px, auto')}">
+      <input type="text" class="vl-input vl-table-width" value="${escapeHtml(width)}" placeholder="${tjs('e.g. 50%, 400px, auto')}">
       <p class="text-xs text-gray-500 dark:text-gray-400 mt-1 mb-0">${tjs('Dragging a column handle sets per-column widths; an explicit width here wins over them.')}</p>
       <label class="vl-label mt-3">${tjs('Alignment')}</label>
       <select class="vl-select vl-table-align-select w-full">
@@ -317,8 +318,8 @@ function openCellProperties(editor) {
     <div class="vl-editor-modal-body">
       <label class="vl-label">${tjs('Background')}</label>
       <div class="vl-tb-color-wrap">
-        <input type="text" class="vl-input vl-cell-bg-hex" value="${backgroundColor}" placeholder="#f3f4f6">
-        <button type="button" class="vl-tb-color-swatch" title="${colorSwatchTitle(tjs('Background'))}" style="${backgroundColor ? `background:${backgroundColor}` : ''}"></button>
+        <input type="text" class="vl-input vl-cell-bg-hex" value="${escapeHtml(backgroundColor)}" placeholder="#f3f4f6">
+        <button type="button" class="vl-tb-color-swatch" title="${colorSwatchTitle(tjs('Background'))}" style="${backgroundColor ? `background:${escapeHtml(backgroundColor)}` : ''}"></button>
       </div>
       <button type="button" class="vl-cell-bg-clear mt-1 text-xs text-gray-500 dark:text-gray-400 underline">${tjs('Clear')}</button>
       <label class="vl-label mt-3">${tjs('Text alignment')}</label>

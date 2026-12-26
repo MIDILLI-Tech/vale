@@ -6,6 +6,7 @@
 import tippy from 'tippy.js';
 import { Suggestion } from '@tiptap/suggestion';
 
+import { escapeHtml } from './escape.js';
 import { openExternalMediaDialog, openMediaBrowser } from './media/browse.js';
 import { videoEmbedHtmlForUrl } from './converters.js';
 import { triggerFileUpload } from './media/upload.js';
@@ -814,7 +815,7 @@ function openLatestPostsPicker(editor) {
   }
   const cpts = window._VL_ACTIVE_CPTS || [];
   cpts.forEach(ct => {
-    typeSel.innerHTML += `<option value="${ct.slug}">${ct.name}</option>`;
+    typeSel.innerHTML += `<option value="${escapeHtml(ct.slug)}">${escapeHtml(ct.name)}</option>`;
   });
   typeGroup.appendChild(typeLabel); typeGroup.appendChild(typeSel);
   grid.appendChild(typeGroup);

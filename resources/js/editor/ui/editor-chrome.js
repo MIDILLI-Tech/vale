@@ -57,8 +57,11 @@ function initWordCounter(editor, wrapper) {
   const wpm = showReadingTime && textarea ? parseInt(textarea.dataset.readingTimeWpm || '200', 10) : 0;
 
   function updateStats() {
-    const text = editor.state.doc.textContent;
-    const words = text.trim() ? text.trim().split(/\s+/).length : 0;
+    const doc = editor.state.doc;
+    const text = doc.textContent;
+    // textContent glues neighbouring blocks together ("Title" + "Text" would
+    // count as one word), so words are counted with a separator in between.
+    const words = (doc.textBetween(0, doc.content.size, ' ', ' ').match(/\S+/g) || []).length;
     let statsText = `${words} ${tjs('words')} · ${text.length} ${tjs('characters')}`;
 
     if (showReadingTime && wpm > 0 && words > 0) {
@@ -73,7 +76,13 @@ function initWordCounter(editor, wrapper) {
     statsEl.textContent = statsText;
   }
 
-  editor.on('transaction', updateStats);
+  let timer = null;
+  editor.on('transaction', ({ transaction }) => {
+    if (!transaction.docChanged) return;
+    clearTimeout(timer);
+    timer = setTimeout(updateStats, 150);
+  });
+  editor.on('destroy', () => clearTimeout(timer));
   updateStats();
 }
 

@@ -50,39 +50,41 @@
         return false;
     }
 
-    function readValue(form, name) {
-        var single = 'fields[' + name + ']';
-        var multi = single + '[]';
+    // One pass over the form per refresh; every rule then reads from this map.
+    function collectValues(form) {
         var nodes = form.querySelectorAll('input, select, textarea');
-        var value = null;
-        var values = [];
+        var collected = { single: Object.create(null), multi: Object.create(null) };
 
         for (var i = 0; i < nodes.length; i++) {
             var node = nodes[i];
-            var nodeName = node.getAttribute('name') || '';
+            var name = node.getAttribute('name') || '';
 
-            if (nodeName === multi) {
-                if (node.type === 'checkbox' && node.checked) {
-                    values.push(node.value);
+            if (node.type === 'checkbox') {
+                collected.single[name] = node.checked ? (node.value || '1') : '';
+                if (node.checked) {
+                    (collected.multi[name] = collected.multi[name] || []).push(node.value);
                 }
-            } else if (nodeName === single) {
-                if (node.type === 'checkbox') {
-                    value = node.checked ? (node.value || '1') : '';
-                } else if (node.type === 'radio') {
-                    if (node.checked) {
-                        value = node.value;
-                    }
-                } else {
-                    value = node.value;
+            } else if (node.type === 'radio') {
+                if (node.checked) {
+                    collected.single[name] = node.value;
                 }
+            } else {
+                collected.single[name] = node.value;
             }
         }
 
-        return values.length > 0 ? values : (value === null ? '' : value);
+        return collected;
     }
 
-    function matches(form, rule) {
-        var value = readValue(form, rule.field || '');
+    function readValue(values, name) {
+        var single = 'fields[' + name + ']';
+        var value = values.single[single];
+
+        return values.multi[single + '[]'] || (value === undefined ? '' : value);
+    }
+
+    function matches(values, rule) {
+        var value = readValue(values, rule.field || '');
         var expected = rule.value || '';
 
         switch (rule.operator) {
@@ -105,13 +107,13 @@
         }
     }
 
-    function apply(wrapper, form) {
+    function apply(wrapper, values) {
         var conditions = conditionsFor(wrapper);
         var visible = true;
 
         if (conditions && conditions.rules.length > 0) {
             var results = conditions.rules.map(function (rule) {
-                return matches(form, rule);
+                return matches(values, rule);
             });
 
             visible = conditions.logic === 'any'
@@ -145,9 +147,10 @@
 
     function refresh(form) {
         var wrappers = form.querySelectorAll('[data-vl-conditions]');
+        var values = collectValues(form);
 
         for (var i = 0; i < wrappers.length; i++) {
-            apply(wrappers[i], form);
+            apply(wrappers[i], values);
         }
     }
 

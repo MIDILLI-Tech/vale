@@ -1,5 +1,4 @@
 import { GridLayoutManager } from './grid-layout.js'
-import { initTwigEditor } from './twig-editor.js'
 import { initPanelReorder, PanelReorderManager } from './panel-reorder.js'
 import { initRightRail, vlPublishNow } from './right-rail.js'
 import './vat-input.js'
@@ -12,7 +11,6 @@ import './vat-input.js'
 // Alpine.data registrations hook into the alpine:init event.
 
 window.GridLayoutManager = GridLayoutManager
-window.initTwigEditor = initTwigEditor
 window.PanelReorderManager = PanelReorderManager
 window.initPanelReorder = initPanelReorder
 window.initRightRail = initRightRail

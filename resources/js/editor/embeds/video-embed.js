@@ -21,7 +21,13 @@ const VideoEmbed = Node.create({
         default: '',
         parseHTML: el => {
           const enc = el.getAttribute('data-video-html');
-          if (enc) return decodeURIComponent(enc);
+          if (enc) {
+            try {
+              return decodeURIComponent(enc);
+            } catch (_) {
+              return enc; // a stray "%" would otherwise abort loading the document
+            }
+          }
           // Pasted raw <iframe>/<video> becomes a video block directly.
           if (el.tagName === 'IFRAME' || el.tagName === 'VIDEO') return el.outerHTML;
           return '';
@@ -137,7 +143,9 @@ const VideoEmbed = Node.create({
         dom,
         update(updatedNode) {
           if (updatedNode.type.name !== 'videoEmbed') return false;
+          const htmlChanged = updatedNode.attrs.html !== node.attrs.html;
           node = updatedNode;
+          if (!htmlChanged) return true;
           dom.setAttribute('data-video-html', encodeURIComponent(updatedNode.attrs.html));
           inner.innerHTML = constrainVideoHtml(updatedNode.attrs.html);
           label.textContent = videoHeaderLabel(updatedNode.attrs.html);

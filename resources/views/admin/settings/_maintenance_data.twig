@@ -102,7 +102,7 @@
                                         URL.revokeObjectURL(url);
                                     })
                                     .catch(e => {
-                                        alert('{{ __('Export failed') }}: ' + e.message);
+                                        alert('{{ __('Export failed')|e('js') }}: ' + e.message);
                                     })
                                     .finally(() => { loading = false; });
                                 "
@@ -159,7 +159,7 @@
                         </label>
                         <p class="text-[11px] text-gray-500 dark:text-gray-400">{{ __('Media files are not part of the import. After import, copy the uploads directory and run Rescan Media (or php vale media:scan). Secret settings are skipped unless explicitly included.') }}</p>
                         <button type="submit" class="w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-4 py-2.5 text-sm font-bold text-gray-700 dark:text-white hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
-                                onclick="return confirm('{{ __('Are you sure you want to import data? This action cannot be undone.') }}')">
+                                onclick="return confirm('{{ __('Are you sure you want to import data? This action cannot be undone.')|e('js') }}')">
                             {{ __('Upload & Import') }}
                         </button>
                     </div>

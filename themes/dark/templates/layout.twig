@@ -9,7 +9,8 @@
         {% set kids = menu_items|filter(v => v.parentId == item.id) %}
         {% set has_link = item.url is not empty and item.url != '#' and item.url != 'javascript:void(0)' and item.url != 'javascript:;' %}
         {% if depth == 0 and kids|length > 0 %}
-        <div class="relative" x-data="{ open: false }" @mouseenter="open = true" @mouseleave="open = false">
+        <div class="relative" x-data="{ open: false }" @mouseenter="open = true" @mouseleave="open = false"
+             @focusin="open = true" @focusout="$el.contains($event.relatedTarget) || (open = false)" @keydown.escape="open = false">
             {% if has_link %}
             <a href="{{ item.url }}" target="{{ item.target }}"
                class="inline-flex items-center text-sm font-medium text-gray-300 hover:text-indigo-400{{ item.cssClass ? ' ' ~ item.cssClass : '' }}">
@@ -38,7 +39,8 @@
         <span class="text-sm font-medium text-gray-300{{ item.cssClass ? ' ' ~ item.cssClass : '' }}">{{ item.label }}</span>
         {% endif %}
         {% elseif kids|length > 0 %}
-        <div class="relative" x-data="{ open: false }" @mouseenter="open = true" @mouseleave="open = false">
+        <div class="relative" x-data="{ open: false }" @mouseenter="open = true" @mouseleave="open = false"
+             @focusin="open = true" @focusout="$el.contains($event.relatedTarget) || (open = false)" @keydown.escape="open = false">
             {% if has_link %}
             <a href="{{ item.url }}" target="{{ item.target }}"
                class="flex items-center justify-between px-4 py-2 text-sm text-gray-300 hover:bg-gray-700 hover:text-indigo-400{{ item.cssClass ? ' ' ~ item.cssClass : '' }}">
@@ -84,14 +86,14 @@
                    class="flex-1 px-3 py-2 {{ depth == 0 ? 'text-base font-medium text-gray-300' : 'text-sm text-gray-400' }} hover:text-white{{ item.cssClass ? ' ' ~ item.cssClass : '' }}">
                     {{ item.label }}
                 </a>
-                <button type="button" @click="sub = !sub"
+                <button type="button" @click="sub = !sub" :aria-expanded="sub"
                         class="px-3 py-2 text-gray-400 hover:text-gray-200 focus:outline-none"
                         aria-label="{{ __('Toggle submenu') }}">
                     <svg class="h-4 w-4 transition-transform" :class="sub && 'rotate-180'" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
                 </button>
             </div>
             {% else %}
-            <button type="button" @click="sub = !sub"
+            <button type="button" @click="sub = !sub" :aria-expanded="sub"
                     class="flex w-full items-center justify-between rounded-sm px-3 py-2 {{ depth == 0 ? 'text-base font-medium text-gray-300' : 'text-sm text-gray-400' }} hover:bg-gray-700{{ item.cssClass ? ' ' ~ item.cssClass : '' }}">
                 <span>{{ item.label }}</span>
                 <svg class="h-4 w-4 transition-transform" :class="sub && 'rotate-180'" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
@@ -163,7 +165,8 @@
     {% set bunny_font_query = font_family_setting == 'inter' ? 'inter:400,500,600,700,800' :
                              (font_family_setting == 'roboto' ? 'roboto:400,500,700' :
                              (font_family_setting == 'open-sans' ? 'open-sans:400,600,700' :
-                             (font_family_setting == 'montserrat' ? 'montserrat:400,600,700' : 'inter:400,500,600,700,800'))) %}
+                             (font_family_setting == 'montserrat' ? 'montserrat:400,600,700' :
+                             (font_family_setting == 'playfair-display' ? 'playfair-display:600,700' : 'inter:400,500,600,700,800')))) %}
     <link href="https://fonts.bunny.net/css?family={{ bunny_font_query }}" rel="stylesheet">
     <script nonce="{{ csp_nonce }}" src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
     <style type="text/tailwindcss">
@@ -194,7 +197,7 @@
         }
 
         body {
-            font-family: {% if font_family == 'roboto' %}'Roboto'{% elseif font_family == 'open-sans' %}'Open Sans'{% elseif font_family == 'montserrat' %}'Montserrat'{% else %}'Inter'{% endif %}, sans-serif;
+            font-family: {% if font_family == 'roboto' %}'Roboto'{% elseif font_family == 'open-sans' %}'Open Sans'{% elseif font_family == 'montserrat' %}'Montserrat'{% elseif font_family == 'playfair-display' %}'Playfair Display'{% else %}'Inter'{% endif %}, sans-serif;
         }
         :root,
         html.dark {
@@ -481,7 +484,7 @@
     {% endif %}
 
     {% if settings.custom_header_scripts %}
-    {{ settings.custom_header_scripts|raw }}
+    {{ settings.custom_header_scripts|csp_nonce|raw }}
     {% endif %}
     {% include 'partials/_tooltip_assets.twig' %}
 </head>
@@ -490,7 +493,7 @@
     {# ── Advertisement: Header ── #}
     {% if advertisement_enabled == '1' and advertisement_placement == 'header' and advertisement_code %}
     <div class="vl-ad-header mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-4 flex justify-center">
-        {{ advertisement_code|raw }}
+        {{ advertisement_code|csp_nonce|raw }}
     </div>
     {% endif %}
 
@@ -500,7 +503,7 @@
     {# ── Advertisement: Above Content ── #}
     {% if advertisement_enabled == '1' and advertisement_placement == 'above_content' and advertisement_code %}
     <div class="vl-ad-above-content mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 pt-8 flex justify-center">
-        {{ advertisement_code|raw }}
+        {{ advertisement_code|csp_nonce|raw }}
     </div>
     {% endif %}
 
@@ -543,7 +546,7 @@
 
                     {% if user is defined %}
                     <div class="relative" x-data="{ userMenu: false }" @click.away="userMenu = false">
-                        <button @click="userMenu = !userMenu"
+                        <button type="button" @click="userMenu = !userMenu" :aria-expanded="userMenu"
                                 class="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium text-gray-300 hover:bg-gray-800 hover:text-indigo-400">
                             <svg class="h-5 w-5 text-gray-400" fill="currentColor" viewBox="0 0 24 24">
                                 <path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/>
@@ -567,7 +570,7 @@
                             <a href="{{ url('/admin') }}" class="block px-4 py-2 text-sm text-gray-300 hover:bg-gray-700">{{ __('Site Admin') }}</a>
                             {% endif %}
                             <div class="border-t border-gray-700"></div>
-                            <form method="POST" action="{{ url('/logout') }}" class="block">
+                            <form method="POST" action="{{ url(routing_logout_prefix) }}" class="block">
                                 {{ csrf_field() }}
                                 <button type="submit" class="block w-full px-4 py-2 text-sm text-gray-300 hover:bg-gray-700 text-left">{{ __('Logout') }}</button>
                             </form>
@@ -594,17 +597,18 @@
                             if (this.count === this.lastCount) return;
                             this.loading = true;
                             fetch('{{ url('shop.cart.json') }}')
-                                .then(res => res.json())
+                                .then(res => res.ok ? res.json() : Promise.reject(res.status))
                                 .then(data => {
                                     this.items = data.items;
                                     this.total = data.total;
                                     this.count = data.count;
                                     this.lastCount = data.count;
-                                    this.loading = false;
-                                });
+                                })
+                                .catch(() => { window.location.href = '{{ url('shop.cart') }}'; })
+                                .finally(() => { this.loading = false; });
                         },
                         removeItem(key) {
-                            if (!confirm('{{ __('Remove this item from your cart?') }}')) return;
+                            if (!confirm('{{ __('Remove this item from your cart?')|e('js') }}')) return;
                             fetch('{{ url('shop.cart.remove') }}', {
                                 method: 'POST',
                                 headers: {
@@ -613,16 +617,17 @@
                                 },
                                 body: 'cart_key=' + encodeURIComponent(key) + '&_csrf_token={{ csrf_token() }}'
                             })
-                            .then(res => res.json())
+                            .then(res => res.ok ? res.json() : Promise.reject(res.status))
                             .then(data => {
                                 this.items = data.items;
                                 this.total = data.total;
                                 this.count = data.count;
                                 this.lastCount = data.count;
-                            });
+                            })
+                            .catch(() => { window.location.href = '{{ url('shop.cart') }}'; });
                         }
                     }" @click.away="open = false">
-                        <button @click="open = !open; if(open) fetchCart()" class="relative flex h-9 w-9 items-center justify-center rounded-lg text-gray-400 hover:bg-gray-800 hover:text-sky-400" title="{{ __('Cart') }}">
+                        <button type="button" @click="open = !open; if(open) fetchCart()" :aria-expanded="open" class="relative flex h-9 w-9 items-center justify-center rounded-lg text-gray-400 hover:bg-gray-800 hover:text-sky-400" title="{{ __('Cart') }}">
                             <svg class="h-6 w-6" fill="currentColor" viewBox="0 0 24 24">
                                 <path d="M7 18c-1.1 0-1.99.9-1.99 2S5.9 22 7 22s2-.9 2-2-.9-2-2-2zM1 2v2h2l3.6 7.59L5.25 14c-.16.28-.25.61-.25.96C5 16.1 5.9 17 7 17h12v-2H7.42c-.14 0-.25-.11-.25-.25l.03-.12.9-1.63H19c.75 0 1.41-.41 1.75-1.03l3.58-6.49A1 1 0 0023.52 4H5.21l-.94-2H1zm16 16c-1.1 0-1.99.9-1.99 2s.89 2 1.99 2 2-.9 2-2-.9-2-2-2z"/>
                             </svg>
@@ -648,7 +653,7 @@
                                         <div class="flex items-center gap-3 py-3 border-b last:border-0 border-gray-700">
                                             <a :href="'{{ url(routing_shop_prefix ~ '/') }}' + item.slug" class="flex items-center gap-3 flex-1 min-w-0">
                                                 <template x-if="item.image && (item.image.thumbnail || item.image.url)">
-                                                    <img :src="item.image.thumbnail || item.image.url"
+                                                    <img :src="item.image.thumbnail || item.image.url" alt=""
                                                          class="h-12 w-12 rounded-lg object-cover bg-gray-700">
                                                 </template>
                                                 <template x-if="!item.image || (!item.image.thumbnail && !item.image.url)">
@@ -665,7 +670,7 @@
                                                     </div>
                                                 </div>
                                             </a>
-                                            <button @click="removeItem(item.cart_key)" class="text-gray-400 hover:text-red-400 p-1">
+                                            <button type="button" @click="removeItem(item.cart_key)" aria-label="{{ __('Remove') }}" class="text-gray-400 hover:text-red-400 p-1">
                                                 &times;
                                             </button>
                                         </div>
@@ -740,7 +745,7 @@
                 {% if user_role is defined and user_role in ['admin', 'super_admin'] %}
                 <a href="{{ url('/admin') }}" class="block rounded-sm px-3 py-2 text-base text-gray-400 hover:bg-gray-700">{{ __('Site Admin') }}</a>
                 {% endif %}
-                <form method="POST" action="{{ url('/logout') }}">
+                <form method="POST" action="{{ url(routing_logout_prefix) }}">
                     {{ csrf_field() }}
                     <button type="submit" class="block w-full text-left rounded-sm px-3 py-2 text-base font-medium text-gray-300 hover:bg-gray-700">{{ __('Logout') }}</button>
                 </form>
@@ -774,9 +779,10 @@
                 <div class="flex items-center justify-between rounded-lg p-4
                     {{ type == 'success' ? 'bg-green-900 text-green-200' : '' }}
                     {{ type == 'error' ? 'bg-red-900 text-red-200' : '' }}
-                    {{ type == 'info' ? 'bg-blue-900 text-blue-200' : '' }}">
+                    {{ type == 'info' ? 'bg-blue-900 text-blue-200' : '' }}
+                    {{ type == 'warning' ? 'bg-amber-900 text-amber-200' : '' }}">
                     <span>{{ message }}</span>
-                    <button @click="show = false" class="ml-4 text-current opacity-50 hover:opacity-100">&times;</button>
+                    <button type="button" @click="show = false" aria-label="{{ __('Close') }}" class="ml-4 text-current opacity-50 hover:opacity-100">&times;</button>
                 </div>
             </div>
             {% endfor %}
@@ -791,7 +797,7 @@
     {# ── Advertisement: Below Content ── #}
     {% if advertisement_enabled == '1' and advertisement_placement == 'below_content' and advertisement_code %}
     <div class="vl-ad-below-content mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 pb-8 flex justify-center">
-        {{ advertisement_code|raw }}
+        {{ advertisement_code|csp_nonce|raw }}
     </div>
     {% endif %}
 
@@ -827,7 +833,7 @@
     {# ── Advertisement: Footer ── #}
     {% if advertisement_enabled == '1' and advertisement_placement == 'footer' and advertisement_code %}
     <div class="vl-ad-footer mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-8 flex justify-center border-t border-gray-800 bg-gray-900">
-        {{ advertisement_code|raw }}
+        {{ advertisement_code|csp_nonce|raw }}
     </div>
     {% endif %}
 
@@ -874,16 +880,16 @@
     {% block scripts %}{% endblock %}
 
     {% if settings.custom_footer_scripts %}
-    {{ settings.custom_footer_scripts|raw }}
+    {{ settings.custom_footer_scripts|csp_nonce|raw }}
     {% endif %}
 
     {# ── Admin edit bar ─────────────────────────────────── #}
     {% if user_role is defined and user_role in ['admin', 'super_admin'] and admin_edit_url is defined and admin_edit_url %}
     <div id="vl-admin-bar" class="vl-admin-bar">
         <span class="vl-admin-bar-title">&#9998; Admin</span>
-        <a href="{{ admin_edit_url }}" class="vl-admin-bar-link">Edit</a>
+        <a href="{{ admin_edit_url }}" class="vl-admin-bar-link">{{ __('Edit') }}</a>
         <span class="vl-admin-bar-hint">Ctrl+E to edit</span>
-        <button onclick="document.getElementById('vl-admin-bar').remove()" class="vl-admin-bar-close" title="Close">&times;</button>
+        <button onclick="document.getElementById('vl-admin-bar').remove()" class="vl-admin-bar-close" title="{{ __('Close') }}" aria-label="{{ __('Close') }}">&times;</button>
     </div>
     <script nonce="{{ csp_nonce }}">
     document.addEventListener('keydown', function(e) {

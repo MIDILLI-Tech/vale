@@ -4,7 +4,7 @@
         {% if thumb %}
         <div class="rounded-lg border bg-white p-5">
             <p class="mb-3 text-sm font-semibold uppercase tracking-wide text-gray-500">{{ __('Featured Image') }}</p>
-            <img src="{{ thumb.thumbnail }}" alt="{{ post.title }}" class="rounded-lg w-full">
+            <img {% if media_lazy_loading|default('1') %}loading="lazy" {% endif %}decoding="async" src="{{ thumb.thumbnail }}" alt="{{ post.title }}" class="rounded-lg w-full">
         </div>
         {% endif %}
     {% endif %}

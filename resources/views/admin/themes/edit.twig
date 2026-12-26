@@ -342,7 +342,7 @@ function renderPlaceholders(file) {
     const set = cptSets[slug];
     const chips = set ? set.chips : defaultChips;
     const titleEl = document.getElementById('placeholder-title');
-    titleEl.textContent = set ? '{{ __('Available Placeholders') }} — ' + set.name : '{{ __('Available Placeholders') }}';
+    titleEl.textContent = set ? '{{ __('Available Placeholders')|e('js') }} — ' + set.name : '{{ __('Available Placeholders')|e('js') }}';
     const container = document.getElementById('placeholder-chips');
     container.innerHTML = '';
     chips.forEach(function(code) {
@@ -404,11 +404,11 @@ function loadTemplate(file) {
                 }
                 paintGutterFallback();
             } else {
-                document.getElementById('error-status').textContent = data.error || '{{ __('Failed to load') }}';
+                document.getElementById('error-status').textContent = data.error || '{{ __('Failed to load')|e('js') }}';
             }
         })
         .catch(function() {
-            document.getElementById('error-status').textContent = '{{ __('Failed to load template.') }}';
+            document.getElementById('error-status').textContent = '{{ __('Failed to load template.')|e('js') }}';
         })
         .finally(function() {
             document.getElementById('loading-indicator').classList.add('hidden');
@@ -445,11 +445,11 @@ function saveTemplate() {
                 document.getElementById('save-status-top').classList.add('hidden');
             }, 2000);
         } else {
-            document.getElementById('error-status').textContent = data.error || '{{ __('Failed to save') }}';
+            document.getElementById('error-status').textContent = data.error || '{{ __('Failed to save')|e('js') }}';
         }
     })
     .catch(function() {
-        document.getElementById('error-status').textContent = '{{ __('Failed to save template.') }}';
+        document.getElementById('error-status').textContent = '{{ __('Failed to save template.')|e('js') }}';
     })
     .finally(function() {
         if (saveBtn) saveBtn.disabled = false;
@@ -481,13 +481,13 @@ function toggleFullscreen() {
         container.classList.remove('fixed', 'inset-0', 'z-[9999]', 'bg-white', 'dark:bg-gray-900', 'p-6', 'gap-3');
         wrapper.classList.remove('flex-1', 'max-h-none!');
         wrapper.classList.add('min-h-[500px]', 'max-h-[700px]');
-        btnText.textContent = '{{ __('Fullscreen') }}';
+        btnText.textContent = '{{ __('Fullscreen')|e('js') }}';
     } else {
         container.classList.remove('relative');
         container.classList.add('fixed', 'inset-0', 'z-[9999]', 'bg-white', 'dark:bg-gray-900', 'p-6', 'gap-3');
         wrapper.classList.remove('min-h-[500px]', 'max-h-[700px]');
         wrapper.classList.add('flex-1', 'max-h-none!');
-        btnText.textContent = '{{ __('Exit Fullscreen') }}';
+        btnText.textContent = '{{ __('Exit Fullscreen')|e('js') }}';
     }
     // Layout change can clamp the editor scroll without firing a scroll
     // event — force gutter re-sync.

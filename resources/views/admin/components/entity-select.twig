@@ -34,7 +34,7 @@
                @input="onInput($event)"
                @keydown.escape.prevent="closeDropdown()"
                @keydown.arrow-down.prevent="open = true; openDropdown()"
-               :placeholder="{{ __('placeholder') }}"
+               :placeholder="placeholder"
                autocomplete="off"
                role="combobox"
                :aria-expanded="open"

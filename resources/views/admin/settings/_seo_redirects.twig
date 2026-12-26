@@ -189,7 +189,7 @@
                                 <div x-show="normalizePrefix(prefixes['{{ code }}'].page) !== normalizePrefix(originalPrefixes['{{ code }}'].page)"
                                      class="mt-2 rounded-sm px-3 py-1.5 text-xs border"
                                      :class="autoRedirect ? 'border-blue-200 bg-blue-50 text-blue-800' : 'border-amber-200 bg-amber-50 text-amber-800'">
-                                    <span x-text="'{{ __('Page prefix changed.') }}' + (autoRedirect ? '' : ' {{ __('Enable auto-redirects above.') }}')"></span>
+                                    <span x-text="'{{ __('Page prefix changed.')|e('js') }}' + (autoRedirect ? '' : ' {{ __('Enable auto-redirects above.')|e('js') }}')"></span>
                                 </div>
                             </div>
 
@@ -205,7 +205,7 @@
                                 <div x-show="normalizePrefix(prefixes['{{ code }}'].blog) !== normalizePrefix(originalPrefixes['{{ code }}'].blog)"
                                      class="mt-2 rounded-sm px-3 py-1.5 text-xs border"
                                      :class="autoRedirect ? 'border-blue-200 bg-blue-50 text-blue-800' : 'border-amber-200 bg-amber-50 text-amber-800'">
-                                    <span x-text="'{{ __('Blog prefix changed.') }}' + (autoRedirect ? '' : ' {{ __('Enable auto-redirects above.') }}')"></span>
+                                    <span x-text="'{{ __('Blog prefix changed.')|e('js') }}' + (autoRedirect ? '' : ' {{ __('Enable auto-redirects above.')|e('js') }}')"></span>
                                 </div>
                             </div>
 
@@ -221,7 +221,7 @@
                                 <div x-show="normalizePrefix(prefixes['{{ code }}'].category) !== normalizePrefix(originalPrefixes['{{ code }}'].category)"
                                      class="mt-2 rounded-sm px-3 py-1.5 text-xs border"
                                      :class="autoRedirect ? 'border-blue-200 bg-blue-50 text-blue-800' : 'border-amber-200 bg-amber-50 text-amber-800'">
-                                    <span x-text="'{{ __('Category prefix changed.') }}' + (autoRedirect ? '' : ' {{ __('Enable auto-redirects above.') }}')"></span>
+                                    <span x-text="'{{ __('Category prefix changed.')|e('js') }}' + (autoRedirect ? '' : ' {{ __('Enable auto-redirects above.')|e('js') }}')"></span>
                                 </div>
                             </div>
 
@@ -236,7 +236,7 @@
                                 <div x-show="normalizePrefix(prefixes['{{ code }}'].tag) !== normalizePrefix(originalPrefixes['{{ code }}'].tag)"
                                      class="mt-2 rounded-sm px-3 py-1.5 text-xs border"
                                      :class="autoRedirect ? 'border-blue-200 bg-blue-50 text-blue-800' : 'border-amber-200 bg-amber-50 text-amber-800'">
-                                    <span x-text="'{{ __('Tag prefix changed.') }}' + (autoRedirect ? '' : ' {{ __('Enable auto-redirects above.') }}')"></span>
+                                    <span x-text="'{{ __('Tag prefix changed.')|e('js') }}' + (autoRedirect ? '' : ' {{ __('Enable auto-redirects above.')|e('js') }}')"></span>
                                 </div>
                             </div>
                         </div>
@@ -257,7 +257,7 @@
                                 <div x-show="normalizePrefix(prefixes['{{ code }}'].shop) !== normalizePrefix(originalPrefixes['{{ code }}'].shop)"
                                      class="mt-2 rounded-sm px-3 py-1.5 text-xs border"
                                      :class="autoRedirect ? 'border-blue-200 bg-blue-50 text-blue-800' : 'border-amber-200 bg-amber-50 text-amber-800'">
-                                    <span x-text="'{{ __('Shop prefix changed.') }}' + (autoRedirect ? '' : ' {{ __('Enable auto-redirects above.') }}')"></span>
+                                    <span x-text="'{{ __('Shop prefix changed.')|e('js') }}' + (autoRedirect ? '' : ' {{ __('Enable auto-redirects above.')|e('js') }}')"></span>
                                 </div>
                             </div>
 
@@ -272,7 +272,7 @@
                                 <div x-show="normalizePrefix(prefixes['{{ code }}'].cart) !== normalizePrefix(originalPrefixes['{{ code }}'].cart)"
                                      class="mt-2 rounded-sm px-3 py-1.5 text-xs border"
                                      :class="autoRedirect ? 'border-blue-200 bg-blue-50 text-blue-800' : 'border-amber-200 bg-amber-50 text-amber-800'">
-                                    <span x-text="'{{ __('Cart prefix changed.') }}' + (autoRedirect ? '' : ' {{ __('Enable auto-redirects above.') }}')"></span>
+                                    <span x-text="'{{ __('Cart prefix changed.')|e('js') }}' + (autoRedirect ? '' : ' {{ __('Enable auto-redirects above.')|e('js') }}')"></span>
                                 </div>
                             </div>
 
@@ -287,7 +287,7 @@
                                 <div x-show="normalizePrefix(prefixes['{{ code }}'].checkout) !== normalizePrefix(originalPrefixes['{{ code }}'].checkout)"
                                      class="mt-2 rounded-sm px-3 py-1.5 text-xs border"
                                      :class="autoRedirect ? 'border-blue-200 bg-blue-50 text-blue-800' : 'border-amber-200 bg-amber-50 text-amber-800'">
-                                    <span x-text="'{{ __('Checkout prefix changed.') }}' + (autoRedirect ? '' : ' {{ __('Enable auto-redirects above.') }}')"></span>
+                                    <span x-text="'{{ __('Checkout prefix changed.')|e('js') }}' + (autoRedirect ? '' : ' {{ __('Enable auto-redirects above.')|e('js') }}')"></span>
                                 </div>
                             </div>
                         </div>
@@ -308,7 +308,7 @@
                                 <div x-show="normalizePrefix(prefixes['{{ code }}'].membership) !== normalizePrefix(originalPrefixes['{{ code }}'].membership)"
                                      class="mt-2 rounded-sm px-3 py-1.5 text-xs border"
                                      :class="autoRedirect ? 'border-blue-200 bg-blue-50 text-blue-800' : 'border-amber-200 bg-amber-50 text-amber-800'">
-                                    <span x-text="'{{ __('Membership prefix changed.') }}' + (autoRedirect ? '' : ' {{ __('Enable auto-redirects above.') }}')"></span>
+                                    <span x-text="'{{ __('Membership prefix changed.')|e('js') }}' + (autoRedirect ? '' : ' {{ __('Enable auto-redirects above.')|e('js') }}')"></span>
                                 </div>
                             </div>
                         </div>
@@ -329,7 +329,7 @@
                                 <div x-show="normalizePrefix(prefixes['{{ code }}'].account) !== normalizePrefix(originalPrefixes['{{ code }}'].account)"
                                      class="mt-2 rounded-sm px-3 py-1.5 text-xs border"
                                      :class="autoRedirect ? 'border-blue-200 bg-blue-50 text-blue-800' : 'border-amber-200 bg-amber-50 text-amber-800'">
-                                    <span x-text="'{{ __('Account prefix changed.') }}' + (autoRedirect ? '' : ' {{ __('Enable auto-redirects above.') }}')"></span>
+                                    <span x-text="'{{ __('Account prefix changed.')|e('js') }}' + (autoRedirect ? '' : ' {{ __('Enable auto-redirects above.')|e('js') }}')"></span>
                                 </div>
                             </div>
 
@@ -344,7 +344,7 @@
                                 <div x-show="normalizePrefix(prefixes['{{ code }}'].login) !== normalizePrefix(originalPrefixes['{{ code }}'].login)"
                                      class="mt-2 rounded-sm px-3 py-1.5 text-xs border"
                                      :class="autoRedirect ? 'border-blue-200 bg-blue-50 text-blue-800' : 'border-amber-200 bg-amber-50 text-amber-800'">
-                                    <span x-text="'{{ __('Login prefix changed.') }}' + (autoRedirect ? '' : ' {{ __('Enable auto-redirects above.') }}')"></span>
+                                    <span x-text="'{{ __('Login prefix changed.')|e('js') }}' + (autoRedirect ? '' : ' {{ __('Enable auto-redirects above.')|e('js') }}')"></span>
                                 </div>
                             </div>
 
@@ -359,7 +359,7 @@
                                 <div x-show="normalizePrefix(prefixes['{{ code }}'].register) !== normalizePrefix(originalPrefixes['{{ code }}'].register)"
                                      class="mt-2 rounded-sm px-3 py-1.5 text-xs border"
                                      :class="autoRedirect ? 'border-blue-200 bg-blue-50 text-blue-800' : 'border-amber-200 bg-amber-50 text-amber-800'">
-                                    <span x-text="'{{ __('Register prefix changed.') }}' + (autoRedirect ? '' : ' {{ __('Enable auto-redirects above.') }}')"></span>
+                                    <span x-text="'{{ __('Register prefix changed.')|e('js') }}' + (autoRedirect ? '' : ' {{ __('Enable auto-redirects above.')|e('js') }}')"></span>
                                 </div>
                             </div>
 
@@ -374,7 +374,7 @@
                                 <div x-show="normalizePrefix(prefixes['{{ code }}'].forgot_password) !== normalizePrefix(originalPrefixes['{{ code }}'].forgot_password)"
                                      class="mt-2 rounded-sm px-3 py-1.5 text-xs border"
                                      :class="autoRedirect ? 'border-blue-200 bg-blue-50 text-blue-800' : 'border-amber-200 bg-amber-50 text-amber-800'">
-                                    <span x-text="'{{ __('Forgot Password prefix changed.') }}' + (autoRedirect ? '' : ' {{ __('Enable auto-redirects above.') }}')"></span>
+                                    <span x-text="'{{ __('Forgot Password prefix changed.')|e('js') }}' + (autoRedirect ? '' : ' {{ __('Enable auto-redirects above.')|e('js') }}')"></span>
                                 </div>
                             </div>
 
@@ -389,7 +389,7 @@
                                 <div x-show="normalizePrefix(prefixes['{{ code }}'].reset_password) !== normalizePrefix(originalPrefixes['{{ code }}'].reset_password)"
                                      class="mt-2 rounded-sm px-3 py-1.5 text-xs border"
                                      :class="autoRedirect ? 'border-blue-200 bg-blue-50 text-blue-800' : 'border-amber-200 bg-amber-50 text-amber-800'">
-                                    <span x-text="'{{ __('Reset Password prefix changed.') }}' + (autoRedirect ? '' : ' {{ __('Enable auto-redirects above.') }}')"></span>
+                                    <span x-text="'{{ __('Reset Password prefix changed.')|e('js') }}' + (autoRedirect ? '' : ' {{ __('Enable auto-redirects above.')|e('js') }}')"></span>
                                 </div>
                             </div>
 
@@ -404,7 +404,7 @@
                                 <div x-show="normalizePrefix(prefixes['{{ code }}'].verify_email) !== normalizePrefix(originalPrefixes['{{ code }}'].verify_email)"
                                      class="mt-2 rounded-sm px-3 py-1.5 text-xs border"
                                      :class="autoRedirect ? 'border-blue-200 bg-blue-50 text-blue-800' : 'border-amber-200 bg-amber-50 text-amber-800'">
-                                    <span x-text="'{{ __('Verify Email prefix changed.') }}' + (autoRedirect ? '' : ' {{ __('Enable auto-redirects above.') }}')"></span>
+                                    <span x-text="'{{ __('Verify Email prefix changed.')|e('js') }}' + (autoRedirect ? '' : ' {{ __('Enable auto-redirects above.')|e('js') }}')"></span>
                                 </div>
                             </div>
 
@@ -419,7 +419,7 @@
                                 <div x-show="normalizePrefix(prefixes['{{ code }}'].logout) !== normalizePrefix(originalPrefixes['{{ code }}'].logout)"
                                      class="mt-2 rounded-sm px-3 py-1.5 text-xs border"
                                      :class="autoRedirect ? 'border-blue-200 bg-blue-50 text-blue-800' : 'border-amber-200 bg-amber-50 text-amber-800'">
-                                    <span x-text="'{{ __('Logout prefix changed.') }}' + (autoRedirect ? '' : ' {{ __('Enable auto-redirects above.') }}')"></span>
+                                    <span x-text="'{{ __('Logout prefix changed.')|e('js') }}' + (autoRedirect ? '' : ' {{ __('Enable auto-redirects above.')|e('js') }}')"></span>
                                 </div>
                             </div>
                         </div>

@@ -177,6 +177,8 @@
     }
 
     function hide() {
+        // Runs for every scroll event of every scroll container.
+        if (!active) return;
         window.clearTimeout(timer);
         timer = null;
         active = null;
@@ -226,6 +228,7 @@
     }, true);
 
     document.addEventListener('pointerout', function (event) {
+        if (!active) return;
         var host = resolveHost(event.target);
         if (!host) return;
         if (active && active.el === host.el && active.tap) return;

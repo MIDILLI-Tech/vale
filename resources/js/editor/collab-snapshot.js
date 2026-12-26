@@ -28,6 +28,7 @@ const MAX_SNAPSHOTS = 20;
 const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
 let databasePromise = null;
+const prunedKeys = new Set();
 
 function openDatabase() {
   if (databasePromise) return databasePromise;
@@ -113,7 +114,12 @@ async function writeSnapshot(key, base, update, html) {
     const tx = db.transaction(STORE, 'readwrite');
     tx.onerror = () => {};
     tx.objectStore(STORE).put({ key, base, update, html, savedAt: Date.now() });
-    pruneSnapshots(db);
+    // Reading every stored document back is only needed when a record may
+    // have been added, i.e. on the first write of a room.
+    if (!prunedKeys.has(key)) {
+      prunedKeys.add(key);
+      pruneSnapshots(db);
+    }
   } catch (_) {
     /* quota, private mode — snapshots are best effort */
   }
@@ -154,7 +160,7 @@ async function pruneSnapshots(db) {
  */
 export function attachCollabSnapshot(ydoc, name, baseHtml, getHtml) {
   const base = fingerprint(baseHtml);
-  let pending = [];
+  let dirty = false;
   let timer = null;
 
   const flush = () => {
@@ -162,20 +168,20 @@ export function attachCollabSnapshot(ydoc, name, baseHtml, getHtml) {
       clearTimeout(timer);
       timer = null;
     }
-    const updates = pending;
-    pending = [];
-    if (!updates.length) return;
+    if (!dirty) return;
+    dirty = false;
 
-    // Each Yjs update is incremental. Keep every one that arrived during the
-    // debounce window: storing only the last would write a partial document.
-    const update = updates.length === 1 ? updates[0] : Y.mergeUpdates(updates);
-    if (!update || !update.byteLength) return;
+    // Each Yjs update is incremental and every write replaces the record, so
+    // it has to hold the whole document: storing the updates of one debounce
+    // window would drop everything typed before it.
+    const update = Y.encodeStateAsUpdate(ydoc);
+    if (!update.byteLength) return;
     const html = typeof getHtml === 'function' ? getHtml() : '';
     writeSnapshot(name, base, update, html);
   };
 
-  ydoc.on('update', (update) => {
-    pending.push(update);
+  ydoc.on('update', () => {
+    dirty = true;
     if (timer) clearTimeout(timer);
     timer = setTimeout(flush, PERSIST_DELAY_MS);
   });
@@ -188,7 +194,7 @@ export function attachCollabSnapshot(ydoc, name, baseHtml, getHtml) {
   return {
     read: () => readSnapshot(name, base),
     clear: () => {
-      pending = [];
+      dirty = false;
       if (timer) {
         clearTimeout(timer);
         timer = null;

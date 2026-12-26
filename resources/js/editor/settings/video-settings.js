@@ -4,6 +4,7 @@
  * Allows editing the embed URL with live preview, or pasting raw
  * iframe/video HTML for advanced embeds.
  */
+import { escapeHtml, unescapeHtml, withoutScripts } from '../escape.js';
 import { openBlockSettings } from './schema-modal.js';
 import { setSubtitleTracks, setVideoWidth, subtitleTracksFromHtml, videoWidthFromHtml } from '../converters.js';
 import { openSubtitleBrowser } from '../media/browse.js';
@@ -20,13 +21,13 @@ function extractUrlFromHtml(html) {
   if (/^https?:\/\//i.test(trimmed) && !trimmed.includes('<')) return trimmed;
   // <video src="..."> tag
   const vidMatch = trimmed.match(/<video[^>]+src=["']([^"']+)["']/i);
-  if (vidMatch) return vidMatch[1];
+  if (vidMatch) return unescapeHtml(vidMatch[1]);
   // <iframe src="..."> — also handle src='...' and unquoted src=...
   const iframeMatch = trimmed.match(/<iframe[^>]+src=["']([^"']+)["']/i);
-  if (iframeMatch) return iframeMatch[1];
+  if (iframeMatch) return unescapeHtml(iframeMatch[1]);
   // <source src="..."> inside <video>
   const sourceMatch = trimmed.match(/<source[^>]+src=["']([^"']+)["']/i);
-  if (sourceMatch) return sourceMatch[1];
+  if (sourceMatch) return unescapeHtml(sourceMatch[1]);
   return '';
 }
 
@@ -48,8 +49,7 @@ function buildHtmlFromUrl(url) {
   }
   // Direct video file
   if (trimmed.match(/\.(mp4|webm|ogg|mov|m4v)($|\?)/i)) {
-    const esc = trimmed.replace(/&/g, '&').replace(/</g, '<').replace(/>/g, '>').replace(/"/g, '"');
-    return `<video src="${esc}" controls style="width:100%"></video>`;
+    return `<video src="${escapeHtml(trimmed)}" controls style="width:100%"></video>`;
   }
   // Fallback: raw HTML pasted by the user. A bare <iframe> with
   // position:absolute styling would escape to the viewport on the front end,
@@ -81,7 +81,7 @@ function updatePreview(previewEl, content) {
   }
   // Bare URL → generic link placeholder (matches /external dialog)
   if (/^https?:\/\//i.test(content) && !content.includes('<')) {
-    previewEl.innerHTML = `<span class="text-blue-500 dark:text-blue-400 text-xs text-center p-5">${tjs('Generic Link')}<br><small class="text-gray-500 dark:text-gray-400">${content}</small></span>`;
+    previewEl.innerHTML = `<span class="text-blue-500 dark:text-blue-400 text-xs text-center p-5">${tjs('Generic Link')}<br><small class="text-gray-500 dark:text-gray-400">${escapeHtml(content)}</small></span>`;
     return;
   }
   // Pull out the media element and let it fill the preview box directly.
@@ -96,10 +96,10 @@ function updatePreview(previewEl, content) {
     tag = tag
       .replace(/\sstyle=(["'])[\s\S]*?\1/i, ' style="width:100%;height:100%;border:0"')
       .replace(/(<(?:iframe|video|img))/i, '$1 class="w-full h-full border-0"');
-    previewEl.innerHTML = tag;
+    previewEl.innerHTML = withoutScripts(tag);
     return;
   }
-  previewEl.innerHTML = content;
+  previewEl.innerHTML = withoutScripts(content);
 }
 
 /**

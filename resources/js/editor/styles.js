@@ -81,12 +81,12 @@
 
     .vl-carousel-header, .vl-newsletter-header, .vl-product-header, .vl-media-text-header, .vl-link-button-group-header, .vl-card-group-header { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: #f3f4f6; border-bottom: 1px solid #e5e7eb; font-size: 13px; font-weight: 600; color: #374151; cursor: grab; }
     .dark .vl-carousel-header, .dark .vl-newsletter-header, .dark .vl-product-header, .dark .vl-media-text-header, .dark .vl-link-button-group-header, .dark .vl-card-group-header { background: #1f2937; border-color: #374151; color: #d1d5db; }
-    .vl-carousel-header button, .vl-newsletter-header button, .vl-product-header button, .vl-media-text-header button, .vl-link-button-group-header button, .vl-card-group-header button { background: none; border: none; padding: 4px; cursor: pointer; color: #6b7280; border-radius: 4px; display: flex; align-items: center; justify-content: center; transition: all 0.2s; }
+    .vl-carousel-header button, .vl-newsletter-header button, .vl-product-header button, .vl-media-text-header button, .vl-link-button-group-header button, .vl-card-group-header button { background: none; border: none; padding: 4px; cursor: pointer; color: #6b7280; border-radius: 4px; display: flex; align-items: center; justify-content: center; transition: background-color 0.2s, border-color 0.2s, color 0.2s; }
     .vl-carousel-header button:hover, .vl-newsletter-header button:hover, .vl-product-header button:hover, .vl-media-text-header button:hover, .vl-link-button-group-header button:hover, .vl-card-group-header button:hover { background: #e5e7eb; color: #111827; }
     .dark .vl-carousel-header button:hover, .dark .vl-newsletter-header button:hover, .dark .vl-product-header button:hover, .dark .vl-media-text-header button:hover, .dark .vl-link-button-group-header button:hover, .dark .vl-card-group-header button:hover { background: #374151; color: #fff; }
     .dark .vl-carousel-header button, .dark .vl-newsletter-header button, .dark .vl-product-header button, .dark .vl-media-text-header button, .dark .vl-link-button-group-header button, .dark .vl-card-group-header button { color: #9ca3af; }
     .vl-carousel-body { padding: 16px; }
-    .vl-carousel-empty { padding: 40px; text-align: center; color: #9ca3af; font-size: 14px; cursor: pointer; border: 2px dashed #d1d5db; border-radius: 8px; transition: all 0.2s; }
+    .vl-carousel-empty { padding: 40px; text-align: center; color: #9ca3af; font-size: 14px; cursor: pointer; border: 2px dashed #d1d5db; border-radius: 8px; transition: background-color 0.2s, border-color 0.2s, color 0.2s; }
     .vl-carousel-empty:hover { border-color: #9ca3af; color: #6b7280; background: #f3f4f6; }
     .vl-carousel-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 12px; }
     .vl-carousel-item { position: relative; aspect-ratio: 1; border-radius: 8px; overflow: hidden; border: 1px solid #e5e7eb; background: #fff; }
@@ -118,7 +118,7 @@
       div[data-media-text] > div:not(.vl-media-text-header), .vl-media-text-body > div { flex-direction: column !important; align-items: stretch !important; }
       div[data-media-text] [data-mt-col="0"], div[data-media-text] .vl-media-text-image { flex: 0 0 auto !important; width: 100% !important; }
     }
-    .vl-carousel-add-btn { aspect-ratio: 1; border: 2px dashed #d1d5db; border-radius: 8px; background: none; color: #9ca3af; font-size: 24px; cursor: pointer; transition: all 0.2s; display: flex; align-items: center; justify-content: center; }
+    .vl-carousel-add-btn { aspect-ratio: 1; border: 2px dashed #d1d5db; border-radius: 8px; background: none; color: #9ca3af; font-size: 24px; cursor: pointer; transition: background-color 0.2s, border-color 0.2s, color 0.2s; display: flex; align-items: center; justify-content: center; }
     .vl-carousel-add-btn:hover { border-color: #9ca3af; color: #6b7280; background: #f3f4f6; }
     .dark .vl-carousel-item { background: #1f2937; border-color: #374151; }
     .dark .vl-carousel-add-btn:hover { background: #374151; }
@@ -208,7 +208,7 @@
     }
     .vl-embed-header-bar button {
       background: none; border: none; padding: 4px; cursor: pointer; color: #6b7280;
-      border-radius: 4px; display: flex; align-items: center; justify-content: center; transition: all 0.2s;
+      border-radius: 4px; display: flex; align-items: center; justify-content: center; transition: background-color 0.2s, border-color 0.2s, color 0.2s;
     }
     .vl-embed-header-bar button:hover { background: #e5e7eb; color: #111827; }
     .vl-embed-header-bar select { font-size: 12px; }
@@ -362,7 +362,7 @@
 .dark .vl-hero-embed-block { border-color: #374151; background: #111827; }
 .vl-hero-header { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: #f3f4f6; border-bottom: 1px solid #e5e7eb; font-size: 13px; font-weight: 600; color: #374151; cursor: grab; }
 .dark .vl-hero-header { background: #1f2937; border-color: #374151; color: #d1d5db; }
-.vl-hero-header button { background: none; border: none; padding: 4px; cursor: pointer; color: #6b7280; border-radius: 4px; display: flex; align-items: center; justify-content: center; transition: all 0.2s; }
+.vl-hero-header button { background: none; border: none; padding: 4px; cursor: pointer; color: #6b7280; border-radius: 4px; display: flex; align-items: center; justify-content: center; transition: background-color 0.2s, border-color 0.2s, color 0.2s; }
 .vl-hero-header button:hover { background: #e5e7eb; color: #111827; }
 .dark .vl-hero-header button:hover { background: #374151; color: #fff; }
 .dark .vl-hero-header button { color: #9ca3af; }

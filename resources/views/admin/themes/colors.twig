@@ -109,7 +109,7 @@
 
             {% if has_custom %}
             <form id="vl-colors-reset" method="post" action="{{ url('/admin/themes/' ~ theme_slug ~ '/colors/reset') }}" class="hidden"
-                  onsubmit="return confirm('{{ __('Are you sure you want to reset color customizations to defaults?') }}')">
+                  onsubmit="return confirm('{{ __('Are you sure you want to reset color customizations to defaults?')|e('js') }}')">
                 {{ csrf_field() }}
             </form>
             {% endif %}

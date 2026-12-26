@@ -59,7 +59,7 @@ class="fixed z-40 pointer-events-none flex items-center justify-center max-w-[ca
             <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-gray-900 dark:bg-gray-100 text-[10px] font-bold text-white dark:text-gray-900" x-text="$store.bulk.count"></span>
             <button type="button" @click="$store.bulk.selectAllItems()"
                     class="text-xs text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:underline whitespace-nowrap"
-                    x-text="$store.bulk.selectAll ? '{{ __('Deselect All') }}' : '{{ __('Select All') }}'">
+                    x-text="$store.bulk.selectAll ? '{{ __('Deselect All')|e('js') }}' : '{{ __('Select All')|e('js') }}'">
             </button>
         </div>
 

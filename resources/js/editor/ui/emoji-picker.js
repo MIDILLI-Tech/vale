@@ -5,7 +5,9 @@
  */
 import { Highlight } from '@tiptap/extension-highlight';
 
-import { openColorPicker } from '../ui/color-picker.js';
+import { openColorPicker, toolbarButton } from '../ui/color-picker.js';
+
+let closeOpenPicker = null;
 
 const EMOJI_PRESETS = [
   '😊','😂','❤️','👍','🎉','🔥','⭐','☀️','🔗','📌',
@@ -17,7 +19,7 @@ const EMOJI_PRESETS = [
 
 // ── Highlight picker helper (for toolbar button) ────────────────────────────
 function __openHighlightPicker(editor) {
-  const btn = document.querySelector('.vl-editor-toolbar .vl-hl-btn');
+  const btn = toolbarButton(editor, '.vl-hl-btn');
   if (!btn) return;
   const color = editor.getAttributes('highlight').color || '#ffff00';
   openColorPicker({
@@ -34,10 +36,11 @@ function __openHighlightPicker(editor) {
 
 // ── Emoji picker popover ─────────────────────────────────────────────────────
 function openEmojiPicker(editor) {
-  const btn = document.querySelector('.vl-editor-toolbar [title="Emoji"]');
+  // Looked up by class: the title is translated and moves to a data attribute
+  // while the tooltip is shown.
+  const btn = toolbarButton(editor, '.vl-emoji-toolbar-btn');
   if (!btn) return;
-  const existing = btn.parentNode.querySelector('.vl-emoji-picker');
-  if (existing) existing.remove();
+  closeOpenPicker?.();
 
   const popover = document.createElement('div');
   popover.className = 'vl-emoji-picker';
@@ -53,7 +56,7 @@ function openEmojiPicker(editor) {
     btn.addEventListener('mousedown', e => {
       e.preventDefault();
       editor.chain().focus().insertContent(emoji).run();
-      popover.remove();
+      close();
     });
     grid.appendChild(btn);
   });
@@ -65,14 +68,17 @@ function openEmojiPicker(editor) {
   popover.style.left = Math.max(4, ar.left - 4) + 'px';
   popover.style.top = (ar.bottom + 4) + 'px';
 
+  function close() {
+    popover.remove();
+    document.removeEventListener('mousedown', onOutsideMousedown, true);
+    if (closeOpenPicker === close) closeOpenPicker = null;
+  }
+  function onOutsideMousedown(e) {
+    if (!popover.contains(e.target) && e.target !== btn) close();
+  }
+  closeOpenPicker = close;
   setTimeout(() => {
-    const close = e => {
-      if (!popover.contains(e.target) && e.target !== btn) {
-        popover.remove();
-        document.removeEventListener('mousedown', close, true);
-      }
-    };
-    document.addEventListener('mousedown', close, true);
+    if (popover.isConnected) document.addEventListener('mousedown', onOutsideMousedown, true);
   }, 0);
 }
 

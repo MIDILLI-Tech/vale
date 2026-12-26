@@ -62,7 +62,7 @@ const CustomLink = Link.extend({
 });
 
 import { TableBubbleMenu, TextBubbleMenu, buildTableBubbleMenu, buildTextBubbleMenu } from './bubble-menus.js';
-import { commentToMore, commentToNextpage, formEmbedToShortcode, htmlToSpacer, htmlToVideoEmbed, moreToComment, nextpageToComment, normalizeImageFigures, resolveFormNames, shortcodeToFormEmbed, shortcodeToVideoEmbed, spacerToHtml, videoEmbedHtmlForUrl, videoEmbedToHtml } from './converters.js';
+import { editorToStorage, resolveFormNames, storageToEditor, videoEmbedHtmlForUrl } from './converters.js';
 import { Collaboration } from '@tiptap/extension-collaboration';
 import { CollaborationCaret } from '@tiptap/extension-collaboration-caret';
 import {
@@ -155,7 +155,7 @@ function vlMountEditor(textarea) {
     // Convert shortcodes to visual blocks before loading into editor.
     // normalizeImageFigures repairs legacy content where a captioned <figure> was
     // nested inside <p> (invalid HTML that made empty <p>s multiply on every save).
-    const initialContent = htmlToSpacer(htmlToVideoEmbed(shortcodeToVideoEmbed(shortcodeToFormEmbed(commentToNextpage(commentToMore(normalizeImageFigures(textarea.value || '')))))));
+    const initialContent = storageToEditor(textarea.value || '');
 
     // Capture pristine content for dirty checking
     let initialRawContent = textarea.value;
@@ -360,7 +360,7 @@ function vlMountEditor(textarea) {
         // Ignore transactions fired during editor creation/normalization —
         // they are not user edits and must not trigger dirty-state guards.
         if (!editorReady || editor.__suppressUpdate) return;
-        const html = spacerToHtml(nextpageToComment(moreToComment(normalizeImageFigures(videoEmbedToHtml(formEmbedToShortcode(editor.getHTML()))))));
+        const html = editorToStorage(editor.getHTML());
         if (textarea.value !== html) {
           textarea.value = html;
           // Let dirty-state guards (vlDirtyGuard) know about programmatic changes
@@ -372,14 +372,16 @@ function vlMountEditor(textarea) {
     tableMenu.render(editor);
     textMenu.render(editor);
 
-    editor.on('selectionUpdate', () => {
-      tableMenu.render(editor);
-      textMenu.render(editor);
-    });
-
+    // Rebuild a bubble menu once per frame, and only while it can be shown.
+    let menuFrame = 0;
     editor.on('transaction', () => {
-      tableMenu.render(editor);
-      textMenu.render(editor);
+      if (menuFrame) return;
+      menuFrame = requestAnimationFrame(() => {
+        menuFrame = 0;
+        if (editor.isDestroyed) return;
+        if (editor.isActive('table')) tableMenu.render(editor);
+        else if (!editor.state.selection.empty) textMenu.render(editor);
+      });
     });
 
     // Track last-focused editor so lpInsertVar() knows where to insert
@@ -401,6 +403,17 @@ function vlMountEditor(textarea) {
       pinnedToolbar.style.top = '';
     }
 
+    // Scroll events of every scrolling element arrive here; measuring once per
+    // frame is enough and keeps the reads out of the scroll handler.
+    let pinFrame = 0;
+    function schedulePin() {
+      if (pinFrame) return;
+      pinFrame = requestAnimationFrame(() => {
+        pinFrame = 0;
+        onScrollPin();
+      });
+    }
+
     function onScrollPin() {
       if (!pinnedToolbar || !pinnedWrapper) return;
 
@@ -416,10 +429,11 @@ function vlMountEditor(textarea) {
       const wrapRect = pinnedWrapper.getBoundingClientRect();
       const toolbarH = pinnedToolbar.offsetHeight;
       if (wrapRect.top <= offset && wrapRect.bottom > offset + toolbarH) {
+        const width = pinnedWrapper.offsetWidth;
         if (!pinnedToolbar.classList.contains('is-pinned')) {
           pinnedToolbar.classList.add('is-pinned');
         }
-        pinnedToolbar.style.width = pinnedWrapper.offsetWidth + 'px';
+        pinnedToolbar.style.width = width + 'px';
         pinnedToolbar.style.top = offset + 'px';
       } else {
         if (pinnedToolbar.classList.contains('is-pinned')) {
@@ -441,17 +455,19 @@ function vlMountEditor(textarea) {
       if (toolbar) {
         pinnedToolbar = toolbar;
         pinnedWrapper = wrapper;
-        window.addEventListener('scroll', onScrollPin, { passive: true, capture: true });
-        window.addEventListener('resize', onScrollPin, { passive: true });
+        window.addEventListener('scroll', schedulePin, { passive: true, capture: true });
+        window.addEventListener('resize', schedulePin, { passive: true });
         onScrollPin();
       }
     });
-    editor.on('blur-sm', () => {
-      unpinToolbar();
+    editor.on('destroy', () => {
       pinnedToolbar = null;
       pinnedWrapper = null;
-      window.removeEventListener('scroll', onScrollPin, { capture: true });
-      window.removeEventListener('resize', onScrollPin);
+      cancelAnimationFrame(pinFrame);
+      cancelAnimationFrame(menuFrame);
+      window.removeEventListener('scroll', schedulePin, { capture: true });
+      window.removeEventListener('resize', schedulePin);
+      window.removeEventListener('beforeunload', onBeforeUnload);
     });
 
     // Ctrl+K → link dialog | Shift+F11 → fullscreen
@@ -472,7 +488,7 @@ function vlMountEditor(textarea) {
       if (e.altKey && e.key === 't') { e.preventDefault(); insertTable(editor); }
       else if (e.altKey && e.key === 'd') { e.preventDefault(); editor.chain().focus().setHorizontalRule().run(); }
       else if (e.altKey && e.key === 'm') { e.preventDefault(); openMediaBrowser(editor); }
-      else if (e.altKey && e.key === 'v') { e.preventDefault(); openExternalMediaDialog({ onSelect: (url) => { const isImg = url.match(/\.(jpeg|jpg|gif|png|webp|svg)($|\?)/i); if (isImg) { editor.chain().focus().setImage({ src: url }).run(); } else { editor.chain().focus().insertContent({ type: 'videoEmbed', attrs: { html: videoEmbedHtmlForUrl(url) } }).run(); } } }); }
+      else if (e.altKey && (e.key === 'e' || e.key === 'v')) { e.preventDefault(); openExternalMediaDialog({ onSelect: (url) => { const isImg = url.match(/\.(jpeg|jpg|gif|png|webp|svg)($|\?)/i); if (isImg) { editor.chain().focus().setImage({ src: url }).run(); } else { editor.chain().focus().insertContent({ type: 'videoEmbed', attrs: { html: videoEmbedHtmlForUrl(url) } }).run(); } } }); }
       else if (e.altKey && e.key === 'f') { e.preventDefault(); openFormPicker(editor); }
       else if (e.shiftKey && e.key === 'U') { e.preventDefault(); triggerFileUpload(editor); }
     });
@@ -508,7 +524,7 @@ function vlMountEditor(textarea) {
           const sel = editor.state.selection;
           savedSelection = { from: sel.from, to: sel.to };
         } catch (e) { savedSelection = null; }
-        htmlArea.value = nextpageToComment(moreToComment(normalizeImageFigures(videoEmbedToHtml(formEmbedToShortcode(editor.getHTML())))));
+        htmlArea.value = editorToStorage(editor.getHTML());
         editorEl.style.display = 'none';
         htmlArea.style.display = 'block';
         // The gear + resize corner live inside the image figures, so hiding
@@ -516,9 +532,9 @@ function vlMountEditor(textarea) {
         htmlArea.focus();
       } else {
         // Switch back to WYSIWYG mode — parse shortcodes into visual blocks
-        const content = htmlToVideoEmbed(shortcodeToVideoEmbed(shortcodeToFormEmbed(commentToNextpage(commentToMore(normalizeImageFigures(htmlArea.value))))));
-        editor.commands.setContent(content, false);
-        textarea.value = spacerToHtml(nextpageToComment(moreToComment(normalizeImageFigures(videoEmbedToHtml(formEmbedToShortcode(editor.getHTML()))))));
+        const content = storageToEditor(htmlArea.value);
+        editor.commands.setContent(content);
+        textarea.value = editorToStorage(editor.getHTML());
         htmlArea.style.display = 'none';
         editorEl.style.display = '';
         try {
@@ -590,10 +606,10 @@ function vlMountEditor(textarea) {
           textarea.value = html;
         } else {
           editor.commands.setContent(
-            htmlToVideoEmbed(shortcodeToVideoEmbed(shortcodeToFormEmbed(commentToNextpage(commentToMore(normalizeImageFigures(html)))))),
-            false
+            storageToEditor(html),
+            { emitUpdate: false }
           );
-          textarea.value = spacerToHtml(nextpageToComment(moreToComment(normalizeImageFigures(videoEmbedToHtml(formEmbedToShortcode(editor.getHTML()))))));
+          textarea.value = editorToStorage(editor.getHTML());
         }
         if (opts.emitInput !== false) {
           textarea.dispatchEvent(new Event('input', { bubbles: true }));
@@ -648,7 +664,7 @@ function vlMountEditor(textarea) {
       if (isHtmlMode) {
         textarea.value = htmlArea.value;
       } else {
-        textarea.value = spacerToHtml(nextpageToComment(moreToComment(normalizeImageFigures(videoEmbedToHtml(formEmbedToShortcode(editor.getHTML()))))));
+        textarea.value = editorToStorage(editor.getHTML());
       }
       if (!isHtmlMode) rememberCaret(textarea, editor);
       initialRawContent = textarea.value;
@@ -659,21 +675,14 @@ function vlMountEditor(textarea) {
       textarea.value = htmlArea.value;
     });
 
-    // Untrusted input events (from preview buttons) sync textarea value
-    // but must NOT reset dirty state — preview doesn't save anything
-    textarea.addEventListener('input', (e) => {
-      if (!e.isTrusted) {
-        // textarea.value is already updated by the event; do nothing else
-      }
-    });
-
     // Warn before navigating away with unsaved content
-    window.addEventListener('beforeunload', (e) => {
+    function onBeforeUnload(e) {
       if (textarea.value !== initialRawContent) {
         e.preventDefault();
         e.returnValue = '';
       }
-    });
+    }
+    window.addEventListener('beforeunload', onBeforeUnload);
   }
 }
 
@@ -687,9 +696,13 @@ window.lpEditors = window.lpEditors || {};
 window.vlSetEditorContent = function(textareaId, body) {
   var editor = window.lpEditors?.[textareaId];
   if (!editor) return false;
-  var processed = htmlToVideoEmbed(shortcodeToVideoEmbed(shortcodeToFormEmbed(commentToNextpage(commentToMore(normalizeImageFigures(body || ''))))));
   try {
-    editor.commands.setContent(processed, false);
+    editor.commands.setContent(storageToEditor(body));
+    // The HTML source view is what gets submitted while it is open.
+    if (editor.__isHtmlMode?.()) {
+      var htmlArea = editor.view.dom.closest('.vl-editor-wrapper')?.querySelector('.vl-html-editor');
+      if (htmlArea) htmlArea.value = body || '';
+    }
     return true;
   } catch(e) {
     return false;
@@ -710,8 +723,10 @@ window.vlSetEditorContentToggle = function(textareaId, body) {
       htmlArea.value = body;
       return true;
     }
-    htmlArea.value = body;
+    // Entering HTML mode fills the area with the current document, so the new
+    // content has to be set in between the two toggles.
     editor.__toggleHtml();
+    htmlArea.value = body || '';
     editor.__toggleHtml();
     return true;
   } catch(e) {
@@ -740,7 +755,7 @@ window.lpInsertVar = function(text) {
  */
 window.lpHasModal = function() {
   // JS-generated overlays from editor.js dialogs
-  if (document.querySelector('[style*="z-index: 9999"], [style*="z-index:9999"]')) return true;
+  if (document.querySelector('.vl-overlay, [style*="z-index: 9999"], [style*="z-index:9999"]')) return true;
   // Alpine x-show modals (.fixed.inset-0 without display:none)
   const alpineModals = document.querySelectorAll('.fixed.inset-0');
   for (const el of alpineModals) {

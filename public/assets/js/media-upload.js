@@ -180,6 +180,7 @@
         // zones pass an onDone callback and are checked differently below.
         if (!opts || typeof opts.onDone !== 'function') {
             var hasAlpineListener = el.hasAttribute('@vl:media-uploaded')
+                || el.hasAttribute('x-on:vl:media-uploaded')
                 || el.hasAttribute('x-on:vl-media-uploaded');
             if (!hasAlpineListener) {
                 // console-only at wiring time — the drop itself is still wired

@@ -7,6 +7,7 @@
  *  - pickMedia                   → image-only single pick via callback
  *  - openMediaBrowserForCarousel → multi select, applied on demand
  */
+import { escapeHtml } from "../escape.js";
 import { createModal } from "../ui/modal.js";
 import { bp, getCsrfToken, embedBaseUrl } from "../utils.js";
 
@@ -40,6 +41,8 @@ export async function _editorMediaFetch(url) {
   const res = await fetch(resolvedUrl, {
     headers: { "X-CSRF-Token": getCsrfToken() },
   });
+  // An error answer must not be cached: it would be replayed on every retry.
+  if (!res.ok) throw new Error("HTTP " + res.status);
   const data = await res.json();
   _editorMediaCache.set(resolvedUrl, data);
   return data;
@@ -86,14 +89,15 @@ const _clientMediaStore = {
       entry.declined = true;
       return null;
     }
-    const items = first.items || [];
     const totalPages = Number(first.total_pages || 1);
-    for (let p = 2; p <= totalPages; p++) {
-      const next = await _editorMediaFetch(browseUrl(type, p, ""));
-      items.push(...(next.items || []));
-    }
-    entry.all = items;
-    return items;
+    const rest = await Promise.all(
+      Array.from({ length: Math.max(0, totalPages - 1) }, (_, i) =>
+        _editorMediaFetch(browseUrl(type, i + 2, "")),
+      ),
+    );
+    // A new array: `first` stays in the response cache and must keep page 1 only.
+    entry.all = [first, ...rest].flatMap((response) => response.items || []);
+    return entry.all;
   },
   async all(type, lang) {
     const entry = this._entry(type, lang);
@@ -277,14 +281,6 @@ function formatFileSize(bytes) {
   return Math.max(1, Math.round(size / 1024)) + " KB";
 }
 
-function escapeHtml(value) {
-  return String(value ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-
 function cardHtml(item) {
   let thumb;
   if (isVideoItem(item) || isAudioItem(item)) {
@@ -294,19 +290,16 @@ function cardHtml(item) {
   } else if (isFileItem(item) || isSubtitleItem(item)) {
     thumb = `<div class="vl-media-file-tile">${fileIconFor(item)}</div>`;
   } else {
-    thumb = `<img src="${item.thumbnail || item.url}" alt="${item.alt_text || item.name}" title="${item.description || item.name}">`;
+    thumb = `<img src="${escapeHtml(item.thumbnail || item.url)}" alt="${escapeHtml(item.alt_text || item.name)}" title="${escapeHtml(item.description || item.name)}" loading="lazy" decoding="async">`;
   }
-  return thumb + `<div class="vl-media-card-label" title="${item.name}">${item.name}</div>`;
+  const name = escapeHtml(item.name);
+  return thumb + `<div class="vl-media-card-label" title="${name}">${name}</div>`;
 }
 
-function clearCachedPages(mime) {
-  if (!mime) {
-    _editorMediaCache.clear();
-    return;
-  }
-  _editorMediaCache.forEach((_, k) => {
-    if (k.includes(encodeURIComponent(mime))) _editorMediaCache.delete(k);
-  });
+// Always everything: an uploaded file also belongs to "All Types" and to every
+// other filter that overlaps the current one.
+function clearCachedPages() {
+  _editorMediaCache.clear();
 }
 
 /**
@@ -362,7 +355,7 @@ function openBrowser({
     }
     <input type="search" class="vl-search" placeholder="${tjs("Search...")}">
     <button type="button" class="vl-btn-icon" title="${tjs("Refresh")}"><span class="vl-icon-refresh"></span></button>
-    <button type="button" class="vl-btn-icon">✕</button>`;
+    <button type="button" class="vl-btn-icon" aria-label="${tjs("Close")}">✕</button>`;
 
   const typeSelect = header.querySelector("select");
   const searchInput = header.querySelector("input[type=search]");
@@ -455,7 +448,7 @@ function openBrowser({
         }
 
         if (useCache) {
-          clearCachedPages(currentMime);
+          clearCachedPages();
           _clientMediaStore.reset();
         }
         currentPage = 1;
@@ -825,7 +818,7 @@ function openBrowser({
     .querySelector('.vl-btn-icon[title="' + tjs("Refresh") + '"]')
     .addEventListener("click", () => {
       if (useCache) {
-        clearCachedPages(currentMime);
+        clearCachedPages();
         _clientMediaStore.reset();
       }
       currentPage = 1;
@@ -849,7 +842,7 @@ function openBrowser({
           updateSelectionUi();
         }
         if (useCache) {
-          clearCachedPages(currentMime);
+          clearCachedPages();
           _clientMediaStore.reset();
         }
         currentPage = 1;
@@ -881,7 +874,7 @@ export function openMediaBrowser(editor, mimeFilter = "") {
           .insertContent({
             type: "videoEmbed",
             attrs: {
-              html: `<video controls class="max-w-full"><source src="${item.url}" type="${item.mime}"></video>`,
+              html: `<video controls class="max-w-full"><source src="${escapeHtml(item.url)}" type="${escapeHtml(item.mime)}"></video>`,
             },
           })
           .run();
@@ -1126,11 +1119,11 @@ export function openExternalMediaDialog({ onSelect, buttonText, initialUrl, dial
     const viMatch = url.match(/vimeo\.com\/(\d+)/);
 
     if (isImg) {
-      preview.innerHTML = `<img src="${url}" class="w-full h-full object-contain">`;
+      preview.innerHTML = `<img src="${escapeHtml(url)}" alt="" class="w-full h-full object-contain">`;
       addBtn.disabled = true;
       probeDirectImage(url);
     } else if (isVid) {
-      preview.innerHTML = `<video src="${url}" controls class="w-full h-full object-contain"></video>`;
+      preview.innerHTML = `<video src="${escapeHtml(url)}" controls class="w-full h-full object-contain"></video>`;
       addBtn.disabled = true;
       probeDirectVideo(url);
     } else if (ytMatch) {
@@ -1150,7 +1143,7 @@ export function openExternalMediaDialog({ onSelect, buttonText, initialUrl, dial
         url,
       );
     } else {
-      preview.innerHTML = `<span class="text-blue-500 dark:text-blue-400 text-xs text-center p-5">${tjs("Generic Link")}<br><small class="text-gray-500 dark:text-gray-400">${url}</small></span>`;
+      preview.innerHTML = `<span class="text-blue-500 dark:text-blue-400 text-xs text-center p-5">${tjs("Generic Link")}<br><small class="text-gray-500 dark:text-gray-400">${escapeHtml(url)}</small></span>`;
     }
   }
 

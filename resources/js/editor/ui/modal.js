@@ -5,6 +5,9 @@
  * `.vl-modal` panel inside. Backdrop click and ESC both dismiss it.
  */
 
+// Open dialogs, oldest first: Escape closes only the last one.
+const openModals = [];
+
 /**
  * Creates a bare modal shell and appends it to <body>.
  *
@@ -17,6 +20,7 @@
  * @returns {{overlay: HTMLDivElement, modal: HTMLDivElement, close: Function}}
  */
 export function createModal({ className = '', zIndex = null, backdropGuardMs = 0, onClose, structured = false } = {}) {
+  const opener = document.activeElement;
   const overlay = document.createElement('div');
   overlay.className = 'vl-overlay';
   if (zIndex) overlay.style.zIndex = String(zIndex);
@@ -27,7 +31,10 @@ export function createModal({ className = '', zIndex = null, backdropGuardMs = 0
     if (e.target === overlay && pd && Date.now() - openedAt >= backdropGuardMs) api.close();
   });
   function escHandler(e) {
-    if (e.key === 'Escape') api.close();
+    if (e.key !== 'Escape' || openModals[openModals.length - 1] !== api) return;
+    // Later listeners on document belong to the dialogs underneath.
+    e.stopImmediatePropagation();
+    api.close();
   }
   document.addEventListener('keydown', escHandler);
 
@@ -38,6 +45,8 @@ export function createModal({ className = '', zIndex = null, backdropGuardMs = 0
   modal.className = 'vl-modal'
     + (baseClass ? ' ' + baseClass : '')
     + (structured ? ' vl-modal--structured' : '');
+  modal.setAttribute('role', 'dialog');
+  modal.setAttribute('aria-modal', 'true');
   overlay.appendChild(modal);
   document.body.appendChild(overlay);
 
@@ -46,7 +55,11 @@ export function createModal({ className = '', zIndex = null, backdropGuardMs = 0
     modal,
     close() {
       document.removeEventListener('keydown', escHandler);
+      const index = openModals.indexOf(api);
+      if (index !== -1) openModals.splice(index, 1);
       if (!overlay.parentNode) return;
+      // Has to be read before the removal: a detached element loses focus.
+      const hadFocus = overlay.contains(document.activeElement);
       overlay.remove();
       // Timestamp the close so a dblclick whose second press landed while the
       // modal was open doesn't instantly reopen settings on a stale selection.
@@ -57,14 +70,17 @@ export function createModal({ className = '', zIndex = null, backdropGuardMs = 0
       // sync: focusing via the native DOM API (instead of editor.chain().focus())
       // avoids re-mapping a stale stored selection onto the current document.
       try {
-        const pm = document.querySelector('.ProseMirror');
-        if (pm && document.activeElement && overlay.contains(document.activeElement)) {
-          pm.focus({ preventScroll: true });
+        if (hadFocus) {
+          const target = opener && opener !== document.body && opener.isConnected
+            ? opener
+            : (window._lpLastEditor?.view?.dom || document.querySelector('.ProseMirror'));
+          target?.focus({ preventScroll: true });
         }
       } catch (_) { /* ignore */ }
       if (typeof onClose === 'function') onClose();
     },
   };
+  openModals.push(api);
   return api;
 }
 

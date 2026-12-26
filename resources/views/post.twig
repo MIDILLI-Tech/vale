@@ -168,7 +168,7 @@
                     {% for rp in related_posts %}
                     <a href="{{ url(_postPrefix ~ '/' ~ rp.slug) }}" class="rounded-xl border border-gray-100 bg-white p-4 shadow-xs hover:shadow-md hover:border-gray-200 transition-all block">
                         {% if rp.thumbnail is defined and rp.thumbnail %}
-                        <img src="{{ rp.thumbnail.url }}" alt="{{ rp.title }}" class="w-full h-32 object-cover rounded-lg mb-3">
+                        <img {% if media_lazy_loading|default('1') %}loading="lazy" {% endif %}decoding="async" src="{{ rp.thumbnail.url }}" alt="{{ rp.title }}" class="w-full h-32 object-cover rounded-lg mb-3">
                         {% endif %}
                         <p class="text-sm font-semibold text-gray-800 leading-snug line-clamp-2">{{ rp.title }}</p>
                         {% if rp.publishedAt %}

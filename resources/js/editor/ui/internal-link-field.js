@@ -10,6 +10,7 @@
  * Extracted from settings/link-button-settings.js so the link buttons, the
  * redirect block settings (and any future consumer) share one implementation.
  */
+import { escapeHtml } from '../escape.js';
 import { bp, getCsrfToken } from '../utils.js';
 
 const _internalLinkCache = new Map();
@@ -88,7 +89,10 @@ function internalLinkField({ label = tjs('Link'), value = '', onChange = null } 
     }
   });
 
+  // `allItems` is the unfiltered list, `cachedItems` the view being paged.
+  let allItems = [];
   let cachedItems = [];
+  let requestSeq = 0;
   let searchT = null;
   let internalPage = 1;
   const PER_PAGE = 20;
@@ -105,7 +109,7 @@ function internalLinkField({ label = tjs('Link'), value = '', onChange = null } 
       if (isMatch) {
         row.classList.add('is-selected');
       }
-      row.innerHTML = `<span class="vl-link-check">✓</span><span class="text-[10px] bg-gray-200 dark:bg-gray-700 rounded px-1.5 py-0.5 text-gray-600 dark:text-gray-300 uppercase shrink-0">${item.type}</span><span>${item.title}</span>`;
+      row.innerHTML = `<span class="vl-link-check">✓</span><span class="text-[10px] bg-gray-200 dark:bg-gray-700 rounded px-1.5 py-0.5 text-gray-600 dark:text-gray-300 uppercase shrink-0">${escapeHtml(item.type)}</span><span>${escapeHtml(item.title)}</span>`;
       row.addEventListener('click', () => {
         selectedInternalUrl = item.url;
         extInput.value = item.url;
@@ -168,59 +172,60 @@ function internalLinkField({ label = tjs('Link'), value = '', onChange = null } 
     if (!q) return items;
     const lq = q.toLowerCase();
     return items.filter(item =>
-      item.title.toLowerCase().includes(lq) ||
-      item.type.toLowerCase().includes(lq)
+      String(item.title ?? '').toLowerCase().includes(lq) ||
+      String(item.type ?? '').toLowerCase().includes(lq)
     );
   }
 
+  function showItems(items) {
+    cachedItems = items;
+    internalPage = pageOfSelected();
+    applyPagination();
+  }
+
+  /** Serves the query from the loaded list; false when the server has to be asked. */
+  function showLocalMatches(q) {
+    const filtered = clientFilter(allItems, q);
+    if (!filtered.length) return false;
+    requestSeq++; // a response still on its way belongs to an older query
+    refreshIcon.classList.remove('vl-icon-spin');
+    showItems(filtered);
+    return true;
+  }
+
   function loadInternal(q = '') {
-    if (cachedItems.length > 0) {
-      const filtered = clientFilter(cachedItems, q);
-      if (filtered.length > 0 || !q) {
-        cachedItems = filtered;
-        internalPage = pageOfSelected();
-        applyPagination();
-        return Promise.resolve();
-      }
-    }
+    if (showLocalMatches(q)) return Promise.resolve();
+    const seq = ++requestSeq;
     const url = bp('/admin/posts/list-json?per_page=' + (window.VL_CLIENT_SEARCH_FETCH_LIMIT || 200) + (q ? '&q=' + encodeURIComponent(q) : ''));
     if (_internalLinkCache.has(url)) {
-      const data = _internalLinkCache.get(url);
-      cachedItems = Array.isArray(data) ? data : (data.items || []);
-      internalPage = pageOfSelected();
-      applyPagination();
+      const items = _internalLinkCache.get(url);
+      if (!q) allItems = items;
+      showItems(items);
       return Promise.resolve();
     }
     refreshIcon.classList.add('vl-icon-spin');
     results.innerHTML = `<div class="flex items-center justify-center gap-2 p-5 text-gray-500 dark:text-gray-400"><span class="vl-icon-refresh vl-icon-spin w-5 h-5"></span> ${tjs('Loading...')}</div>`;
     return fetch(url, { headers: { 'X-CSRF-Token': getCsrfToken() } })
-      .then(r => r.json())
+      .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
       .then(data => {
         const items = Array.isArray(data) ? data : (data.items || []);
         _internalLinkCache.set(url, items);
-        cachedItems = items;
-        internalPage = pageOfSelected();
-        applyPagination();
+        if (!q) allItems = items;
+        if (seq === requestSeq) showItems(items);
       })
-      .catch(() => { results.innerHTML = `<p class="p-2.5 text-xs text-red-500">${tjs('Error loading pages.')}</p>`; })
-      .finally(() => refreshIcon.classList.remove('vl-icon-spin'));
+      .catch(() => {
+        if (seq === requestSeq) results.innerHTML = `<p class="p-2.5 text-xs text-red-500">${tjs('Error loading pages.')}</p>`;
+      })
+      .finally(() => { if (seq === requestSeq) refreshIcon.classList.remove('vl-icon-spin'); });
   }
 
   searchInput.addEventListener('input', () => {
     clearTimeout(searchT);
     const q = searchInput.value;
-    if (cachedItems.length > 0) {
-      const filtered = clientFilter(cachedItems, q);
-      if (filtered.length > 0 || !q) {
-        cachedItems = filtered;
-        internalPage = pageOfSelected();
-        applyPagination();
-        return;
-      }
-    }
+    if (showLocalMatches(q)) return;
     searchT = setTimeout(() => loadInternal(q), 250);
   });
-  refreshBtn.addEventListener('click', () => { _internalLinkCache.clear(); cachedItems = []; loadInternal(searchInput.value); });
+  refreshBtn.addEventListener('click', () => { _internalLinkCache.clear(); allItems = []; cachedItems = []; loadInternal(searchInput.value); });
   if (isInternalHref) loadInternal();
 
   return wrap;

@@ -9,7 +9,8 @@
         {% set kids = menu_items|filter(v => v.parentId == item.id) %}
         {% set has_link = item.url is not empty and item.url != '#' and item.url != 'javascript:void(0)' and item.url != 'javascript:;' %}
         {% if depth == 0 and kids|length > 0 %}
-        <div class="relative" x-data="{ open: false }" @mouseenter="open = true" @mouseleave="open = false">
+        <div class="relative" x-data="{ open: false }" @mouseenter="open = true" @mouseleave="open = false"
+             @focusin="open = true" @focusout="$el.contains($event.relatedTarget) || (open = false)" @keydown.escape="open = false">
             {% if has_link %}
             <a href="{{ item.url }}" target="{{ item.target }}"
                class="inline-flex items-center text-sm font-medium text-gray-700 hover:text-gray-900{{ item.cssClass ? ' ' ~ item.cssClass : '' }}">
@@ -38,7 +39,8 @@
         <span class="text-sm font-medium text-gray-700{{ item.cssClass ? ' ' ~ item.cssClass : '' }}">{{ item.label }}</span>
         {% endif %}
         {% elseif kids|length > 0 %}
-        <div class="relative" x-data="{ open: false }" @mouseenter="open = true" @mouseleave="open = false">
+        <div class="relative" x-data="{ open: false }" @mouseenter="open = true" @mouseleave="open = false"
+             @focusin="open = true" @focusout="$el.contains($event.relatedTarget) || (open = false)" @keydown.escape="open = false">
             {% if has_link %}
             <a href="{{ item.url }}" target="{{ item.target }}"
                class="flex items-center justify-between px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 hover:text-gray-900{{ item.cssClass ? ' ' ~ item.cssClass : '' }}">
@@ -84,14 +86,14 @@
                    class="flex-1 px-3 py-2 {{ depth == 0 ? 'text-base font-medium text-gray-700' : 'text-sm text-gray-600' }} hover:text-gray-900{{ item.cssClass ? ' ' ~ item.cssClass : '' }}">
                     {{ item.label }}
                 </a>
-                <button type="button" @click="sub = !sub"
+                <button type="button" @click="sub = !sub" :aria-expanded="sub"
                         class="px-3 py-2 text-gray-500 hover:text-gray-700 focus:outline-none"
                         aria-label="{{ __('Toggle submenu') }}">
                     <svg class="h-4 w-4 transition-transform" :class="sub && 'rotate-180'" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
                 </button>
             </div>
             {% else %}
-            <button type="button" @click="sub = !sub"
+            <button type="button" @click="sub = !sub" :aria-expanded="sub"
                     class="flex w-full items-center justify-between rounded-sm px-3 py-2 {{ depth == 0 ? 'text-base font-medium text-gray-700' : 'text-sm text-gray-600' }} hover:bg-gray-100{{ item.cssClass ? ' ' ~ item.cssClass : '' }}">
                 <span>{{ item.label }}</span>
                 <svg class="h-4 w-4 transition-transform" :class="sub && 'rotate-180'" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
@@ -177,10 +179,6 @@
     {% else %}
     {% include 'partials/_build_assets.twig' %}
     {% endif %}
-    <style>
-        [x-cloak] { display: none !important; }
-
-        /* Safety net: a bare <iframe> with inline position:absolute (e.g. a
     <style>
         [x-cloak] { display: none !important; }
 
@@ -391,6 +389,7 @@
         main .bg-white { background-color: var(--theme-surface) !important; }
         main .bg-gray-50 { background-color: var(--theme-bg) !important; }
 
+        {% if theme_has_custom_colors is defined and theme_has_custom_colors %}
         /* ── Text & border mapping when custom theme colors are active ── */
         .vl-custom-colors main .text-gray-900,
         .vl-custom-colors main .text-gray-800,
@@ -476,6 +475,7 @@
         }
         .vl-custom-colors .text-indigo-600,
         .vl-custom-colors .text-indigo-400 { color: var(--theme-accent); }
+        {% endif %}
 
         /* ── Admin Edit Bar ── */
         .vl-admin-bar {
@@ -613,7 +613,7 @@
                     {% if user is defined %}
                     <div class="relative" x-data="{ userMenu: false }" @click.away="userMenu = false">
                         {% set header_avatar = avatar_url(user.avatar|default(null)) %}
-                        <button @click="userMenu = !userMenu"
+                        <button type="button" @click="userMenu = !userMenu" :aria-expanded="userMenu"
                                 class="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-100">
                             {% if header_avatar %}
                             <img src="{{ header_avatar }}" alt="{{ user.name|default('') }}" class="h-6 w-6 rounded-full object-cover">
@@ -668,17 +668,18 @@
                             if (this.count === this.lastCount) return;
                             this.loading = true;
                             fetch('{{ url('shop.cart.json') }}')
-                                .then(res => res.json())
+                                .then(res => res.ok ? res.json() : Promise.reject(res.status))
                                 .then(data => {
                                     this.items = data.items;
                                     this.total = data.total;
                                     this.count = data.count;
                                     this.lastCount = data.count;
-                                    this.loading = false;
-                                });
+                                })
+                                .catch(() => { window.location.href = '{{ url('shop.cart') }}'; })
+                                .finally(() => { this.loading = false; });
                         },
                         removeItem(key) {
-                            if (!confirm('{{ __('Remove this item from your cart?') }}')) return;
+                            if (!confirm('{{ __('Remove this item from your cart?')|e('js') }}')) return;
                             fetch('{{ url('shop.cart.remove') }}', {
                                 method: 'POST',
                                 headers: {
@@ -687,16 +688,17 @@
                                 },
                                 body: 'cart_key=' + encodeURIComponent(key) + '&_csrf_token={{ csrf_token() }}'
                             })
-                            .then(res => res.json())
+                            .then(res => res.ok ? res.json() : Promise.reject(res.status))
                             .then(data => {
                                 this.items = data.items;
                                 this.total = data.total;
                                 this.count = data.count;
                                 this.lastCount = data.count;
-                            });
+                            })
+                            .catch(() => { window.location.href = '{{ url('shop.cart') }}'; });
                         }
                     }" @click.away="open = false">
-                        <button @click="open = !open; if(open) fetchCart()" class="relative flex h-9 w-9 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 hover:text-gray-900" title="{{ __('Cart') }}">
+                        <button type="button" @click="open = !open; if(open) fetchCart()" :aria-expanded="open" class="relative flex h-9 w-9 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 hover:text-gray-900" title="{{ __('Cart') }}">
                             <svg class="h-6 w-6" fill="currentColor" viewBox="0 0 24 24">
                                 <path d="M7 18c-1.1 0-1.99.9-1.99 2S5.9 22 7 22s2-.9 2-2-.9-2-2-2zM1 2v2h2l3.6 7.59L5.25 14c-.16.28-.25.61-.25.96C5 16.1 5.9 17 7 17h12v-2H7.42c-.14 0-.25-.11-.25-.25l.03-.12.9-1.63H19c.75 0 1.41-.41 1.75-1.03l3.58-6.49A1 1 0 0023.52 4H5.21l-.94-2H1zm16 16c-1.1 0-1.99.9-1.99 2s.89 2 1.99 2 2-.9 2-2-.9-2-2-2z"/>
                             </svg>
@@ -722,7 +724,7 @@
                                         <div class="flex items-center gap-3 py-3 border-b last:border-0">
                                             <a :href="'{{ url(routing_shop_prefix ~ '/') }}' + item.slug" class="flex items-center gap-3 flex-1 min-w-0">
                                                 <template x-if="item.image && (item.image.thumbnail || item.image.url)">
-                                                    <img :src="item.image.thumbnail || item.image.url"
+                                                    <img :src="item.image.thumbnail || item.image.url" alt=""
                                                          class="h-12 w-12 rounded-lg object-cover bg-gray-50">
                                                 </template>
                                                 <template x-if="!item.image || (!item.image.thumbnail && !item.image.url)">
@@ -739,7 +741,7 @@
                                                     </div>
                                                 </div>
                                             </a>
-                                            <button @click="removeItem(item.cart_key)" class="text-gray-400 hover:text-red-500 p-1">
+                                            <button type="button" @click="removeItem(item.cart_key)" aria-label="{{ __('Remove') }}" class="text-gray-400 hover:text-red-500 p-1">
                                                 &times;
                                             </button>
                                         </div>
@@ -866,7 +868,7 @@
                     {{ type == 'info' ? 'bg-blue-50 text-blue-800' : '' }}
                     {{ type == 'warning' ? 'bg-amber-50 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200' : '' }}">
                     <span class="flex-1 text-center">{{ message|raw }}</span>
-                    <button @click="show = false" class="ml-4 text-current opacity-50 hover:opacity-100">&times;</button>
+                    <button type="button" @click="show = false" aria-label="{{ __('Close') }}" class="ml-4 text-current opacity-50 hover:opacity-100">&times;</button>
                 </div>
             </div>
             {% endfor %}
@@ -966,7 +968,7 @@
         <span class="vl-admin-bar-title">&#9998; Admin</span>
         <a href="{{ admin_edit_url }}" class="vl-admin-bar-link">{{ __('Edit') }}</a>
         <span class="vl-admin-bar-hint">Ctrl+E to edit</span>
-        <button onclick="document.getElementById('vl-admin-bar').remove()" class="vl-admin-bar-close" title="Close">&times;</button>
+        <button onclick="document.getElementById('vl-admin-bar').remove()" class="vl-admin-bar-close" title="{{ __('Close') }}" aria-label="{{ __('Close') }}">&times;</button>
     </div>
     <script nonce="{{ csp_nonce }}">
     document.addEventListener('keydown', function(e) {

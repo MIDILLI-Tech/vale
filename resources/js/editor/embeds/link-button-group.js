@@ -164,12 +164,13 @@ const LinkButtonGroup = Node.create({
       });
       header.addEventListener('dragend', () => { dragOrigin = null; });
       const viewDom = editor.options.element || editor.view.dom;
+      const dragListeners = new AbortController();
       viewDom.addEventListener('dragover', (e) => {
         if (dragOrigin !== null && e.dataTransfer && e.dataTransfer.types.includes(dragToken)) {
           e.preventDefault();
           e.dataTransfer.dropEffect = 'move';
         }
-      });
+      }, { signal: dragListeners.signal });
       viewDom.addEventListener('drop', (e) => {
         if (dragOrigin === null || !(e.dataTransfer && e.dataTransfer.types.includes(dragToken))) return;
         e.preventDefault();
@@ -179,14 +180,15 @@ const LinkButtonGroup = Node.create({
           const { state, dispatch } = editor.view;
           const src = dragOrigin;
           const n = state.doc.nodeAt(src);
-          if (n) {
+          // Released on itself: there is nowhere to move it.
+          if (n && (coords.pos < src || coords.pos > src + n.nodeSize)) {
             let target = coords.pos;
             if (target > src) target = target - n.nodeSize;
             dispatch(state.tr.delete(src, src + n.nodeSize).insert(target, n));
           }
         }
         dragOrigin = null;
-      });
+      }, { signal: dragListeners.signal });
 
       dom.appendChild(header);
 
@@ -234,7 +236,10 @@ const LinkButtonGroup = Node.create({
           applyLayout();
           syncLayoutBtn();
           return true;
-        }
+        },
+        destroy() {
+          dragListeners.abort();
+        },
       };
     };
   }

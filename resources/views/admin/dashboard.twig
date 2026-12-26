@@ -192,7 +192,7 @@
                     </button>
                     <button type="button" @click.stop="toggle()"
                             class="text-gray-400 transition-colors hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300"
-                            :title="collapsed ? '{{ __('Expand')|e('html_attr') }}' : '{{ __('Collapse')|e('html_attr') }}'">
+                            :title="collapsed ? '{{ __('Expand')|e('js') }}' : '{{ __('Collapse')|e('js') }}'">
                         <svg x-show="!collapsed" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/>
                         </svg>
@@ -236,7 +236,7 @@
                 </div>
                 <button type="button" @click.stop="toggle()"
                         class="text-gray-400 transition-colors hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300"
-                        :title="collapsed ? '{{ __('Expand')|e('html_attr') }}' : '{{ __('Collapse')|e('html_attr') }}'">
+                        :title="collapsed ? '{{ __('Expand')|e('js') }}' : '{{ __('Collapse')|e('js') }}'">
                     <svg x-show="!collapsed" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/>
                     </svg>

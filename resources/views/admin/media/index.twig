@@ -434,8 +434,8 @@
         if (overLimit) {
             var totalBytes = 0;
             allFiles.forEach(function (f) { totalBytes += (f.size || 0); });
-            batchWarn.textContent = '{{ __("Total size") }} ' + formatSize(totalBytes)
-                + ' {{ __("exceeds the server batch limit") }} (' + formatSize(maxBatchSize) + ').';
+            batchWarn.textContent = '{{ __("Total size")|e('js') }} ' + formatSize(totalBytes)
+                + ' {{ __("exceeds the server batch limit")|e('js') }} (' + formatSize(maxBatchSize) + ').';
         }
         batchWarn.classList.toggle('hidden', !overLimit);
 
@@ -530,19 +530,19 @@
         if (pendingFiles.length === 0) {
             uploading = false;
             uploadBtn.disabled = false;
-            uploadBtn.textContent = '{{ __("Upload All") }}';
+            uploadBtn.textContent = '{{ __("Upload All")|e('js') }}';
             uploadBtn.classList.remove('opacity-50');
             var parts = [];
-            if (totalUploaded > 0) parts.push(totalUploaded + ' {{ __("uploaded") }}');
-            if (totalOverwritten > 0) parts.push(totalOverwritten + ' {{ __("overwritten") }}');
-            if (totalSkipped > 0) parts.push(totalSkipped + ' {{ __("skipped") }}');
-            if (totalFailed > 0) parts.push(totalFailed + ' {{ __("failed") }}');
+            if (totalUploaded > 0) parts.push(totalUploaded + ' {{ __("uploaded")|e('js') }}');
+            if (totalOverwritten > 0) parts.push(totalOverwritten + ' {{ __("overwritten")|e('js') }}');
+            if (totalSkipped > 0) parts.push(totalSkipped + ' {{ __("skipped")|e('js') }}');
+            if (totalFailed > 0) parts.push(totalFailed + ' {{ __("failed")|e('js') }}');
             if (parts.length > 0) {
                 progressText.textContent = parts.join(', ');
-                uploadBtn.textContent = '{{ __("Done") }}';
+                uploadBtn.textContent = '{{ __("Done")|e('js') }}';
             } else {
-                progressText.textContent = '{{ __("Upload failed") }}';
-                uploadBtn.textContent = '{{ __("Retry") }}';
+                progressText.textContent = '{{ __("Upload failed")|e('js') }}';
+                uploadBtn.textContent = '{{ __("Retry")|e('js') }}';
                 return;
             }
             // Wait briefly — if new files arrive, process them instead of reloading
@@ -563,11 +563,11 @@
         renderFileList();
 
         uploadBtn.disabled = true;
-        uploadBtn.textContent = '{{ __("Uploading...") }}';
+        uploadBtn.textContent = '{{ __("Uploading...")|e('js') }}';
         uploadBtn.classList.add('opacity-50');
         progressEl.classList.remove('hidden');
         progressBar.style.width = '0%';
-        progressText.textContent = activeFiles.length + ' {{ __("files") }}' + (pendingFiles.length > 0 ? ' (' + pendingFiles.length + ' {{ __("queued") }})' : '');
+        progressText.textContent = activeFiles.length + ' {{ __("files")|e('js') }}' + (pendingFiles.length > 0 ? ' (' + pendingFiles.length + ' {{ __("queued")|e('js') }})' : '');
 
         var formData = new FormData();
         for (var i = 0; i < activeFiles.length; i++) {
@@ -585,13 +585,13 @@
             if (ev.lengthComputable) {
                 var pct = Math.round((ev.loaded / ev.total) * 100);
                 progressBar.style.width = pct + '%';
-                progressText.textContent = pct + '% — ' + activeFiles.length + ' {{ __("files") }}' + (pendingFiles.length > 0 ? ' (' + pendingFiles.length + ' {{ __("queued") }})' : '');
+                progressText.textContent = pct + '% — ' + activeFiles.length + ' {{ __("files")|e('js') }}' + (pendingFiles.length > 0 ? ' (' + pendingFiles.length + ' {{ __("queued")|e('js') }})' : '');
             }
         });
 
         xhr.addEventListener('load', function () {
             progressBar.style.width = '100%';
-            progressText.textContent = '{{ __("Processing...") }}';
+            progressText.textContent = '{{ __("Processing...")|e('js') }}';
 
             try {
                 var data = parseResponseOrThrow(xhr);
@@ -638,7 +638,7 @@
                         failedFiles[key] = errorNames[f.name];
                     } else {
                         totalFailed++;
-                        failedFiles[key] = '{{ __("Upload failed") }}';
+                        failedFiles[key] = '{{ __("Upload failed")|e('js') }}';
                     }
                     pendingFiles.push(f);
                 });
@@ -647,10 +647,10 @@
                 renderFileList();
 
                 var parts = [];
-                if (totalUploaded > 0) parts.push(totalUploaded + ' {{ __("uploaded") }}');
-                if (totalOverwritten > 0) parts.push(totalOverwritten + ' {{ __("overwritten") }}');
-                if (totalSkipped > 0) parts.push(totalSkipped + ' {{ __("skipped") }}');
-                if (totalFailed > 0) parts.push(totalFailed + ' {{ __("failed") }}');
+                if (totalUploaded > 0) parts.push(totalUploaded + ' {{ __("uploaded")|e('js') }}');
+                if (totalOverwritten > 0) parts.push(totalOverwritten + ' {{ __("overwritten")|e('js') }}');
+                if (totalSkipped > 0) parts.push(totalSkipped + ' {{ __("skipped")|e('js') }}');
+                if (totalFailed > 0) parts.push(totalFailed + ' {{ __("failed")|e('js') }}');
 
                 uploading = false;
                 uploadBtn.disabled = false;
@@ -658,22 +658,22 @@
 
                 if (pendingFiles.length > 0) {
                     // Some files still failed — wait for the user to hit Retry.
-                    uploadBtn.textContent = '{{ __("Retry") }}';
+                    uploadBtn.textContent = '{{ __("Retry")|e('js') }}';
                     if (fatalError) {
-                        progressText.textContent = '{{ __("Error") }}: ' + fatalError;
+                        progressText.textContent = '{{ __("Error")|e('js') }}: ' + fatalError;
                     } else if (parts.length > 0) {
                         var firstReason = Object.keys(errorNames).length > 0
                             ? errorNames[Object.keys(errorNames)[0]]
                             : null;
                         progressText.textContent = parts.join(', ') + (firstReason ? ' — ' + firstReason : '');
                     } else {
-                        progressText.textContent = '{{ __("Upload failed") }}';
+                        progressText.textContent = '{{ __("Upload failed")|e('js') }}';
                     }
                 } else {
                     // Everything is done: show the summary, then refresh so the
                     // media grid picks up the new files.
-                    uploadBtn.textContent = '{{ __("Done") }}';
-                    progressText.textContent = parts.length > 0 ? parts.join(', ') : '{{ __("Upload failed") }}';
+                    uploadBtn.textContent = '{{ __("Done")|e('js') }}';
+                    progressText.textContent = parts.length > 0 ? parts.join(', ') : '{{ __("Upload failed")|e('js') }}';
                     var finishUp = function () {
                         if (uploading) {
                             // A new batch started before the reload — wait for it.
@@ -693,30 +693,30 @@
                     setTimeout(finishUp, 1500);
                 }
             } catch (e) {
-                var reason = e && e.reason ? e.reason : '{{ __("Upload failed") }}';
+                var reason = e && e.reason ? e.reason : '{{ __("Upload failed")|e('js') }}';
                 activeFiles.forEach(function (f) { failedFiles[fileKey(f)] = reason; });
                 pendingFiles = activeFiles.concat(pendingFiles);
                 totalFailed += activeFiles.length;
                 activeFiles = [];
                 renderFileList();
                 uploading = false;
-                progressText.textContent = '{{ __("Error") }}: ' + reason;
+                progressText.textContent = '{{ __("Error")|e('js') }}: ' + reason;
                 uploadBtn.disabled = false;
-                uploadBtn.textContent = '{{ __("Retry") }}';
+                uploadBtn.textContent = '{{ __("Retry")|e('js') }}';
                 uploadBtn.classList.remove('opacity-50');
             }
         });
 
         xhr.addEventListener('error', function () {
-            activeFiles.forEach(function (f) { failedFiles[fileKey(f)] = '{{ __("Network error") }}'; });
+            activeFiles.forEach(function (f) { failedFiles[fileKey(f)] = '{{ __("Network error")|e('js') }}'; });
             pendingFiles = activeFiles.concat(pendingFiles);
             totalFailed += activeFiles.length;
             activeFiles = [];
             renderFileList();
             uploading = false;
-            progressText.textContent = '{{ __("Network error") }}';
+            progressText.textContent = '{{ __("Network error")|e('js') }}';
             uploadBtn.disabled = false;
-            uploadBtn.textContent = '{{ __("Retry") }}';
+            uploadBtn.textContent = '{{ __("Retry")|e('js') }}';
             uploadBtn.classList.remove('opacity-50');
         });
 
@@ -783,7 +783,7 @@
         progressText.textContent = '';
         uploadBtn.disabled = true;
         uploadBtn.classList.add('opacity-50');
-        uploadBtn.textContent = '{{ __("Upload All") }}';
+        uploadBtn.textContent = '{{ __("Upload All")|e('js') }}';
         zone.classList.remove('border-gray-500', 'bg-gray-50', 'dark:bg-gray-800/30');
     };
 })();

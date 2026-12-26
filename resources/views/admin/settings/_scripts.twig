@@ -285,7 +285,7 @@ function mailTemplates() {
         },
 
         resetToDefault(name) {
-            if (!confirm('{{ __('Reset this template to its default content?') }}')) return;
+            if (!confirm('{{ __('Reset this template to its default content?')|e('js') }}')) return;
             fetch('{{ url('/admin/mail/template/reset') }}', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/x-www-form-urlencoded' },

@@ -5,10 +5,12 @@
     'roboto': 'roboto-latin-400-normal.woff2',
     'open-sans': 'open-sans-latin-400-normal.woff2',
     'montserrat': 'montserrat-latin-400-normal.woff2',
+    'playfair-display': 'playfair-display-latin-600-normal.woff2',
 } %}
 {% set _skip_preload = preload_font is defined and preload_font is same as(false) %}
 {% if not _skip_preload %}
-{% set preload_font = preload_map[ff]|default(_is_nova ? 'plus-jakarta-sans-latin-400-normal.woff2' : 'inter-latin-400-normal.woff2') %}
+{# Nova always sets its own typeface and ignores the font setting. #}
+{% set preload_font = _is_nova ? 'plus-jakarta-sans-latin-400-normal.woff2' : preload_map[ff]|default('inter-latin-400-normal.woff2') %}
 <link rel="preload" href="{{ base_path }}/assets/build/files/{{ preload_font }}" as="font" type="font/woff2" crossorigin>
 {% endif %}
 {% set load_alt = load_alt_fonts|default(ff in ['roboto', 'open-sans', 'montserrat']) %}

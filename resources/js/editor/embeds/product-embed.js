@@ -105,6 +105,8 @@ const ProductEmbed = Node.create({
       const body = document.createElement('div');
       body.className = 'vl-product-body';
 
+      let destroyed = false;
+
       function renderEmpty() {
         body.innerHTML = '';
         const empty = document.createElement('div');
@@ -253,15 +255,10 @@ const ProductEmbed = Node.create({
         }
         renderLoading();
         const requestedId = attrs.productId;
-        const pos = getPos();
         fetchProduct(requestedId).then((data) => {
-          let current = null;
-          try {
-            current = editor.state.doc.nodeAt(pos);
-          } catch (e) {
-            current = null;
-          }
-          if (!current || current.type.name !== 'productEmbed' || current.attrs.productId !== requestedId) return;
+          // `node` follows this block; its position moves when text above it
+          // is edited while the request is running.
+          if (destroyed || node.attrs.productId !== requestedId) return;
           if (data) {
             renderProduct(data);
           } else {
@@ -282,6 +279,9 @@ const ProductEmbed = Node.create({
           node = updatedNode;
           renderPreview();
           return true;
+        },
+        destroy() {
+          destroyed = true;
         },
       };
     };

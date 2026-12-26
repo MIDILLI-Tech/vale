@@ -43,7 +43,7 @@
         <select name="status" class="rounded-lg border-gray-300 dark:border-gray-700 text-sm">
             <option value="">{{ __('All Statuses') }}</option>
             {% set _sa = user.role is defined and user.role == 'super_admin' %}
-            {% set _can_publish = _sa or (user_permissions is defined and 'posts.publish' in user_permissions) %}
+            {% set _can_publish = _sa or (user_permissions is defined and ('posts.publish' in user_permissions or ('cpt.' ~ (type.slug|default('post')) ~ '.publish') in user_permissions)) %}
             {% for s in ['draft', 'published', 'unlisted', 'scheduled', 'archived', 'expired', 'trash'] %}
             {% if s not in ['published', 'unlisted', 'scheduled', 'archived'] or _can_publish or filters.status|default('') == s %}
             <option value="{{ s }}" {{ filters.status|default('') == s ? 'selected' }}>{{ __(s)|capitalize }}</option>

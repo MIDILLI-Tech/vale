@@ -117,6 +117,8 @@ export function openLatestPostsSettings(editor, node, pos) {
   let loadedTags = [];
   let serverSearchMode = false;
   let searchDebounce = null;
+  let taxonomySeq = 0;
+  let tagSearchSeq = 0;
   let selectedCategorySlug = nodeAttrs.category || '';
   const selectedTagSlugs = [];
   const tagNameBySlug = new Map();
@@ -126,18 +128,27 @@ export function openLatestPostsSettings(editor, node, pos) {
     initialTags.forEach(s => tagNameBySlug.set(s, s));
   }
 
-  // API fetches
-  async function fetchTaxonomies(contentType) {
+  function listUrl(taxonomy, contentType, extra = '') {
     const lang = window._VL_CONTENT_LANG || '';
     const basePath = window.APP_BASE_PATH || '';
+    return `${basePath}/admin/${taxonomy}/list-json?content_type=${encodeURIComponent(contentType)}&language=${encodeURIComponent(lang)}${extra}`;
+  }
 
+  function fetchList(url, fallback) {
+    return fetch(url)
+      .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .catch(() => fallback);
+  }
+
+  // API fetches
+  async function fetchTaxonomies(contentType) {
     const [categoriesRes, tagsRes] = await Promise.all([
-      fetch(`${basePath}/admin/categories/list-json?content_type=${contentType}&language=${lang}`).then(r => r.json()).catch(() => []),
-      fetch(`${basePath}/admin/tags/list-json?content_type=${contentType}&language=${lang}`).then(r => r.json()).catch(() => ({ data: [], total: 0, truncated: false }))
+      fetchList(listUrl('categories', contentType), []),
+      fetchList(listUrl('tags', contentType), { data: [], total: 0, truncated: false }),
     ]);
 
     const tagsPayload = Array.isArray(tagsRes) ? { data: tagsRes, total: tagsRes.length, truncated: false } : tagsRes;
-    return { categories: categoriesRes, tags: tagsPayload.data || [], tagsTruncated: !!tagsPayload.truncated };
+    return { categories: Array.isArray(categoriesRes) ? categoriesRes : (categoriesRes?.data || []), tags: tagsPayload.data || [], tagsTruncated: !!tagsPayload.truncated };
   }
 
   function renderCategoryDropdown(categories) {
@@ -160,11 +171,7 @@ export function openLatestPostsSettings(editor, node, pos) {
   }
 
   async function searchTagsServer(query) {
-    const contentType = typeSelect.value;
-    const lang = window._VL_CONTENT_LANG || '';
-    const basePath = window.APP_BASE_PATH || '';
-    const url = `${basePath}/admin/tags/list-json?content_type=${contentType}&language=${lang}&q=${encodeURIComponent(query)}`;
-    const res = await fetch(url).then(r => r.json()).catch(() => ({ data: [], total: 0, truncated: false }));
+    const res = await fetchList(listUrl('tags', typeSelect.value, `&q=${encodeURIComponent(query)}`), { data: [] });
     const payload = Array.isArray(res) ? { data: res } : res;
     (payload.data || []).forEach(t => tagNameBySlug.set(t.slug, t.name));
     return payload.data || [];
@@ -260,7 +267,10 @@ export function openLatestPostsSettings(editor, node, pos) {
         tagDropdownList.classList.add('hidden');
         return;
       }
-      loadedTags = await searchTagsServer(query);
+      const seq = ++tagSearchSeq;
+      const found = await searchTagsServer(query);
+      if (seq !== tagSearchSeq) return; // a newer search is already running
+      loadedTags = found;
       filterAndShowTags();
     }, 250);
   });
@@ -274,12 +284,15 @@ export function openLatestPostsSettings(editor, node, pos) {
 
   async function onContentTypeChange() {
     const contentType = typeSelect.value;
-    
+    const seq = ++taxonomySeq;
+    tagSearchSeq++;
+
     catSelect.innerHTML = `<option value="">${tjs('Loading categories...')}</option>`;
     tagSearchInput.placeholder = tjs('Loading tags...');
     tagSearchInput.disabled = true;
 
     const data = await fetchTaxonomies(contentType);
+    if (seq !== taxonomySeq) return; // the type was switched again meanwhile
 
     renderCategoryDropdown(data.categories);
     loadedTags = data.tags;
@@ -290,15 +303,11 @@ export function openLatestPostsSettings(editor, node, pos) {
       const known = selectedTagSlugs.filter(s => tagNameBySlug.has(s) && tagNameBySlug.get(s) !== s);
       const unknown = selectedTagSlugs.filter(s => !known.includes(s));
       if (unknown.length) {
-        const lang = window._VL_CONTENT_LANG || '';
-        const basePath = window.APP_BASE_PATH || '';
-        fetch(`${basePath}/admin/tags/list-json?content_type=${contentType}&language=${lang}&slugs=${encodeURIComponent(unknown.join(','))}`)
-          .then(r => r.json())
+        fetchList(listUrl('tags', contentType, `&slugs=${encodeURIComponent(unknown.join(','))}`), {})
           .then(res => {
             (res.data || []).forEach(t => tagNameBySlug.set(t.slug, t.name));
             renderTagChips();
-          })
-          .catch(() => {});
+          });
       }
     }
 

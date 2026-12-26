@@ -4,6 +4,7 @@
  * The block stores only the product id + display flags; name/price are
  * fetched live so the dialog always shows current data.
  */
+import { escapeHtml, htmlToText } from '../escape.js';
 import { openBlockSettings } from './schema-modal.js';
 import { fetchProduct, findVariation, isPubliclyVisible, variationLabel, variationPriceRange } from '../ui/product-data.js';
 
@@ -43,7 +44,8 @@ function buildInfoBox(ctx) {
       price = data.on_sale && orig > eff ? `${sym}${eff.toFixed(2)} <s>${sym}${orig.toFixed(2)}</s>` : `${sym}${eff.toFixed(2)}`;
     }
     const badge = isPubliclyVisible(data) ? '' : ` &mdash; ${tjs('Not publicly visible')}`;
-    info.innerHTML = `<strong>${displayName}</strong><br>${price}${data.short_description ? ' &mdash; ' + data.short_description : ''}${badge}`;
+    const summary = htmlToText(data.short_description);
+    info.innerHTML = `<strong>${escapeHtml(displayName)}</strong><br>${price}${summary ? ' &mdash; ' + escapeHtml(summary) : ''}${badge}`;
   });
 
   return info;

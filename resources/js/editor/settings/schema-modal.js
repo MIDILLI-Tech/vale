@@ -17,6 +17,7 @@
  *     ],
  *   });
  */
+import { escapeHtml, safeCssColor } from '../escape.js';
 import { createModal } from '../ui/modal.js';
 import { colorSwatchTitle, openColorPicker } from '../ui/color-picker.js';
 import { openPagePicker } from '../ui/page-picker.js';
@@ -424,8 +425,8 @@ function renderField(editor, f, rawValue, ctx) {
     const shown = rawValue || f.fallbackValue || '';
     const placeholderText = f.placeholder ? tjs(f.placeholder) : tjs('hex or transparent');
     row.innerHTML = `
-      <button type="button" class="vl-color-btn shrink-0" title="${colorSwatchTitle(tjs(f.label))}" style="background:${shown || f.btnFallback || 'var(--vl-toolbar-btn-hover)'}"> </button>
-      <input type="text" class="vl-input flex-1" value="${shown}" placeholder="${placeholderText}">
+      <button type="button" class="vl-color-btn shrink-0" title="${colorSwatchTitle(tjs(f.label))}" style="background:${safeCssColor(shown) || f.btnFallback || 'var(--vl-toolbar-btn-hover)'}"> </button>
+      <input type="text" class="vl-input flex-1" value="${escapeHtml(shown)}" placeholder="${placeholderText}">
       <button type="button" data-vl-clear class="vl-btn vl-btn-secondary text-xs py-1 px-2">${tjs('Clear')}</button>`;
     wrap.appendChild(row);
     wireColorField(row, row.querySelector('input'), f.pickerDefault || '#000000');

@@ -3,8 +3,9 @@
  *
  * Phase 1 mechanical split from resources/js/editor.js (behavior-preserving).
  */
-import { ProductEmbed } from '../embeds/product-embed.js';
+import { escapeHtml } from '../escape.js';
 import { bp, getCsrfToken } from '../utils.js';
+import { createModal } from './modal.js';
 
 function openProductPicker(editor, onSelect) {
   // When called without callback (slash/menu), insert a ProductEmbed first
@@ -33,16 +34,7 @@ function openProductPicker(editor, onSelect) {
     };
   }
 
-  const overlay = document.createElement('div');
-  overlay.className = 'vl-overlay';
-  const closeModal = () => { overlay.remove(); document.removeEventListener('keydown', escHandler); };
-  let pd = false;
-  overlay.addEventListener('pointerdown', e => { pd = (e.target === overlay); });
-  overlay.addEventListener('click', e => { if (e.target === overlay && pd) closeModal(); });
-  document.addEventListener('keydown', function escHandler(e) { if (e.key === 'Escape') { closeModal(); } });
-
-  const modal = document.createElement('div');
-  modal.className = 'vl-modal vl-modal-lg';
+  const { modal, close: closeModal } = createModal({ className: 'vl-modal-lg' });
 
   const header = document.createElement('div');
   header.className = 'vl-modal-header';
@@ -56,7 +48,7 @@ function openProductPicker(editor, onSelect) {
       <input type="search" class="vl-search" placeholder="${tjs('Search products...')}">
     </div>
     <button type="button" class="vl-btn-icon" title="${tjs('Refresh')}"><span class="vl-icon-refresh"></span></button>
-    <button type="button" class="vl-btn-icon">✕</button>`;
+    <button type="button" class="vl-btn-icon" aria-label="${tjs('Close')}">✕</button>`;
 
   const [refreshBtn, closeBtn] = header.querySelectorAll('button');
   const refreshIcon = refreshBtn.querySelector('.vl-icon-refresh');
@@ -90,8 +82,6 @@ function openProductPicker(editor, onSelect) {
   modal.appendChild(results);
   modal.appendChild(footer);
   footer.appendChild(applyBtn);
-  overlay.appendChild(modal);
-  document.body.appendChild(overlay);
 
   let selectedProduct = null;
   let selectedVariationId = 0;
@@ -99,7 +89,8 @@ function openProductPicker(editor, onSelect) {
   let totalPages = 1;
   let totalItems = 0;
   let searchQuery = '';
-  let productsCache = null;
+  let pageSeq = 0;
+  let variationSeq = 0;
 
   function renderProducts(data) {
     results.innerHTML = '';
@@ -118,17 +109,17 @@ function openProductPicker(editor, onSelect) {
       card.setAttribute('data-id', item.id);
 
       const imgHtml = item.featured_image_url
-        ? `<div class="vl-product-card-img"><img src="${item.featured_image_url}" alt="${item.name}"></div>`
+        ? `<div class="vl-product-card-img"><img src="${escapeHtml(item.featured_image_url)}" alt="${escapeHtml(item.name)}" loading="lazy" decoding="async"></div>`
         : `<div class="vl-product-card-img vl-product-card-img-placeholder"><span>🛒</span></div>`;
 
       const sym = window.CURRENCY_SYMBOL || '$';
       const priceHtml = item.price ? `<span class="vl-product-card-price">${sym}${parseFloat(item.price).toFixed(2)}</span>` : '';
 
       const descHtml = item.short_description
-        ? `<p class="vl-product-card-desc">${item.short_description}</p>`
+        ? `<p class="vl-product-card-desc">${escapeHtml(item.short_description)}</p>`
         : '';
 
-      card.innerHTML = `${imgHtml}<div class="vl-product-card-info"><strong class="vl-product-card-name">${item.name}</strong>${priceHtml}${descHtml}</div><div class="vl-product-card-check">✓</div>`;
+      card.innerHTML = `${imgHtml}<div class="vl-product-card-info"><strong class="vl-product-card-name">${escapeHtml(item.name)}</strong>${priceHtml}${descHtml}</div><div class="vl-product-card-check">✓</div>`;
       card.addEventListener('click', () => {
         results.querySelectorAll('.vl-product-card').forEach(c => c.classList.remove('is-selected'));
         card.classList.add('is-selected');
@@ -155,18 +146,17 @@ function openProductPicker(editor, onSelect) {
   modal.insertBefore(variationBar, results);
 
   function loadVariations(product) {
-    if (!product || !product.id) {
-      variationBar.style.display = 'none';
-      return;
-    }
+    // Clicking a second product while the first one's variations are loading
+    // must not offer them for the new selection.
+    const seq = ++variationSeq;
+    variationBar.style.display = 'none';
+    if (!product || !product.id) return;
     fetch(bp(`/admin/products/${product.id}/json`), { headers: { 'X-CSRF-Token': getCsrfToken() } })
-      .then(r => r.json())
+      .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
       .then(data => {
+        if (seq !== variationSeq) return;
         const variations = Array.isArray(data.variations) ? data.variations : [];
-        if (!variations.length) {
-          variationBar.style.display = 'none';
-          return;
-        }
+        if (!variations.length) return;
         variationBar.style.display = 'flex';
         variationBar.innerHTML = '';
         const label = document.createElement('label');
@@ -198,7 +188,7 @@ function openProductPicker(editor, onSelect) {
         });
         variationBar.appendChild(select);
       })
-      .catch(() => { variationBar.style.display = 'none'; });
+      .catch(() => { /* the product can still be inserted without a variation */ });
   }
 
   function renderPager() {
@@ -223,20 +213,23 @@ function openProductPicker(editor, onSelect) {
   }
 
   function loadPage() {
+    const seq = ++pageSeq;
     const q = searchQuery ? '&q=' + encodeURIComponent(searchQuery) : '';
     const url = bp(`/admin/products/list-json?per_page=50&page=${currentPage}${q}`);
     results.innerHTML = `<div class="vl-picker-status flex items-center justify-center gap-2 p-5 text-gray-500 dark:text-gray-400"><span class="vl-icon-refresh vl-icon-spin w-5 h-5"></span> ${tjs('Loading...')}</div>`;
     if (refreshIcon) refreshIcon.classList.add('vl-icon-spin');
     fetch(url, { headers: { 'X-CSRF-Token': getCsrfToken() } })
-      .then(r => r.json())
+      .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
       .then(data => {
+        if (seq !== pageSeq) return;
         renderProducts(data);
         renderPager();
       })
       .catch(() => {
+        if (seq !== pageSeq) return;
         results.innerHTML = `<p class="p-5 text-center text-xs text-red-600 dark:text-red-400">${tjs('Error loading products.')}</p>`;
       })
-      .finally(() => { if (refreshIcon) refreshIcon.classList.remove('vl-icon-spin'); });
+      .finally(() => { if (seq === pageSeq && refreshIcon) refreshIcon.classList.remove('vl-icon-spin'); });
   }
 
   const searchInput = header.querySelector('.vl-search');

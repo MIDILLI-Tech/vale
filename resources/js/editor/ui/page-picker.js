@@ -4,29 +4,28 @@
  * Phase 1 mechanical split from resources/js/editor.js (behavior-preserving).
  */
 import { bp, getCsrfToken } from '../utils.js';
+import { createModal } from './modal.js';
 
 function openPagePicker(editor, currentSlug, onSelect, title = tjs('Select page')) {
-  const overlay = document.createElement('div');
-  overlay.style.cssText = 'position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;';
-  let pd = false;
-  overlay.addEventListener('pointerdown', e => { pd = (e.target === overlay); });
-  overlay.addEventListener('click', e => { if (e.target === overlay && pd) overlay.remove(); });
-  document.addEventListener('keydown', function escHandler(e) { if (e.key === 'Escape') { overlay.remove(); document.removeEventListener('keydown', escHandler); } });
-  const modal = document.createElement('div');
-  modal.className = 'vl-modal vl-modal-sm p-5';
+  const m = createModal({ className: 'vl-modal-sm p-5', zIndex: 9999 });
+  const modal = m.modal;
   modal.innerHTML = `
-    <h3 class="vl-editor-modal-title mb-3">${title}</h3>
+    <h3 class="vl-editor-modal-title mb-3"></h3>
     <input type="search" placeholder="${tjs('Search...')}" autofocus class="vl-input w-full mb-2">
     <div class="vl-editor-modal-results max-h-56"></div>
     <div class="vl-modal-actions-right mt-3">
       <button type="button" class="vl-btn vl-btn-secondary vl-picker-cancel">${tjs('Cancel')}</button>
       <button type="button" class="vl-btn vl-btn-secondary vl-picker-clear">${tjs('Current page')}</button>
     </div>`;
+  modal.querySelector('.vl-editor-modal-title').textContent = title;
 
   const searchInput = modal.querySelector('input');
   const results = modal.querySelector('.vl-editor-modal-results');
-  let cachedPages = [];
+  // Unfiltered list for client-side search; `visiblePages` is the current view.
+  let allPages = [];
+  let visiblePages = [];
   let pickerPage = 1;
+  let requestSeq = 0;
   const PICKER_PER_PAGE = 20;
 
   function renderPickerItems(items) {
@@ -44,7 +43,7 @@ function openPagePicker(editor, currentSlug, onSelect, title = tjs('Select page'
         row.style.backgroundColor = 'rgba(99, 102, 241, 0.2)';
       }
 
-      row.addEventListener('click', () => { onSelect(item.slug); overlay.remove(); });
+      row.addEventListener('click', () => { onSelect(item.slug); m.close(); });
       results.appendChild(row);
     });
   }
@@ -52,7 +51,7 @@ function openPagePicker(editor, currentSlug, onSelect, title = tjs('Select page'
   function renderPickerPager() {
     const old = results.parentNode.querySelector('.vl-picker-pager');
     if (old) old.remove();
-    const totalItems = cachedPages.length;
+    const totalItems = visiblePages.length;
     const totalPages = Math.ceil(totalItems / PICKER_PER_PAGE) || 1;
     if (totalItems <= PICKER_PER_PAGE && totalItems > 0) return;
     const pager = document.createElement('div');
@@ -83,40 +82,44 @@ function openPagePicker(editor, currentSlug, onSelect, title = tjs('Select page'
 
   function applyPickerPagination() {
     const start = (pickerPage - 1) * PICKER_PER_PAGE;
-    const pageItems = cachedPages.slice(start, start + PICKER_PER_PAGE);
-    renderPickerItems(pageItems);
+    renderPickerItems(visiblePages.slice(start, start + PICKER_PER_PAGE));
     renderPickerPager();
   }
 
-  function clientFilterPages(items, q) {
-    if (!q) return items;
+  function showPages(items) {
+    visiblePages = items;
+    pickerPage = 1;
+    applyPickerPagination();
+  }
+
+  /** Serves the query from the loaded list; false when the server has to be asked. */
+  function showLocalMatches(q) {
+    if (!allPages.length) return false;
     const lq = q.toLowerCase();
-    return items.filter(item => item.title && item.title.toLowerCase().includes(lq));
+    const matches = q ? allPages.filter(item => item.title && item.title.toLowerCase().includes(lq)) : allPages;
+    if (!matches.length) return false;
+    requestSeq++; // a response still on its way belongs to an older query
+    showPages(matches);
+    return true;
   }
 
   function loadPages(q) {
-    // Try client-side filter first
-    if (cachedPages.length > 0) {
-      const filtered = clientFilterPages(cachedPages, q);
-      if (filtered.length > 0 || !q) {
-        cachedPages = filtered;
-        pickerPage = 1;
-        applyPickerPagination();
-        return;
-      }
-    }
-    // Fall back to server
+    if (showLocalMatches(q)) return;
+    const seq = ++requestSeq;
     results.innerHTML = `<p class="p-2.5 text-xs text-gray-400 text-center">${tjs('Searching…')}</p>`;
     const url = bp('/admin/posts/list-json?type=page&per_page=' + (window.VL_CLIENT_SEARCH_FETCH_LIMIT || 200) + (q ? '&q=' + encodeURIComponent(q) : ''));
     fetch(url, { headers: { 'X-CSRF-Token': getCsrfToken() } })
-      .then(r => r.json())
+      .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
       .then(data => {
+        if (seq !== requestSeq) return;
         const items = Array.isArray(data) ? data : (data.items || []);
-        cachedPages = items;
-        pickerPage = 1;
-        applyPickerPagination();
+        if (!q) allPages = items;
+        showPages(items);
       })
-      .catch(() => { results.innerHTML = `<p class="p-2.5 text-xs text-red-500 text-center">${tjs('Error loading pages.')}</p>`; });
+      .catch(() => {
+        if (seq !== requestSeq) return;
+        results.innerHTML = `<p class="p-2.5 text-xs text-red-500 text-center">${tjs('Error loading pages.')}</p>`;
+      });
   }
 
   loadPages('');
@@ -125,23 +128,13 @@ function openPagePicker(editor, currentSlug, onSelect, title = tjs('Select page'
   searchInput.addEventListener('input', () => {
     clearTimeout(searchTimer);
     const q = searchInput.value;
-    if (cachedPages.length > 0) {
-      const filtered = clientFilterPages(cachedPages, q);
-      if (filtered.length > 0 || !q) {
-        cachedPages = filtered;
-        pickerPage = 1;
-        applyPickerPagination();
-        return;
-      }
-    }
+    if (showLocalMatches(q)) return;
     searchTimer = setTimeout(() => loadPages(q), 200);
   });
 
-  modal.querySelector('.vl-picker-cancel').addEventListener('click', () => overlay.remove());
-  modal.querySelector('.vl-picker-clear').addEventListener('click', () => { onSelect(''); overlay.remove(); });
+  modal.querySelector('.vl-picker-cancel').addEventListener('click', () => m.close());
+  modal.querySelector('.vl-picker-clear').addEventListener('click', () => { onSelect(''); m.close(); });
 
-  overlay.appendChild(modal);
-  document.body.appendChild(overlay);
   setTimeout(() => searchInput.focus(), 50);
 }
 

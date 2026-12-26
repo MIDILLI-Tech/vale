@@ -51,7 +51,7 @@
                         <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
                         <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
                     </svg>
-                    <span x-text="busy ? '{{ __('Creating backup…') }}' : '{{ __('Create backup now') }}'"></span>
+                    <span x-text="busy ? '{{ __('Creating backup…')|e('js') }}' : '{{ __('Create backup now')|e('js') }}'"></span>
                 </button>
                 <label class="flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400 cursor-pointer" title="{{ __('External components (vendor, node_modules) will not be backed up. Uses less space, but after a major update these backups may not be recoverable.') }}">
                     <input type="checkbox" x-model="quick" :disabled="busy"
@@ -62,7 +62,7 @@
             <div class="mt-2 max-w-lg text-right">
                 <span x-show="result !== null" class="text-xs"
                       :class="result?.ok ? 'text-green-600' : 'text-red-600'"
-                      x-text="result?.ok ? '{{ __('Backup created.') }}' : ('{{ __('Error:') }} ' + (result?.error ?? ''))">
+                      x-text="result?.ok ? '{{ __('Backup created.')|e('js') }}' : ('{{ __('Error:')|e('js') }} ' + (result?.error ?? ''))">
                 </span>
                 <span x-show="busy" class="text-xs text-gray-400">{{ __('A backup is in progress. Closing the page may interrupt it.') }}</span>
             </div>
@@ -137,7 +137,7 @@
                                     <svg x-show="!busy" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6"/>
                                     </svg>
-                                    <span x-text="busy ? '{{ __('Restoring…') }}' : '{{ __('Restore') }}'"></span>
+                                    <span x-text="busy ? '{{ __('Restoring…')|e('js') }}' : '{{ __('Restore')|e('js') }}'"></span>
                                 </button>
                             </form>
                             <a href="{{ url('/admin/update/backup/download', [], {backup_dir: backup.dir}) }}"
@@ -161,7 +161,7 @@
                                     <svg x-show="!busy" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
                                     </svg>
-                                    <span x-text="busy ? '{{ __('Deleting…') }}' : '{{ __('Delete') }}'"></span>
+                                    <span x-text="busy ? '{{ __('Deleting…')|e('js') }}' : '{{ __('Delete')|e('js') }}'"></span>
                                 </button>
                             </form>
                         </div>

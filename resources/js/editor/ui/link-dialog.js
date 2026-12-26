@@ -7,7 +7,9 @@
  *
  * Phase 1 mechanical split from resources/js/editor.js (behavior-preserving).
  */
+import { escapeHtml } from '../escape.js';
 import { internalLinkField } from './internal-link-field.js';
+import { createModal } from './modal.js';
 
 function openLinkDialog(editor) {
   const editorAttrs = editor.getAttributes('link') || {};
@@ -46,15 +48,7 @@ function openLinkDialog(editor) {
     }
   }
 
-  const overlay = document.createElement('div');
-  overlay.className = 'vl-overlay';
-  let pd = false;
-  overlay.addEventListener('pointerdown', e => { pd = (e.target === overlay); });
-  overlay.addEventListener('click', e => { if (e.target === overlay && pd) overlay.remove(); });
-  document.addEventListener('keydown', function escHandler(e) { if (e.key === 'Escape') { overlay.remove(); document.removeEventListener('keydown', escHandler); } });
-
-  const modal = document.createElement('div');
-  modal.className = 'vl-modal vl-modal-md vl-modal--structured';
+  const { modal, close } = createModal({ className: 'vl-modal-md', structured: true });
   modal.innerHTML = `
     <div class="vl-editor-modal-head">
       <h3 class="vl-editor-modal-title">${tjs('Insert Link')}</h3>
@@ -62,7 +56,7 @@ function openLinkDialog(editor) {
     <div class="vl-editor-modal-body">
       <div class="vl-link-url-section"></div>
       <label class="vl-label mt-3">${tjs('Link text')}</label>
-      <input type="text" class="vl-input vl-link-text" placeholder="${tjs('Selected text will appear here')}" value="${(selectedText || (mediaAnchor ? mediaAnchor.textContent.trim() : '') || mediaTextSelected).replace(/"/g, '&quot;')}">
+      <input type="text" class="vl-input vl-link-text" placeholder="${tjs('Selected text will appear here')}" value="${escapeHtml(selectedText || (mediaAnchor ? mediaAnchor.textContent.trim() : '') || mediaTextSelected)}">
       <label class="vl-link-blank-label flex items-center gap-1.5 text-xs mt-3 cursor-pointer">
         <input type="checkbox" class="vl-link-blank"${existingTarget === '_blank' ? ' checked' : ''}> ${tjs('Open in new tab')}
       </label>
@@ -86,7 +80,7 @@ function openLinkDialog(editor) {
     },
   }));
 
-  modal.querySelector('.vl-link-cancel').addEventListener('click', () => overlay.remove());
+  modal.querySelector('.vl-link-cancel').addEventListener('click', () => close());
   modal.querySelector('.vl-link-remove')?.addEventListener('click', () => {
     if (mediaTextCol) {
       mediaTextCol.focus({ preventScroll: true });
@@ -96,15 +90,14 @@ function openLinkDialog(editor) {
         sel.addRange(savedRange);
       }
       document.execCommand('unlink', false, null);
-      overlay.remove();
+      close();
       return;
     }
     editor.chain().focus().unsetLink().run();
-    overlay.remove();
+    close();
   });
 
-  const escapeHtml = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-  const safeHref = href => href.replace(/"/g, '%22').replace(/</g, '%3E');
+  const isScriptUrl = href => /^(?:javascript|vbscript|data):/i.test(href.replace(/[\u0000-\u0020]/g, ''));
 
   // Enter in the External URL field applies the link. The internal panel's
   // search input keeps its own key handling, and the hidden external input
@@ -120,7 +113,7 @@ function openLinkDialog(editor) {
     const blank = modal.querySelector('.vl-link-blank').checked;
     const linkText = modal.querySelector('.vl-link-text').value.trim();
     const href = resolvedHref.trim();
-    if (!href) { alert(tjs('Please enter or select a URL.')); return; }
+    if (!href || isScriptUrl(href)) { alert(tjs('Please enter or select a URL.')); return; }
 
     const linkAttrs = {
       href,
@@ -163,34 +156,37 @@ function openLinkDialog(editor) {
           mediaAnchor.textContent = finalText;
         }
         mediaTextCol.dispatchEvent(new Event('input', { bubbles: true }));
-        overlay.remove();
+        close();
         return;
       }
 
       const text = escapeHtml(linkText || mediaTextSelected || href);
-      let attrsHtml = `href="${safeHref(href)}"${blank ? ' target="_blank" rel="noopener"' : ''}`;
+      let attrsHtml = `href="${escapeHtml(href)}"${blank ? ' target="_blank" rel="noopener"' : ''}`;
       if (linkAttrs['data-vl-type'] && linkAttrs['data-vl-id']) {
         attrsHtml += ` data-vl-type="${escapeHtml(linkAttrs['data-vl-type'])}" data-vl-id="${escapeHtml(linkAttrs['data-vl-id'])}"`;
       }
       document.execCommand('insertHTML', false, `<a ${attrsHtml}>${text}</a>`);
-      overlay.remove();
+      close();
       return;
     }
 
-    if (linkText) {
-      editor.chain().focus().deleteSelection().insertContent({
+    // A caret inside a link edits that whole link.
+    const chain = editor.chain().focus();
+    if (from === to && existingHref) chain.extendMarkRange('link');
+    if (linkText && linkText !== selectedText.trim()) {
+      chain.deleteSelection().insertContent({
         type: 'text',
         text: linkText,
         marks: [{ type: 'link', attrs: linkAttrs }]
       }).run();
     } else {
-      editor.chain().focus().setLink(linkAttrs).run();
+      // Text unchanged: set the mark only, so bold/italic runs and paragraph
+      // breaks inside the selection survive.
+      chain.setLink(linkAttrs).run();
     }
-    overlay.remove();
+    close();
   });
 
-  overlay.appendChild(modal);
-  document.body.appendChild(overlay);
   requestAnimationFrame(() => { const first = modal.querySelector('.vl-link-url-section input'); if (first) first.focus(); });
 }
 

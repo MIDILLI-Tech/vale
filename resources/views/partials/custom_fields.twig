@@ -41,7 +41,7 @@
                     {% set rawVal = value|trim %}
                     {% set imgUrl = rawVal matches '/^\\d+$/' ? get_media_url(rawVal) : rawVal %}
                     {% if imgUrl %}
-                <img src="{{ imgUrl }}" alt="{{ field.label }}" class="rounded-lg border border-gray-200 max-w-xs h-auto object-cover">
+                <img {% if media_lazy_loading|default('1') %}loading="lazy" {% endif %}decoding="async" src="{{ imgUrl }}" alt="{{ field.label }}" class="rounded-lg border border-gray-200 max-w-xs h-auto object-cover">
                     {% endif %}
                 {% else %}
                 <span class="text-sm text-gray-400 italic">{{ __('No image') }}</span>

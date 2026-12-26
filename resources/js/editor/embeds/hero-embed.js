@@ -545,7 +545,11 @@ const HeroEmbed = Node.create({
         },
         update(updatedNode) {
           if (updatedNode.type.name !== 'heroEmbed') return false;
+          // Typing in the heading replaces this node on every keystroke with
+          // the same attrs; rebuilding would reload the video or iframe.
+          const attrsChanged = updatedNode.attrs !== node.attrs;
           node = updatedNode;
+          if (!attrsChanged) return true;
           renderMedia();
           renderButtons();
           renderBadge();

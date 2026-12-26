@@ -5,6 +5,7 @@
  */
 import { openExternalMediaDialog, openMediaBrowser } from './media/browse.js';
 import { videoEmbedHtmlForUrl } from './converters.js';
+import { safeCssColor } from './escape.js';
 import { triggerFileUpload } from './media/upload.js';
 import { openCouponPicker, openRedirectSettingsForLastBlock } from './slash-menu.js';
 import { insertTable } from './table-controls.js';
@@ -44,11 +45,12 @@ function buildToolbar(editor, wrapper) {
     }
   }
 
-  document.addEventListener('mousedown', (event) => {
+  const onDocumentMousedown = (event) => {
     if (!toolbar.contains(event.target)) {
       closeDropdowns();
     }
-  });
+  };
+  document.addEventListener('mousedown', onDocumentMousedown);
 
   function isInMediaText(el) {
     return el && el.closest && el.closest('[data-media-text]') !== null;
@@ -118,7 +120,7 @@ function buildToolbar(editor, wrapper) {
     null,
     {
       label: () => {
-        const color = editor.getAttributes('textColor').color || '#ef4444';
+        const color = safeCssColor(editor.getAttributes('textColor').color, '#ef4444');
         return `<span class="vl-color-letter" style="color:${color}">A</span>`;
       },
       className: 'vl-tc-btn',
@@ -128,7 +130,7 @@ function buildToolbar(editor, wrapper) {
     },
     {
       label: () => {
-        const color = editor.getAttributes('highlight').color || '#fde68a';
+        const color = safeCssColor(editor.getAttributes('highlight').color, '#fde68a');
         return `<span class="vl-color-letter" style="background:${color}; color:#1f2937;height:18px;width:16px">A</span>`;
       },
       className: 'vl-hl-btn',
@@ -209,13 +211,40 @@ function buildToolbar(editor, wrapper) {
     { label: '—',  title: tjs('Divider (Ctrl+Alt+D)'),       action: () => { if (execOnMediaText('insertHorizontalRule')) return; editor.chain().setHorizontalRule().run(); },   active: () => false },
     { label: '{}', title: tjs('Code Block (Ctrl+Alt+C)'), action: () => editor.chain().focus().toggleCodeBlock().run(), active: () => editor.isActive('codeBlock') },
     null,
-    { label: '😊', title: tjs('Emoji'),                    action: () => openEmojiPicker(editor),                 active: () => false },
+    { label: '😊', className: 'vl-emoji-toolbar-btn', title: tjs('Emoji'),                    action: () => openEmojiPicker(editor),                 active: () => false },
     { label: '⛶', title: tjs('Fullscreen (Shift+F11)'),               action: () => toggleFullscreen(wrapper),               active: () => false },
     null,
     { label: '&lt;/&gt;', title: tjs('HTML Code'), action: '__HTML_TOGGLE__', active: () => false, isHtmlToggle: true },
   ];
 
+  // Everything render() reads from the editor. Rebuilding ~50 buttons is only
+  // worth it when one of these values changed, not on every keystroke.
+  function stateSignature() {
+    const parts = [openDropdown || '', editor.__isHtmlMode?.() ? 1 : 0];
+    buttons.forEach(btn => {
+      if (btn === null) return;
+      parts.push(btn.active() ? 1 : 0);
+      if (typeof btn.label === 'function') parts.push(btn.label());
+      (btn.options || []).forEach(option => {
+        parts.push(option.active() ? 1 : 0, option.visible && !option.visible() ? 0 : 1);
+      });
+    });
+    return parts.join('|');
+  }
+
+  let renderedSignature = null;
+  let refreshFrame = 0;
+
+  function scheduleRefresh() {
+    if (refreshFrame) return;
+    refreshFrame = requestAnimationFrame(() => {
+      refreshFrame = 0;
+      if (!editor.isDestroyed && stateSignature() !== renderedSignature) render();
+    });
+  }
+
   function render() {
+    renderedSignature = stateSignature();
     // The collaboration presence strip rides inside the toolbar row on wide
     // screens (collaboration.js moves it in). Redrawing the buttons must not
     // drop it — selectionUpdate fires on the first focus in the editor, so
@@ -317,8 +346,13 @@ function buildToolbar(editor, wrapper) {
     presence.forEach((el) => toolbar.appendChild(el));
   }
 
-  editor.on('selectionUpdate', render);
-  editor.on('transaction', render);
+  // A selection change is a transaction too, so one subscription covers both.
+  editor.on('transaction', scheduleRefresh);
+  editor.on('destroy', () => {
+    cancelAnimationFrame(refreshFrame);
+    clearTimeout(closeDropdownTimer);
+    document.removeEventListener('mousedown', onDocumentMousedown);
+  });
   render();
 
   return toolbar;

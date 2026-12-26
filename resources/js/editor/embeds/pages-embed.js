@@ -88,8 +88,8 @@ const PagesEmbed = Node.create({
         if (pos !== null) {
           editor.chain().focus()
             .setNodeSelection(pos)
-            .command(({ tr, state }) => {
-              tr.setNodeMarkup(pos, undefined, { maxLevel: parseInt(sel.value, 10) });
+            .command(({ tr }) => {
+              tr.setNodeMarkup(pos, undefined, { ...node.attrs, maxLevel: parseInt(sel.value, 10) });
               return true;
             })
             .run();
@@ -162,6 +162,7 @@ const PagesEmbed = Node.create({
         dom,
         update(updatedNode) {
           if (updatedNode.type.name !== 'pagesEmbed') return false;
+          node = updatedNode;
           sel.value = String(updatedNode.attrs.maxLevel);
           updateParentDisplay(updatedNode.attrs.pageParent);
           return true;

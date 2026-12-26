@@ -43,14 +43,14 @@
         {% else %}
             {% if page.thumbnail %}
             <div class="mb-16 rounded-[3rem] overflow-hidden">
-                <img src="{{ page.thumbnail.url }}" alt="{{ page.title }}" class="w-full h-auto">
+                <img src="{{ page.thumbnail.url }}" alt="{{ page.title }}" fetchpriority="high" class="w-full h-auto">
             </div>
             {% endif %}
 
             {# ── Advertisement: Above Content ── #}
             {% if advertisement_enabled == '1' and advertisement_placement == 'above_content' and advertisement_code %}
             <div class="vl-ad-above-content mb-8 flex justify-center">
-                {{ advertisement_code|raw }}
+                {{ advertisement_code|csp_nonce|raw }}
             </div>
             {% endif %}
 
@@ -63,7 +63,7 @@
             {# ── Advertisement: Below Content ── #}
             {% if advertisement_enabled == '1' and advertisement_placement == 'below_content' and advertisement_code %}
             <div class="vl-ad-below-content mt-8 flex justify-center">
-                {{ advertisement_code|raw }}
+                {{ advertisement_code|csp_nonce|raw }}
             </div>
             {% endif %}
         {% endif %}

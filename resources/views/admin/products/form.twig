@@ -2818,7 +2818,7 @@ function openGmcCategoryBrowser(targetSelectId) {
             '<div class="px-5 py-3 border-b dark:border-gray-700">' +
             '<input type="text" id="gmc-browse-search" placeholder="Search categories..." class="w-full rounded-lg border-gray-300 dark:border-gray-700 text-sm" oninput="gmcSearch(this.value)">' +
             '</div>' +
-            '<div id="gmc-browse-list" class="flex-1 overflow-y-auto text-sm"><div class="p-4 text-center text-gray-400">{{ __('Loading…') }}</div></div>' +
+            '<div id="gmc-browse-list" class="flex-1 overflow-y-auto text-sm"><div class="p-4 text-center text-gray-400">{{ __('Loading…')|e('js') }}</div></div>' +
             '<div id="gmc-browse-pagination" class="border-t dark:border-gray-700 px-5 py-3 flex items-center justify-between text-xs text-gray-500 dark:text-gray-400"></div>' +
             '</div></div>';
         document.body.appendChild(modal);
@@ -2840,7 +2840,7 @@ function gmcLoadPage(page) {
     var q = gmcCurrentQuery ? '&q=' + encodeURIComponent(gmcCurrentQuery) : '';
     var list = document.getElementById('gmc-browse-list');
     var pagination = document.getElementById('gmc-browse-pagination');
-    list.innerHTML = '<div class="p-4 text-center text-gray-400">{{ __('Loading…') }}</div>';
+    list.innerHTML = '<div class="p-4 text-center text-gray-400">{{ __('Loading…')|e('js') }}</div>';
     var url = (window.APP_BASE_PATH || '') + '/admin/gmc/taxonomy?page=' + page + '&per_page=50' + q;
     fetch(url).then(function(r){ return r.json(); }).then(function(data) {
         gmcTotalPages = data.meta.total_pages;

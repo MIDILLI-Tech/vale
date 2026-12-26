@@ -95,7 +95,7 @@
                                 </div>
                             </template>
                             <template x-if="!p.age_restricted && p.thumbnail">
-                                <img :src="p.thumbnail" :alt="p.name" class="w-full h-full object-cover group-hover:scale-105 transition">
+                                <img {% if media_lazy_loading|default('1') %}loading="lazy" {% endif %}decoding="async" :src="p.thumbnail" :alt="p.name" class="w-full h-full object-cover group-hover:scale-105 transition">
                             </template>
                             <template x-if="!p.age_restricted && !p.thumbnail">
                                 <div class="w-full h-full flex items-center justify-center text-slate-600">

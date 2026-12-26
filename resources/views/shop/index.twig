@@ -95,7 +95,7 @@
                                 </div>
                             </template>
                             <template x-if="!p.age_restricted && p.thumbnail">
-                                <img :src="p.thumbnail" :alt="p.name" class="w-full h-full object-contain">
+                                <img {% if media_lazy_loading|default('1') %}loading="lazy" {% endif %}decoding="async" :src="p.thumbnail" :alt="p.name" class="w-full h-full object-contain">
                             </template>
                             <template x-if="!p.age_restricted && !p.thumbnail">
                                 <div class="w-full h-full flex items-center justify-center text-gray-300">
@@ -230,8 +230,11 @@ document.addEventListener('alpine:init', () => {
 
             // Handle browser back/forward
             window.addEventListener('popstate', (e) => {
-                if (e.state && e.page) {
-                    this.goToPage(e.page, false);
+                const target = (e.state && e.state.page)
+                    || parseInt(new URL(window.location.href).searchParams.get('page'), 10)
+                    || 1;
+                if (target !== this.page) {
+                    this.goToPage(target, false);
                 }
             });
         },

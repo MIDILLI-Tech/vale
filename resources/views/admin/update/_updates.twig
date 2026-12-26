@@ -57,7 +57,7 @@
             </div>
         </div>
         <button type="button" @click="open = !open" class="text-sm font-semibold text-amber-800 dark:text-amber-400 hover:underline shrink-0 flex items-center gap-1">
-            <span x-text="open ? '{{ __('Hide Details') }}' : '{{ __('Show Details') }}'"></span>
+            <span x-text="open ? '{{ __('Hide Details')|e('js') }}' : '{{ __('Show Details')|e('js') }}'"></span>
             <svg x-show="open" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/>
             </svg>
@@ -184,22 +184,22 @@
               busy: false,
               blocked: {{ blocked_by_policy ? 'true' : 'false' }},
               progress: 0,
-              stage: '{{ __('Preparing update...') }}',
+              stage: '{{ __('Preparing update...')|e('js') }}',
               timer: null,
               startProgress() {
                   this.busy = true;
                   this.progress = 8;
-                  this.stage = '{{ __('Checking package and entering maintenance mode...') }}';
+                  this.stage = '{{ __('Checking package and entering maintenance mode...')|e('js') }}';
                   this.timer = setInterval(() => {
                       if (this.progress < 30) {
                           this.progress += 7;
-                          this.stage = '{{ __('Downloading release package...') }}';
+                          this.stage = '{{ __('Downloading release package...')|e('js') }}';
                       } else if (this.progress < 65) {
                           this.progress += 5;
-                          this.stage = '{{ __('Applying files and running migrations...') }}';
+                          this.stage = '{{ __('Applying files and running migrations...')|e('js') }}';
                       } else if (this.progress < 90) {
                           this.progress += 2;
-                          this.stage = '{{ __('Clearing cache and finalizing update...') }}';
+                          this.stage = '{{ __('Clearing cache and finalizing update...')|e('js') }}';
                       }
                   }, 900);
               }
@@ -217,7 +217,7 @@
                 <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
                 <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
             </svg>
-            <span x-text="blocked ? '{{ __('Blocked') }}' : (busy ? '{{ __('Updating…') }}' : '{{ __('Install update') }}')"></span>
+            <span x-text="blocked ? '{{ __('Blocked')|e('js') }}' : (busy ? '{{ __('Updating…')|e('js') }}' : '{{ __('Install update')|e('js') }}')"></span>
         </button>
 
         {% if blocked_by_signature %}
@@ -267,7 +267,7 @@
             {% endif %}
         </span>
         <span class="flex shrink-0 items-center gap-1 text-sm font-semibold text-gray-500 dark:text-gray-400 hover:underline">
-            <span x-text="open ? '{{ __('Hide Details') }}' : '{{ __('Show Details') }}'"></span>
+            <span x-text="open ? '{{ __('Hide Details')|e('js') }}' : '{{ __('Show Details')|e('js') }}'"></span>
             <svg x-show="open" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/>
             </svg>

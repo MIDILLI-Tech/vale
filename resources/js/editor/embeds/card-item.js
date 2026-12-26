@@ -345,8 +345,11 @@ const CardItem = Node.create({
         },
         update(updatedNode) {
           if (updatedNode.type.name !== 'cardItem') return false;
+          // Typing in the title replaces this node on every keystroke with
+          // the same attrs; rebuilding would reload the image, video or iframe.
+          const attrsChanged = updatedNode.attrs !== node.attrs;
           node = updatedNode;
-          renderCard();
+          if (attrsChanged) renderCard();
           return true;
         },
       };

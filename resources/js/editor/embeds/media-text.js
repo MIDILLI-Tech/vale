@@ -9,6 +9,21 @@ import { openMediaTextSettings } from '../settings/media-text-settings.js';
 import { makeDuplicateButton } from '../ui/duplicate.js';
 import { setEditingBlock } from '../collaboration.js';
 
+/**
+ * htmlToVideoEmbed() turns every stored player into a data-video-html
+ * placeholder before the schema parses the document, the one in the media
+ * column included. Returns the player element inside it.
+ */
+function playerFromPlaceholder(mediaCol) {
+  const encoded = mediaCol.querySelector('[data-video-html]')?.getAttribute('data-video-html');
+  if (!encoded) return null;
+  try {
+    return new DOMParser().parseFromString(decodeURIComponent(encoded), 'text/html').querySelector('video, iframe');
+  } catch (_) {
+    return null;
+  }
+}
+
 const MediaText = Node.create({
   name: 'mediaText',
   group: 'block',
@@ -38,15 +53,16 @@ const MediaText = Node.create({
         const verticalAlign = dom.getAttribute('data-vertical-align') || 'center';
         const mediaWidth = dom.getAttribute('data-media-width') || '40%';
         const width = dom.getAttribute('data-width') || '';
-        const img = dom.querySelector('img');
-        const vid = dom.querySelector('video');
-        const mediaEl = img || vid;
         const cols = dom.querySelectorAll('[data-mt-col]');
+        // Only the media column counts: the text column can hold images too.
+        const mediaCol = cols[0] || dom;
+        const img = mediaCol.querySelector('img');
+        const mediaEl = img || mediaCol.querySelector('video, iframe') || playerFromPlaceholder(mediaCol);
         return {
           imageSrc: mediaEl ? mediaEl.getAttribute('src') : '',
           imageAlt: img ? img.getAttribute('alt') : '',
           autoplay: dom.getAttribute('data-autoplay') || 'false',
-lightbox: img ? img.getAttribute('data-lightbox') === 'true' : false,
+          lightbox: img ? img.getAttribute('data-lightbox') === 'true' : false,
           content: cols.length >= 2 ? cols[1].innerHTML : '',
           layout,
           verticalAlign,
@@ -105,7 +121,8 @@ lightbox: img ? img.getAttribute('data-lightbox') === 'true' : false,
         imgCol.appendChild(vid);
       } else if (isVid) {
         const iframe = document.createElement('iframe');
-        iframe.src = src;
+        // YouTube and Vimeo refuse to be framed on their watch page.
+        iframe.src = toEmbedUrl(src, node.attrs.autoplay === true || node.attrs.autoplay === 'true');
         iframe.style.cssText = 'width:100%;aspect-ratio:16/9;border:none;border-radius:8px';
         iframe.allow = 'autoplay; fullscreen';
         imgCol.appendChild(iframe);
@@ -628,17 +645,14 @@ lightbox: img ? img.getAttribute('data-lightbox') === 'true' : false,
         update(updatedNode) {
           if (updatedNode.type.name !== 'mediaText') return false;
 
-          const oldSrc = node.attrs.imageSrc || '';
-          const oldLightbox = node.attrs.lightbox;
+          const oldAttrs = node.attrs;
           node = updatedNode;
 
           setLayout(updatedNode.attrs.layout || 'left', updatedNode.attrs.verticalAlign || 'center', updatedNode.attrs.mediaWidth || '40%');
           updateVAlignBtn(updatedNode.attrs.verticalAlign || 'center');
           applyWidth(updatedNode.attrs.width);
 
-          const newSrc = updatedNode.attrs.imageSrc || '';
-          const newLightbox = updatedNode.attrs.lightbox;
-          if (newSrc !== oldSrc || newLightbox !== oldLightbox) {
+          if (['imageSrc', 'imageAlt', 'lightbox', 'autoplay'].some(key => updatedNode.attrs[key] !== oldAttrs[key])) {
             renderMedia();
           }
 

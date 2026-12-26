@@ -59,8 +59,10 @@ function pruneDrafts() {
 
 function writeDraft(key, html) {
   try {
+    const isNew = localStorage.getItem(key) === null;
     localStorage.setItem(key, JSON.stringify({ v: 1, html, savedAt: Date.now() }));
-    pruneDrafts();
+    // Pruning parses every stored draft; overwriting one cannot exceed the cap.
+    if (isNew) pruneDrafts();
   } catch (_) { /* quota or private mode — drafts are best effort */ }
 }
 

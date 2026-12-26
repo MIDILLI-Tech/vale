@@ -24,8 +24,8 @@ function initImageResize(editor) {
   // scroll with the image and show/hide via CSS on ProseMirror-selectednode,
   // so no fixed positioning, scroll listeners, or toolbar math is needed.
   // Only responsive (%-width) images need a corner reposition on window resize.
-  window.addEventListener('resize', () => {
-    document.querySelectorAll('.vl-image-figure.ProseMirror-selectednode').forEach((fig) => {
+  const placeCorners = () => {
+    editorEl.querySelectorAll('.vl-image-figure.ProseMirror-selectednode').forEach((fig) => {
       const im = fig.querySelector('img');
       const corner = fig.querySelector(':scope > .vl-img-resize-handle');
       if (!im || !corner) return;
@@ -34,7 +34,8 @@ function initImageResize(editor) {
       corner.style.left = (r.right - f.left - 10) + 'px';
       corner.style.top = (r.bottom - f.top - 10) + 'px';
     });
-  });
+  };
+  window.addEventListener('resize', placeCorners);
 
   editorEl.addEventListener('mousemove', (e) => {
     if (dragActive) return;
@@ -74,6 +75,9 @@ function initImageResize(editor) {
     dragActive = true;
     document.body.style.cursor = 'nwse-resize';
     document.body.style.userSelect = 'none';
+    // Only listen on the document while a corner is being dragged.
+    document.addEventListener('mousemove', onDragMove);
+    document.addEventListener('mouseup', onDragEnd);
   });
 
   editorEl.addEventListener('dragstart', (e) => {
@@ -192,7 +196,7 @@ function initImageResize(editor) {
     showImageSizeDialog(editor, img);
   });
 
-  document.addEventListener('mousemove', (e) => {
+  function onDragMove(e) {
     if (!dragActive) return;
     e.preventDefault();
     const dx = e.clientX - startX;
@@ -232,14 +236,20 @@ function initImageResize(editor) {
       cornerEl.style.left = (r.right - f.left - 10) + 'px';
       cornerEl.style.top = (r.bottom - f.top - 10) + 'px';
     }
-  });
+  }
 
-  document.addEventListener('mouseup', (e) => {
-    if (!dragActive) return;
+  function stopDrag() {
     dragActive = false;
-    const img = currentImg;
+    document.removeEventListener('mousemove', onDragMove);
+    document.removeEventListener('mouseup', onDragEnd);
     document.body.style.cursor = '';
     document.body.style.userSelect = '';
+  }
+
+  function onDragEnd() {
+    if (!dragActive) return;
+    stopDrag();
+    const img = currentImg;
 
     img.setAttribute('width', String(img.width));
     img.setAttribute('height', String(img.height));
@@ -264,6 +274,11 @@ function initImageResize(editor) {
       }
     }
     currentImg = null;
+  }
+
+  editor.on('destroy', () => {
+    window.removeEventListener('resize', placeCorners);
+    stopDrag();
   });
 }
 
@@ -386,7 +401,7 @@ function showImageSizeDialog(editor, imgEl) {
   modal.className = 'vl-modal vl-modal-sm vl-modal--structured';
   modal.innerHTML = `
     <div class="vl-editor-modal-head">
-      <h3 class="vl-editor-modal-title">Image Size</h3>
+      <h3 class="vl-editor-modal-title">${tjs('Image Size')}</h3>
     </div>
     <div class="vl-editor-modal-body">
       <div class="mb-4">

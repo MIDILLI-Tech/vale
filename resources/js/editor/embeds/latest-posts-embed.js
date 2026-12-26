@@ -4,6 +4,7 @@
 import { Node, mergeAttributes } from '@tiptap/core';
 
 import { openLatestPostsSettings } from '../settings/latest-posts-settings.js';
+import { escapeHtml } from '../escape.js';
 import { makeDuplicateButton } from '../ui/duplicate.js';
 
 const LatestPostsEmbed = Node.create({
@@ -85,8 +86,8 @@ const LatestPostsEmbed = Node.create({
       body.style.padding = '12px 16px';
 
       function renderPreview() {
-        body.innerHTML = '';
-        const attrs = node.attrs;
+        // Attribute values come from stored content and end up in innerHTML.
+        const attrs = Object.fromEntries(Object.entries(node.attrs).map(([key, value]) => [key, escapeHtml(value)]));
 
         let meta = `${tjs('Count')}: <strong>${attrs.count}</strong> | ${tjs('Type')}: <strong>${attrs.contentType}</strong>`;
         if (attrs.category) meta += ` | ${tjs('Category')}: <strong>${attrs.category}</strong>`;

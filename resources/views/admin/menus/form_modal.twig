@@ -27,7 +27,7 @@
     <div class="bg-white dark:bg-gray-900 rounded-xl shadow-xl w-full max-w-5xl max-h-[90vh] flex flex-col mx-4 overflow-hidden" @click.stop>
         {# Modal Header #}
         <div class="flex items-center justify-between px-6 py-4 border-b shrink-0 bg-gray-50 dark:bg-gray-800/50">
-            <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100" x-text="isEdit ? '{{ __('Edit Menu') }}' : '{{ __('New Menu') }}'"></h2>
+            <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100" x-text="isEdit ? '{{ __('Edit Menu')|e('js') }}' : '{{ __('New Menu')|e('js') }}'"></h2>
             <button type="button" @click="closeModal()" class="text-gray-400 hover:text-gray-600 text-2xl leading-none">&times;</button>
         </div>
 
@@ -226,7 +226,7 @@ var _menuFormDirty = false;
 function initLocationDropdown(currentLocation) {
     var sel = document.getElementById('menu-location');
     if (!sel) return;
-    sel.innerHTML = '<option value="">— {{ __('None') }} —</option>';
+    sel.innerHTML = '<option value="">— {{ __('None')|e('js') }} —</option>';
     Object.keys(_definedMenus).forEach(function(key) {
         var opt = document.createElement('option');
         opt.value = key;
@@ -237,7 +237,7 @@ function initLocationDropdown(currentLocation) {
     if (currentLocation && !_definedMenus[currentLocation]) {
         var opt = document.createElement('option');
         opt.value = currentLocation;
-        opt.text = currentLocation + ' ({{ __('missing') }})';
+        opt.text = currentLocation + ' ({{ __('missing')|e('js') }})';
         opt.selected = true;
         opt.classList.add('text-red-600');
         sel.appendChild(opt);
@@ -634,7 +634,7 @@ function initContentPicker(row) {
         hidePanel();
         clearBtn.classList.add('hidden');
         searchInput.readOnly = false;
-        searchInput.placeholder = '{{ __('Search…') }}';
+        searchInput.placeholder = '{{ __('Search…')|e('js') }}';
     }
 
     function doSearch(q) {
@@ -645,8 +645,8 @@ function initContentPicker(row) {
             if (window._VL_SHOP_ENABLED === '0') { renderResults([]); return; }
             var _bp = window.APP_BASE_PATH || '';
             var shopItems = [
-                { id: 'shop-homepage', label: '{{ __('Shop Homepage') }}', url: _bp + '{{ routing_shop_prefix }}' },
-                { id: 'cart', label: '{{ __('Cart') }}', url: _bp + '{{ routing_cart_prefix }}' }
+                { id: 'shop-homepage', label: '{{ __('Shop Homepage')|e('js') }}', url: _bp + '{{ routing_shop_prefix }}' },
+                { id: 'cart', label: '{{ __('Cart')|e('js') }}', url: _bp + '{{ routing_cart_prefix }}' }
             ];
             renderResults(shopItems);
             return;
@@ -655,7 +655,7 @@ function initContentPicker(row) {
         if (type === 'membership') {
             if (window._VL_SUBSCRIPTIONS_ENABLED === '0') { renderResults([]); return; }
             var _bp = window.APP_BASE_PATH || '';
-            renderResults([{ id: 'membership-plans', label: '{{ __('Membership Plans') }}', url: _bp + '{{ routing_membership_prefix }}' }]);
+            renderResults([{ id: 'membership-plans', label: '{{ __('Membership Plans')|e('js') }}', url: _bp + '{{ routing_membership_prefix }}' }]);
             return;
         }
 
@@ -668,7 +668,7 @@ function initContentPicker(row) {
             + '?type=' + encodeURIComponent(type)
             + '&q=' + encodeURIComponent(q);
 
-        resultsDiv.innerHTML = '<div class="p-3 text-sm text-gray-400 dark:text-gray-500 text-center"><span class="vl-icon-refresh vl-icon-spin mr-2"></span>{{ __('Searching…') }}</div>';
+        resultsDiv.innerHTML = '<div class="p-3 text-sm text-gray-400 dark:text-gray-500 text-center"><span class="vl-icon-refresh vl-icon-spin mr-2"></span>{{ __('Searching…')|e('js') }}</div>';
         showPanel();
 
         fetch(url)
@@ -678,7 +678,7 @@ function initContentPicker(row) {
                 renderResults(items);
             })
             .catch(function () {
-                resultsDiv.innerHTML = '<div class="p-3 text-sm text-red-500 text-center">{{ __('Error loading.') }}</div>';
+                resultsDiv.innerHTML = '<div class="p-3 text-sm text-red-500 text-center">{{ __('Error loading.')|e('js') }}</div>';
             });
     }
 
@@ -688,7 +688,7 @@ function initContentPicker(row) {
             return item && String(item.label || '').trim() !== '';
         });
         if (!items.length) {
-            resultsDiv.innerHTML = '<div class="p-3 text-sm text-gray-400 text-center">{{ __('No results.') }}</div>';
+            resultsDiv.innerHTML = '<div class="p-3 text-sm text-gray-400 text-center">{{ __('No results.')|e('js') }}</div>';
             showPanel();
             return;
         }
@@ -727,7 +727,7 @@ function initContentPicker(row) {
         if (refInput) refInput.value = '';
         if (typeSelect.value === 'blog' || typeSelect.value === 'shop' || typeSelect.value === 'membership') {
             searchInput.readOnly = true;
-            searchInput.placeholder = '{{ __('Select…') }}';
+            searchInput.placeholder = '{{ __('Select…')|e('js') }}';
             doSearch('');
         } else if (typeSelect.value !== 'custom' && typeSelect.value !== 'home') {
             doSearch('');
@@ -813,10 +813,10 @@ function initContentPicker(row) {
             return;
         }
         if (type === 'blog') {
-            searchInput.placeholder = '{{ __('Select…') }}';
+            searchInput.placeholder = '{{ __('Select…')|e('js') }}';
             searchInput.readOnly = true;
             var _bp = window.APP_BASE_PATH || '';
-            renderResults([{ id: '0', label: '{{ __('Blog Homepage') }}', url: _bp + '{{ routing_blog_prefix }}' }]);
+            renderResults([{ id: '0', label: '{{ __('Blog Homepage')|e('js') }}', url: _bp + '{{ routing_blog_prefix }}' }]);
             return;
         }
         if (type === 'shop') {
@@ -824,15 +824,15 @@ function initContentPicker(row) {
                 resultsDiv.innerHTML = '';
                 hidePanel();
                 searchInput.readOnly = true;
-                searchInput.placeholder = '{{ __('Select…') }}';
+                searchInput.placeholder = '{{ __('Select…')|e('js') }}';
                 return;
             }
-            searchInput.placeholder = '{{ __('Select…') }}';
+            searchInput.placeholder = '{{ __('Select…')|e('js') }}';
             searchInput.readOnly = true;
             var _bp = window.APP_BASE_PATH || '';
             var items = [
-                { id: '0', label: '{{ __('Shop Homepage') }}', url: _bp + '{{ routing_shop_prefix }}' },
-                { id: '0', label: '{{ __('Cart') }}', url: _bp + '{{ routing_cart_prefix }}' }
+                { id: '0', label: '{{ __('Shop Homepage')|e('js') }}', url: _bp + '{{ routing_shop_prefix }}' },
+                { id: '0', label: '{{ __('Cart')|e('js') }}', url: _bp + '{{ routing_cart_prefix }}' }
             ];
             renderResults(items);
             return;
@@ -842,13 +842,13 @@ function initContentPicker(row) {
                 resultsDiv.innerHTML = '';
                 hidePanel();
                 searchInput.readOnly = true;
-                searchInput.placeholder = '{{ __('Select…') }}';
+                searchInput.placeholder = '{{ __('Select…')|e('js') }}';
                 return;
             }
-            searchInput.placeholder = '{{ __('Select…') }}';
+            searchInput.placeholder = '{{ __('Select…')|e('js') }}';
             searchInput.readOnly = true;
             var _bp = window.APP_BASE_PATH || '';
-            renderResults([{ id: '0', label: '{{ __('Membership Plans') }}', url: _bp + '{{ routing_membership_prefix }}' }]);
+            renderResults([{ id: '0', label: '{{ __('Membership Plans')|e('js') }}', url: _bp + '{{ routing_membership_prefix }}' }]);
             return;
         }
         // Preload first 50 items for content types
@@ -876,7 +876,7 @@ function buildPreview() {
     var items = itemsContainer.querySelectorAll('.menu-item');
     var previewEl = document.getElementById('menu-preview');
     if (!items.length) {
-        previewEl.innerHTML = '<span class="text-gray-400 dark:text-gray-500 italic">{{ __('Add menu items to see a preview') }}</span>';
+        previewEl.innerHTML = '<span class="text-gray-400 dark:text-gray-500 italic">{{ __('Add menu items to see a preview')|e('js') }}</span>';
         return;
     }
     items.forEach(function(row, idx) { row.dataset.itemIndex = idx; });

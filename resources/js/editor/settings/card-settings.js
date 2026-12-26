@@ -12,6 +12,7 @@ import { renderField, labelEl } from './schema-modal.js';
 import { linkField } from './link-button-settings.js';
 import { defaultCardContent } from '../embeds/card-item.js';
 import { openMediaPickerExtended } from '../media/browse.js';
+import { escapeHtml } from '../escape.js';
 
 const TARGET_OPTIONS = [
   { v: '_self', l: tjs('Same window') },
@@ -174,11 +175,11 @@ export function openCardSettings(editor, groupPos, initialIndex = 0) {
         const u = imgInput.value.trim();
         if (!u) { imgPrev.innerHTML = `<span>${tjs('No media')}</span>`; return; }
         if (isVideoUrl(u) && !u.includes('youtube.com') && !u.includes('youtu.be') && !u.includes('vimeo.com')) {
-          imgPrev.innerHTML = `<video src="${u.replace(/"/g, '&quot;')}" muted playsinline style="width:100%;height:auto;display:block;"></video>`;
+          imgPrev.innerHTML = `<video src="${escapeHtml(u)}" muted playsinline style="width:100%;height:auto;display:block;"></video>`;
         } else if (isVideoUrl(u)) {
           imgPrev.innerHTML = `<div style="aspect-ratio:16/9;display:flex;align-items:center;justify-content:center;">🎬</div>`;
         } else {
-          imgPrev.innerHTML = `<img src="${u.replace(/"/g, '&quot;')}" alt="">`;
+          imgPrev.innerHTML = `<img src="${escapeHtml(u)}" alt="">`;
         }
       }
       paintPreview();

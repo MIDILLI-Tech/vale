@@ -51,6 +51,36 @@ class PanelReorderInstance {
         this.storageKey = 'vale_panel_order_' + key;
         this.containers = Array.from(groupEl.querySelectorAll('[data-panel-container]'));
         this.originalOrders = new Map();
+        this.aligned = [];
+    }
+
+    // Storage can be blocked (private mode, site data disabled) or full. The
+    // layout then only lasts for this page view.
+    readStored() {
+        try { return localStorage.getItem(this.storageKey); } catch (e) { return null; }
+    }
+
+    /**
+     * Centre the handles and arrows on their card heading. All measuring is
+     * done before the first write, so N cards cost one layout, not N.
+     */
+    alignControls() {
+        const tops = this.aligned.map(({ heading, dragHandle, arrowEl }) => {
+            const headingTop = heading ? heading.offsetTop : 0;
+            const headingHeight = heading ? heading.offsetHeight : 0;
+            const centre = (height, fallback) => {
+                if (headingHeight > 0 && height > 0) {
+                    return Math.max(0, headingTop + ((headingHeight - height) / 2)) + 'px';
+                }
+                return headingTop > 0 ? headingTop + 'px' : fallback;
+            };
+            return [centre(dragHandle.offsetHeight, '22px'), centre(arrowEl.offsetHeight, null)];
+        });
+        tops.forEach(([handleTop, arrowTop], i) => {
+            const { dragHandle, arrowEl } = this.aligned[i];
+            dragHandle.style.top = handleTop;
+            if (arrowTop !== null) arrowEl.style.top = arrowTop;
+        });
     }
 
     __ (key) {
@@ -88,12 +118,19 @@ class PanelReorderInstance {
             }
         });
 
+        const align = () => this.alignControls();
+        align();
+        requestAnimationFrame(align);
+        if (document.fonts && document.fonts.ready) {
+            document.fonts.ready.then(align).catch(() => {});
+        }
+
         // Setup reset button(s)
         this.setupResetButtons();
     }
 
     restoreLayout() {
-        const raw = localStorage.getItem(this.storageKey);
+        const raw = this.readStored();
         if (!raw) return;
 
         try {
@@ -132,12 +169,12 @@ class PanelReorderInstance {
             state[containerName] = panels.map(p => p.getAttribute('data-panel-id'));
         });
 
-        localStorage.setItem(this.storageKey, JSON.stringify(state));
+        try { localStorage.setItem(this.storageKey, JSON.stringify(state)); } catch (e) { /* not persisted */ }
         this.updateResetButtonVisibility();
     }
 
     resetLayout() {
-        localStorage.removeItem(this.storageKey);
+        try { localStorage.removeItem(this.storageKey); } catch (e) { /* nothing stored */ }
         this.containers.forEach(container => {
             const containerName = container.getAttribute('data-panel-container');
             const originalPanels = this.originalOrders.get(containerName);
@@ -169,49 +206,19 @@ class PanelReorderInstance {
         }
         panel.appendChild(dragHandle);
 
-        const alignHandle = () => {
-            if (heading && heading.offsetHeight > 0 && dragHandle.offsetHeight > 0) {
-                const top = heading.offsetTop + ((heading.offsetHeight - dragHandle.offsetHeight) / 2);
-                dragHandle.style.top = Math.max(0, top) + 'px';
-            } else if (heading && heading.offsetTop > 0) {
-                dragHandle.style.top = heading.offsetTop + 'px';
-            } else {
-                dragHandle.style.top = '22px';
-            }
-        };
-        alignHandle();
-        requestAnimationFrame(alignHandle);
-        if (document.fonts && document.fonts.ready) {
-            document.fonts.ready.then(alignHandle).catch(() => {});
-        }
-
         // 2. Action Arrows: Positioned top-right
         const arrowEl = document.createElement('div');
         arrowEl.className = 'panel-reorder-controls-right absolute top-3 right-3 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity flex items-center gap-0.5 bg-white/90 dark:bg-gray-800/90 border border-gray-200/80 dark:border-gray-700/80 rounded-md p-0.5 shadow-2xs z-10 select-none';
         arrowEl.innerHTML = `
-            <button type="button" data-panel-action="top" title="${this.__('Move to top')}" class="p-1 rounded text-gray-400 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-100 hover:bg-gray-100 dark:hover:bg-gray-700 leading-none text-xs transition-colors">⇈</button>
-            <button type="button" data-panel-action="up" title="${this.__('Move up')}" class="p-1 rounded text-gray-400 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-100 hover:bg-gray-100 dark:hover:bg-gray-700 leading-none text-xs transition-colors">↑</button>
-            <button type="button" data-panel-action="down" title="${this.__('Move down')}" class="p-1 rounded text-gray-400 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-100 hover:bg-gray-100 dark:hover:bg-gray-700 leading-none text-xs transition-colors">↓</button>
-            <button type="button" data-panel-action="bottom" title="${this.__('Move to bottom')}" class="p-1 rounded text-gray-400 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-100 hover:bg-gray-100 dark:hover:bg-gray-700 leading-none text-xs transition-colors">⇊</button>
+            <button type="button" data-panel-action="top" title="${this.__('Move to top')}" aria-label="${this.__('Move to top')}" class="p-1 rounded text-gray-400 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-100 hover:bg-gray-100 dark:hover:bg-gray-700 leading-none text-xs transition-colors">⇈</button>
+            <button type="button" data-panel-action="up" title="${this.__('Move up')}" aria-label="${this.__('Move up')}" class="p-1 rounded text-gray-400 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-100 hover:bg-gray-100 dark:hover:bg-gray-700 leading-none text-xs transition-colors">↑</button>
+            <button type="button" data-panel-action="down" title="${this.__('Move down')}" aria-label="${this.__('Move down')}" class="p-1 rounded text-gray-400 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-100 hover:bg-gray-100 dark:hover:bg-gray-700 leading-none text-xs transition-colors">↓</button>
+            <button type="button" data-panel-action="bottom" title="${this.__('Move to bottom')}" aria-label="${this.__('Move to bottom')}" class="p-1 rounded text-gray-400 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-100 hover:bg-gray-100 dark:hover:bg-gray-700 leading-none text-xs transition-colors">⇊</button>
         `;
 
         panel.appendChild(arrowEl);
 
-        // The arrows sit on the heading's vertical centre, like the drag handle.
-        // A fixed `top-3` left them a few pixels higher in the p-4 rail cards.
-        const alignArrows = () => {
-            if (heading && heading.offsetHeight > 0 && arrowEl.offsetHeight > 0) {
-                const top = heading.offsetTop + ((heading.offsetHeight - arrowEl.offsetHeight) / 2);
-                arrowEl.style.top = Math.max(0, top) + 'px';
-            } else if (heading && heading.offsetTop > 0) {
-                arrowEl.style.top = heading.offsetTop + 'px';
-            }
-        };
-        alignArrows();
-        requestAnimationFrame(alignArrows);
-        if (document.fonts && document.fonts.ready) {
-            document.fonts.ready.then(alignArrows).catch(() => {});
-        }
+        this.aligned.push({ heading, dragHandle, arrowEl });
 
         // Attach action handlers
         arrowEl.addEventListener('click', (e) => {
@@ -286,7 +293,7 @@ class PanelReorderInstance {
     }
 
     updateResetButtonVisibility() {
-        const isCustom = !!localStorage.getItem(this.storageKey);
+        const isCustom = !!this.readStored();
         const resetBtns = this.groupEl.querySelectorAll('[data-panel-reset]');
         resetBtns.forEach(btn => {
             const wrap = btn.closest('[data-panel-reset-wrap]') || btn;

@@ -124,7 +124,7 @@
     function checkCloudflareStatus() {
         cfArea.classList.remove('hidden');
         cfArea.className = 'rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/50 p-4 space-y-2 transition-colors';
-        cfStatus.innerHTML = '<span class="animate-pulse text-gray-600 dark:text-gray-300">⏳ {{ __('Checking Cloudflare status...') }}</span>';
+        cfStatus.innerHTML = '<span class="animate-pulse text-gray-600 dark:text-gray-300">⏳ {{ __('Checking Cloudflare status...')|e('js') }}</span>';
         cfHint.textContent = '';
 
         fetch('{{ url('/admin/analytics/check-cloudflare') }}', {
@@ -140,8 +140,8 @@
         })
         .catch(function () {
             cfArea.className = 'rounded-lg border border-amber-300 dark:border-amber-700/80 bg-amber-50 dark:bg-amber-950/40 p-4 space-y-2 transition-colors';
-            cfStatus.innerHTML = '⚠️ <span class="font-medium text-amber-800 dark:text-amber-300">{{ __('Could not check Cloudflare status.') }}</span>';
-            cfHint.textContent = '{{ __('Ensure this server is accessible or behind Cloudflare proxy.') }}';
+            cfStatus.innerHTML = '⚠️ <span class="font-medium text-amber-800 dark:text-amber-300">{{ __('Could not check Cloudflare status.')|e('js') }}</span>';
+            cfHint.textContent = '{{ __('Ensure this server is accessible or behind Cloudflare proxy.')|e('js') }}';
         });
     }
 
@@ -151,17 +151,17 @@
         if (cfResult.is_cloudflare) {
             cfArea.className = 'rounded-lg border border-green-200 dark:border-green-800/80 bg-green-50 dark:bg-green-950/40 p-4 space-y-2 transition-colors';
             var detail = cfResult.detected_via === 'site_ping'
-                ? '{{ __('Cloudflare detected on site URL (Server / CF-Ray headers found).') }}'
-                : '{{ __('Cloudflare request headers detected from your connection.') }}';
-            cfStatus.innerHTML = '✅ <span class="font-medium text-green-800 dark:text-green-300">{{ __('Cloudflare is active.') }}</span>';
-            cfHint.textContent = detail + ' ' + '{{ __('CF-IPCountry and CF-IPCity headers will be used to resolve visitor country and city.') }}';
+                ? '{{ __('Cloudflare detected on site URL (Server / CF-Ray headers found).')|e('js') }}'
+                : '{{ __('Cloudflare request headers detected from your connection.')|e('js') }}';
+            cfStatus.innerHTML = '✅ <span class="font-medium text-green-800 dark:text-green-300">{{ __('Cloudflare is active.')|e('js') }}</span>';
+            cfHint.textContent = detail + ' ' + '{{ __('CF-IPCountry and CF-IPCity headers will be used to resolve visitor country and city.')|e('js') }}';
         } else {
             cfArea.className = 'rounded-lg border border-amber-300 dark:border-amber-700/80 bg-amber-50 dark:bg-amber-950/40 p-4 space-y-2 transition-colors';
             var reason = cfResult.is_localhost
-                ? '{{ __('Your environment is set to localhost / local network.') }}'
-                : '{{ __('No Cloudflare headers or proxy detected for this domain.') }}';
-            cfStatus.innerHTML = '⚠️ <span class="font-medium text-amber-800 dark:text-amber-300">{{ __('Warning: Cloudflare was not detected on this site.') }}</span>';
-            cfHint.textContent = reason + ' ' + '{{ __('Because Cloudflare headers (CF-IPCountry, CF-IPCity) will not be present, visitor geolocation may not work.') }}';
+                ? '{{ __('Your environment is set to localhost / local network.')|e('js') }}'
+                : '{{ __('No Cloudflare headers or proxy detected for this domain.')|e('js') }}';
+            cfStatus.innerHTML = '⚠️ <span class="font-medium text-amber-800 dark:text-amber-300">{{ __('Warning: Cloudflare was not detected on this site.')|e('js') }}</span>';
+            cfHint.textContent = reason + ' ' + '{{ __('Because Cloudflare headers (CF-IPCountry, CF-IPCity) will not be present, visitor geolocation may not work.')|e('js') }}';
         }
     }
 
@@ -196,15 +196,15 @@
                 progress.classList.add('hidden');
                 downloadDesc.classList.remove('hidden');
                 downloadDesc.textContent = val === 'dbip_city'
-                    ? '{{ __('Downloads the free DB-IP Lite City database (~60 MB compressed) to storage/geo/.') }}'
-                    : '{{ __('Downloads the free IP2Location LITE database to storage/geo/.') }}';
+                    ? '{{ __('Downloads the free DB-IP Lite City database (~60 MB compressed) to storage/geo/.')|e('js') }}'
+                    : '{{ __('Downloads the free IP2Location LITE database to storage/geo/.')|e('js') }}';
 
                 if (exists) {
-                    status.innerHTML = '✅ <span class="text-green-700 dark:text-green-400 font-medium">{{ __('Database file found') }}' + (size ? ' (' + size + ')' : '') + '</span>';
-                    btn.textContent = '{{ __('Re-download') }}';
+                    status.innerHTML = '✅ <span class="text-green-700 dark:text-green-400 font-medium">{{ __('Database file found')|e('js') }}' + (size ? ' (' + size + ')' : '') + '</span>';
+                    btn.textContent = '{{ __('Re-download')|e('js') }}';
                 } else {
-                    status.innerHTML = '⚠️ <span class="text-amber-700 dark:text-amber-400 font-medium">{{ __('Database file not found. Click to download.') }}</span>';
-                    btn.textContent = '{{ __('Download Now') }}';
+                    status.innerHTML = '⚠️ <span class="text-amber-700 dark:text-amber-400 font-medium">{{ __('Database file not found. Click to download.')|e('js') }}</span>';
+                    btn.textContent = '{{ __('Download Now')|e('js') }}';
                 }
             } else {
                 // Manual placement modes (ip2location_city, maxmind_city)
@@ -213,9 +213,9 @@
                 downloadDesc.classList.add('hidden');
 
                 if (exists) {
-                    status.innerHTML = '✅ <span class="text-green-700 dark:text-green-400 font-medium">{{ __('Database file found') }}' + (size ? ' (' + size + ')' : '') + '</span>';
+                    status.innerHTML = '✅ <span class="text-green-700 dark:text-green-400 font-medium">{{ __('Database file found')|e('js') }}' + (size ? ' (' + size + ')' : '') + '</span>';
                 } else {
-                    status.innerHTML = '⚠️ <span class="text-amber-700 dark:text-amber-400 font-medium">{{ __('Database file not found. Follow instructions above.') }}</span>';
+                    status.innerHTML = '⚠️ <span class="text-amber-700 dark:text-amber-400 font-medium">{{ __('Database file not found. Follow instructions above.')|e('js') }}</span>';
                 }
             }
         } else {
@@ -241,22 +241,23 @@
         .then(function (r) { return r.json(); })
         .then(function (data) {
             if (data.ok) {
-                status.innerHTML = '✅ <span class="text-green-700 dark:text-green-400 font-medium">{{ __('Database downloaded successfully!') }}</span>';
-                btn.textContent = '{{ __('Re-download') }}';
+                status.innerHTML = '✅ <span class="text-green-700 dark:text-green-400 font-medium">{{ __('Database downloaded successfully!')|e('js') }}</span>';
+                btn.textContent = '{{ __('Re-download')|e('js') }}';
                 if (data.size_formatted) {
-                    status.innerHTML = '✅ <span class="text-green-700 dark:text-green-400 font-medium">{{ __('Database downloaded') }} (' + data.size_formatted + ')</span>';
+                    status.innerHTML = '✅ <span class="text-green-700 dark:text-green-400 font-medium">{{ __('Database downloaded')|e('js') }} (' + data.size_formatted + ')</span>';
                 }
                 if (dbStatus && sel.value) {
                     dbStatus[sel.value] = { exists: true, size_formatted: data.size_formatted || null };
                 }
             } else {
-                status.innerHTML = '❌ <span class="text-red-700 dark:text-red-400 font-medium">' + (data.message || '{{ __('Download failed.') }}') + '</span>';
+                status.innerHTML = '❌ <span class="text-red-700 dark:text-red-400 font-medium"></span>';
+                status.lastElementChild.textContent = data.message || '{{ __('Download failed.')|e('js') }}';
                 btn.classList.remove('hidden');
             }
             progress.classList.add('hidden');
         })
         .catch(function () {
-            status.innerHTML = '❌ <span class="text-red-700 dark:text-red-400 font-medium">{{ __('Network error.') }}</span>';
+            status.innerHTML = '❌ <span class="text-red-700 dark:text-red-400 font-medium">{{ __('Network error.')|e('js') }}</span>';
             btn.classList.remove('hidden');
             progress.classList.add('hidden');
         });

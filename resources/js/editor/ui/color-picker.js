@@ -195,12 +195,10 @@ function openColorPicker({ anchor, currentColor, onSelect, onRemove, onPreview }
   });
   hexInput.addEventListener('keydown', e => {
     if (e.key === 'Enter') {
-      let val = hexInput.value.trim();
-      if (val) {
-        if (/^[0-9a-fA-F]{6}$/.test(val)) onSelect('#' + val);
-        else if (/^#[0-9a-fA-F]{6}$/.test(val)) onSelect(val);
-        else onSelect(val);
-      }
+      const val = hexInput.value.trim();
+      const rgb = hexToRgb(val);
+      if (rgb) onSelect('#' + [rgb.r, rgb.g, rgb.b].map(n => n.toString(16).padStart(2, '0')).join(''));
+      else if (val && CSS.supports('color', val)) onSelect(val);
     }
   });
 
@@ -284,7 +282,7 @@ function openColorPicker({ anchor, currentColor, onSelect, onRemove, onPreview }
 
   setTimeout(() => {
     const close = e => {
-      if (!popover.contains(e.target) && e.target !== anchor) {
+      if (!popover.isConnected || (!popover.contains(e.target) && e.target !== anchor)) {
         popover.remove();
         document.removeEventListener('mousedown', close, true);
       }
@@ -293,9 +291,14 @@ function openColorPicker({ anchor, currentColor, onSelect, onRemove, onPreview }
   }, 0);
 }
 
+/** Button of the toolbar that belongs to this editor; a page can hold several. */
+function toolbarButton(editor, selector) {
+  return (editor.view.dom.closest('.vl-editor-wrapper') || document).querySelector(`.vl-editor-toolbar ${selector}`);
+}
+
 // ── Text color picker helper (for toolbar button) ──────────────────────────
 function __openTextColorPicker(editor) {
-  const btn = document.querySelector('.vl-editor-toolbar .vl-tc-btn');
+  const btn = toolbarButton(editor, '.vl-tc-btn');
   if (!btn) return;
   const color = editor.getAttributes('textColor').color || '#000';
   openColorPicker({
@@ -312,4 +315,4 @@ function __openTextColorPicker(editor) {
 
 // ── Emoji presets ────────────────────────────────────────────────────────────
 
-export { COLOR_PRESETS, COLOR_SWATCH_HINT, colorSwatchTitle, hexToRgb, rgbToHsv, hsvToHex, openColorPicker, __openTextColorPicker };
+export { COLOR_PRESETS, COLOR_SWATCH_HINT, colorSwatchTitle, hexToRgb, rgbToHsv, hsvToHex, openColorPicker, toolbarButton, __openTextColorPicker };

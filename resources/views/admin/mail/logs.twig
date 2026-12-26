@@ -29,7 +29,7 @@
         </a>
         {% if total > 0 %}
         <form method="post" action="{{ url('/admin/mail/logs/clear') }}"
-              onsubmit="return confirm('{{ __('Clear all mail logs?') }}')">
+              onsubmit="return confirm('{{ __('Clear all mail logs?')|e('js') }}')">
             {{ csrf_field() }}
             <button type="submit"
                     class="rounded-lg border border-red-300 dark:border-red-700 px-4 py-2 text-sm font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20">

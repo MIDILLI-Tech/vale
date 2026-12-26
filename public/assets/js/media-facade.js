@@ -97,7 +97,7 @@
 
     function upgradePoster(tile) {
         var video = tile.querySelector('.vl-media-facade-poster');
-        if (!video) return false;
+        if (!video) return null;
         video.classList.remove('vl-media-facade-poster');
         video.classList.add('vl-media-facade-player');
         video.removeAttribute('aria-hidden');
@@ -106,7 +106,7 @@
         video.controls = true;
         playingTiles.add(tile);
         tile.classList.add('is-playing');
-        return true;
+        return video;
     }
 
     function createPlayer(tile) {

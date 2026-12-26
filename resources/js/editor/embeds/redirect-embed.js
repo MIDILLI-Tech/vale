@@ -148,7 +148,7 @@ const RedirectEmbed = Node.create({
       dom.appendChild(body);
 
       // Keep the warning in sync with doc changes (add/remove/duplicate).
-      const onTransaction = () => syncMultiWarning();
+      const onTransaction = ({ transaction }) => { if (transaction.docChanged) syncMultiWarning(); };
       editor.on('transaction', onTransaction);
 
       return {

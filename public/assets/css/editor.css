@@ -1350,7 +1350,7 @@
   padding: 10px;
   background: var(--vl-editor-modal-item-bg);
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 .vl-product-card:hover {
   background: var(--vl-editor-modal-item-hover);

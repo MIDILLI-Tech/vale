@@ -59,7 +59,7 @@ export function createShortcodePasteHandler(getEditor) {
     if (processed === null) processed = convertShortcodes(text, true);
     if (processed === null) return false; // no known shortcode — default paste
 
-    editor.commands.insertContent(processed).run();
+    editor.commands.insertContent(processed);
     resolveFormNames(editor); // live form titles, same as editor mount
     return true; // returning true stops ProseMirror's default paste
   };

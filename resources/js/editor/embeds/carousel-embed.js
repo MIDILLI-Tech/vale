@@ -5,6 +5,7 @@
  */
 import { Node, mergeAttributes } from "@tiptap/core";
 
+import { escapeHtml } from "../escape.js";
 import { openMediaBrowserForCarousel } from "../media/browse.js";
 import { openCarouselSettings } from "../settings/carousel-settings.js";
 import { makeDuplicateButton } from "../ui/duplicate.js";
@@ -122,7 +123,11 @@ const CarouselEmbed = Node.create({
       const body = document.createElement("div");
       body.className = "vl-carousel-body";
 
+      let sortable = null;
+
       function renderImages() {
+        sortable?.destroy();
+        sortable = null;
         body.innerHTML = "";
         const urls = (node.attrs.images || "").split(",").filter(Boolean);
         if (urls.length === 0) {
@@ -146,7 +151,7 @@ const CarouselEmbed = Node.create({
               url.includes("vimeo.com");
             const mediaHtml = isVid
               ? `<div class="w-full h-full flex items-center justify-center vl-bg-soft text-2xl">🎬</div>`
-              : `<img src="${url}">`;
+              : `<img src="${escapeHtml(url)}" alt="" loading="lazy" decoding="async">`;
 
             item.innerHTML = `<span class="drag-handle" title="${tjs("Drag to reorder")}">⠿</span>${mediaHtml}<button type="button" class="vl-carousel-remove-img" title="${tjs("Remove")}">✕</button>`;
             item.querySelector("button").addEventListener("click", (e) => {
@@ -166,7 +171,7 @@ const CarouselEmbed = Node.create({
 
           // Reorder with SortableJS
           if (typeof Sortable !== "undefined") {
-            Sortable.create(grid, {
+            sortable = Sortable.create(grid, {
               animation: 150,
               handle: ".drag-handle",
               ghostClass: "vl-carousel-ghost",
@@ -217,9 +222,13 @@ const CarouselEmbed = Node.create({
         dom,
         update(updatedNode) {
           if (updatedNode.type.name !== "carouselEmbed") return false;
+          const imagesChanged = updatedNode.attrs.images !== node.attrs.images;
           node = updatedNode;
-          renderImages();
+          if (imagesChanged) renderImages();
           return true;
+        },
+        destroy() {
+          sortable?.destroy();
         },
       };
     };

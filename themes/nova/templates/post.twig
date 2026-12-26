@@ -68,7 +68,7 @@
     <header class="relative mb-16">
         <div class="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
             <div class="relative rounded-[3rem] overflow-hidden shadow-2xl flex items-end min-h-[26rem] lg:min-h-0 lg:aspect-21/9">
-                <img src="{{ post.thumbnail.url }}" alt="{{ post.title }}" class="absolute inset-0 w-full h-full object-cover">
+                <img src="{{ post.thumbnail.url }}" alt="{{ post.title }}" fetchpriority="high" class="absolute inset-0 w-full h-full object-cover">
                 <div class="absolute inset-0 bg-linear-to-t from-slate-950/90 via-slate-950/30 to-transparent"></div>
                 <div class="absolute inset-0 ring-1 ring-inset ring-white/10 rounded-[3rem] pointer-events-none"></div>
                 <div class="relative z-10 w-full text-center px-6 pt-12 pb-8 sm:px-10 sm:pb-10 lg:px-14 lg:pb-14">
@@ -94,7 +94,7 @@
         {# ── Advertisement: Above Content ── #}
         {% if advertisement_enabled == '1' and advertisement_placement == 'above_content' and advertisement_code %}
         <div class="vl-ad-above-content mb-8 flex justify-center">
-            {{ advertisement_code|raw }}
+            {{ advertisement_code|csp_nonce|raw }}
         </div>
         {% endif %}
 
@@ -115,7 +115,7 @@
         {# ── Advertisement: Below Content ── #}
         {% if advertisement_enabled == '1' and advertisement_placement == 'below_content' and advertisement_code %}
         <div class="vl-ad-below-content mt-8 flex justify-center">
-            {{ advertisement_code|raw }}
+            {{ advertisement_code|csp_nonce|raw }}
         </div>
         {% endif %}
 

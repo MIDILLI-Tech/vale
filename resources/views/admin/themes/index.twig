@@ -157,7 +157,7 @@
                     </button>
                 </form>
                 <form method="post" action="{{ url('/admin/themes/delete') }}"
-                      onsubmit="return confirm('{{ __('Are you sure you want to delete this theme?') }}')"
+                      onsubmit="return confirm('{{ __('Are you sure you want to delete this theme?')|e('js') }}')"
                       class="shrink-0">
                     {{ csrf_field() }}
                     <input type="hidden" name="theme" value="{{ slug }}">
