@@ -43,7 +43,6 @@ use ValeApp\App\Commands\ImportGhostCommand;
 use ValeApp\App\Commands\ImportProductsCommand;
 use ValeApp\App\Commands\ImportShopifyCommand;
 use ValeApp\App\Commands\ImportWordPressCommand;
-use ValeApp\App\Commands\ImportWxrCommand;
 use ValeApp\App\Commands\KeyGenerateCommand;
 use ValeApp\App\Commands\MediaScanCommand;
 use ValeApp\App\Commands\MediaWebpRemoveCommand;

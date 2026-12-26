@@ -30,13 +30,14 @@ final class OutboundWebhookServiceTest extends TestCase
         $this->assertArrayHasKey('post.created', $events);
         $this->assertArrayHasKey('post.published', $events);
         $this->assertArrayHasKey('post.updated', $events);
+        $this->assertArrayHasKey('post.deleted', $events);
         $this->assertArrayHasKey('product.created', $events);
         $this->assertArrayHasKey('product.updated', $events);
         $this->assertArrayHasKey('product.deleted', $events);
         $this->assertArrayHasKey('user.registered', $events);
         $this->assertArrayHasKey('form.submitted', $events);
         $this->assertArrayHasKey('subscriber.created', $events);
-        $this->assertCount(11, $events);
+        $this->assertCount(12, $events);
     }
 
     public function testDispatchSkipsWebhooksNotSubscribedToEvent(): void

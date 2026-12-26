@@ -34,6 +34,7 @@ final class OutboundWebhookService
         'post.created'          => 'Post created (any status)',
         'post.published'        => 'Post published (first time going live)',
         'post.updated'          => 'Post updated (existing post saved)',
+        'post.deleted'          => 'Post deleted',
 
         // ── Product events ──────────────────────────────────────────
         'product.created'       => 'Product created',

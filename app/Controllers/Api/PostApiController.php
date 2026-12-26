@@ -108,13 +108,8 @@ final class PostApiController
             return $this->error($response, 404, 'Not Found');
         }
 
-        $payload = [
-            'post_id'           => $id,
-            'post_slug'         => (string) $post->getSlug(),
-            'post_content_type' => $post->getContentType(),
-        ];
         $this->posts->delete($id);
-        $this->events->doAction('post.deleted', $payload);
+        $this->events->doAction('post.deleted', $post);
 
         return $this->json($response, ['message' => 'Deleted']);
     }
@@ -202,7 +197,7 @@ final class PostApiController
 
         $data = [
             'title'             => $title,
-            'slug'              => isset($input['slug']) ? (string) $input['slug'] : '',
+            'slug'              => (string) $pick('slug', (string) $existing?->getSlug()),
             'body'              => $body    !== null ? (string) $body : null,
             'excerpt'           => $excerpt !== null ? (string) $excerpt : null,
             'status'            => $status,
@@ -217,6 +212,19 @@ final class PostApiController
             'create_redirect'   => false,
         ];
 
+        if ($existing !== null) {
+            $data += $this->fieldsTheApiDoesNotEdit($existing);
+
+            // A date that already passed would be rejected as new input; the
+            // entry stays expired instead of quietly going public again.
+            $expiresAt = $existing->getExpiresAt();
+            if ($expiresAt !== null && $expiresAt > new \DateTimeImmutable()) {
+                $data['expires_at'] = $expiresAt->format('Y-m-d\TH:i');
+            } elseif ($expiresAt !== null && !isset($input['status']) && $status === 'published') {
+                $data['status'] = 'expired';
+            }
+        }
+
         if ($publishedAt !== null && $publishedAt !== '') {
             $ts                     = \DateTimeImmutable::createFromFormat(\DateTimeInterface::ATOM, (string) $publishedAt)
                 ?: \DateTimeImmutable::createFromFormat('Y-m-d H:i:s', (string) $publishedAt);
@@ -226,6 +234,27 @@ final class PostApiController
         }
 
         return $data;
+    }
+
+    /**
+     * The use case resets every field it does not receive, so an update has to
+     * hand back what the API cannot change (access rules above all).
+     *
+     * @return array<string, mixed>
+     */
+    private function fieldsTheApiDoesNotEdit(Post $post): array
+    {
+        return [
+            'parent_id'      => $post->getParentId(),
+            'sort_order'     => $post->getSortOrder(),
+            'comment_status' => $post->getCommentStatus(),
+            'page_template'  => $post->getPageTemplate(),
+            'hide_title'     => $post->isHideTitle(),
+            'rss_exclude'    => $post->isRssExcluded(),
+            'access_tags'    => $post->getAccessTags(),
+            'meta'           => $post->getMeta(),
+            'swap_post_id'   => $post->getSwapPostId(),
+        ];
     }
 
     /** GET /api/v1/posts/{slug} */

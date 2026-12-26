@@ -238,7 +238,7 @@ final class PaymentController
         }
 
         if (!$changed) {
-            $this->session->set('flash_info', 'No changes detected.');
+            $this->session->set('flash_info', __('No changes detected.'));
             $this->session->set('payment_open_card', $provider);
             return $response->withHeader('Location', admin_url('/settings?tab=ecommerce&subtab=payment'))->withStatus(302);
         }

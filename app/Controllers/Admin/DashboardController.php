@@ -192,7 +192,7 @@ final class DashboardController
                 $status[] = [
                     'type'     => 'warning',
                     'message'  => __('Shop is enabled but no payment gateway is configured. Customers cannot complete purchases.'),
-                    'link'     => '/admin/settings#tab-payments',
+                    'link'     => '/admin/settings?tab=ecommerce&subtab=payment',
                     'linkText' => __('Payment Settings'),
                 ];
             }

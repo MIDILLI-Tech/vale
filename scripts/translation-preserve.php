@@ -173,6 +173,7 @@ return [
     'Post created (any status)',
     'Post published (first time going live)',
     'Post updated (existing post saved)',
+    'Post deleted',
     'Product created',
     'Product updated',
     'Product deleted',
