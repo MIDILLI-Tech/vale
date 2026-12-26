@@ -40,8 +40,10 @@ interface AutomationRepositoryInterface
 
     /**
      * Enroll a subscriber in a sequence (idempotent — ignore if already enrolled).
+     *
+     * @return bool false when the subscriber went through or is in this sequence already
      */
-    public function enroll(int $sequenceId, int $subscriberId, \DateTimeImmutable $nextSendAt): void;
+    public function enroll(int $sequenceId, int $subscriberId, \DateTimeImmutable $nextSendAt): bool;
 
     /**
      * Enrollments whose next_send_at <= now AND status = active, with subscriber + sequence info.

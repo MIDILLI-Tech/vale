@@ -126,7 +126,7 @@ final class DbalAutomationRepository implements AutomationRepositoryInterface
 
     // ── Enrollments ───────────────────────────────────────────────
 
-    public function enroll(int $sequenceId, int $subscriberId, \DateTimeImmutable $nextSendAt): void
+    public function enroll(int $sequenceId, int $subscriberId, \DateTimeImmutable $nextSendAt): bool
     {
         // Idempotent: skip if already enrolled in this sequence
         $existing = $this->db->fetchOne(
@@ -135,7 +135,7 @@ final class DbalAutomationRepository implements AutomationRepositoryInterface
             [ParameterType::INTEGER, ParameterType::INTEGER]
         );
         if ($existing !== false) {
-            return;
+            return false;
         }
 
         $this->db->insert(VL_DB_PREFIX . 'automation_enrollments', [
@@ -146,6 +146,8 @@ final class DbalAutomationRepository implements AutomationRepositoryInterface
             'status'        => 'active',
             'enrolled_at'   => (new \DateTimeImmutable())->format('Y-m-d H:i:s'),
         ]);
+
+        return true;
     }
 
     public function findDueEnrollments(int $limit): array

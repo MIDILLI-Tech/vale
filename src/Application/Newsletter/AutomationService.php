@@ -8,6 +8,7 @@ use Psr\Log\LoggerInterface;
 use ValeApp\Domain\Mail\Port\MailInterface;
 use ValeApp\Domain\Mail\ValueObject\MailMessage;
 use ValeApp\Domain\Newsletter\Entity\AutomationEnrollment;
+use ValeApp\Domain\Newsletter\Entity\AutomationSequence;
 use ValeApp\Domain\Newsletter\Entity\Subscriber;
 use ValeApp\Domain\Newsletter\Repository\AutomationRepositoryInterface;
 use ValeApp\Domain\Newsletter\Repository\SubscriberRepositoryInterface;
@@ -107,6 +108,55 @@ final class AutomationService
                 'next_send_at'  => $nextSendAt->format('Y-m-d H:i:s'),
             ]);
         }
+    }
+
+    /**
+     * Automations an admin can start by hand: manual trigger, active, with steps.
+     *
+     * @return AutomationSequence[]
+     */
+    public function findManualSequences(): array
+    {
+        $manual = array_filter(
+            $this->automations->findAllSequences(),
+            static fn (AutomationSequence $s): bool => $s->isActive() && $s->getTriggerType() === 'manual',
+        );
+        if ($manual === []) {
+            return [];
+        }
+        $steps = $this->automations->getStepSummaries();
+
+        return array_values(array_filter(
+            $manual,
+            static fn (AutomationSequence $s): bool => ($steps[(int) $s->getId()]['count'] ?? 0) > 0,
+        ));
+    }
+
+    /**
+     * Start a manual automation for one subscriber.
+     *
+     * @return bool false when nothing was started: the automation cannot be
+     *              started by hand, the subscriber is not active, or was enrolled before
+     */
+    public function enrollManually(Subscriber $subscriber, int $sequenceId): bool
+    {
+        if (!$subscriber->isActive()) {
+            return false;
+        }
+
+        $sequence = $this->automations->findSequenceById($sequenceId);
+        if ($sequence === null || !$sequence->isActive() || $sequence->getTriggerType() !== 'manual') {
+            return false;
+        }
+
+        $steps = $this->automations->findStepsBySequenceId($sequenceId);
+        if ($steps === []) {
+            return false;
+        }
+
+        $nextSendAt = (new \DateTimeImmutable())->modify('+' . $steps[0]->getDelayMinutes() . ' minutes');
+
+        return $this->automations->enroll($sequenceId, (int) $subscriber->getId(), $nextSendAt);
     }
 
     /**

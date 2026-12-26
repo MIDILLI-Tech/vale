@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace ValeApp\Tests\Unit\Application\Newsletter;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use ValeApp\Application\Newsletter\AutomationService;
 use ValeApp\Domain\Mail\Port\MailInterface;
 use ValeApp\Domain\Newsletter\Entity\AutomationEnrollment;
+use ValeApp\Domain\Newsletter\Entity\AutomationSequence;
 use ValeApp\Domain\Newsletter\Entity\AutomationStep;
 use ValeApp\Domain\Newsletter\Entity\Subscriber;
 use ValeApp\Domain\Newsletter\Repository\AutomationRepositoryInterface;
@@ -102,5 +104,83 @@ class AutomationServiceTest extends TestCase
             ->with($this->callback(fn ($msg) => $msg->subject === 'Subject B'));
 
         $this->service->processDue();
+    }
+
+    private function sequence(int $id, string $trigger, string $status = 'active'): AutomationSequence
+    {
+        $sequence = new AutomationSequence('Sequence ' . $id, $trigger, status: $status);
+        $sequence->setId($id);
+
+        return $sequence;
+    }
+
+    private function subscriber(string $status): Subscriber
+    {
+        $subscriber = new Subscriber('manual@example.com', 'token');
+        $subscriber->setId(7);
+        $subscriber->setStatus($status);
+
+        return $subscriber;
+    }
+
+    public function testFindManualSequencesListsOnlyStartableOnes(): void
+    {
+        $this->automations->method('findAllSequences')->willReturn([
+            $this->sequence(1, 'subscribe'),
+            $this->sequence(2, 'manual'),
+            $this->sequence(3, 'manual', 'paused'),
+            $this->sequence(4, 'manual'),
+        ]);
+        $this->automations->method('getStepSummaries')->willReturn([
+            1 => ['count' => 1, 'total_minutes' => 0],
+            2 => ['count' => 2, 'total_minutes' => 60],
+            3 => ['count' => 1, 'total_minutes' => 0],
+        ]);
+
+        $ids = array_map(static fn (AutomationSequence $s): ?int => $s->getId(), $this->service->findManualSequences());
+
+        $this->assertSame([2], $ids);
+    }
+
+    public function testEnrollManuallyUsesTheFirstStepDelay(): void
+    {
+        $this->automations = $this->createMock(AutomationRepositoryInterface::class);
+        $this->service     = $this->buildService();
+
+        $this->automations->method('findSequenceById')->willReturn($this->sequence(2, 'manual'));
+        $this->automations->method('findStepsBySequenceId')->willReturn([new AutomationStep(2, 0, 60, 'Subject', 'Body')]);
+        $this->automations->expects($this->once())->method('enroll')
+            ->with(2, 7, $this->callback(
+                static fn (\DateTimeImmutable $at): bool => abs($at->getTimestamp() - time() - 3600) < 30,
+            ))
+            ->willReturn(true);
+
+        $this->assertTrue($this->service->enrollManually($this->subscriber('active'), 2));
+    }
+
+    #[DataProvider('refusedManualEnrollments')]
+    public function testEnrollManuallyRefuses(string $subscriber, string $trigger, string $status, bool $hasStep): void
+    {
+        $this->automations = $this->createMock(AutomationRepositoryInterface::class);
+        $this->service     = $this->buildService();
+
+        $this->automations->method('findSequenceById')->willReturn($this->sequence(2, $trigger, $status));
+        $this->automations->method('findStepsBySequenceId')
+            ->willReturn($hasStep ? [new AutomationStep(2, 0, 0, 'Subject', 'Body')] : []);
+        $this->automations->expects($this->never())->method('enroll');
+
+        $this->assertFalse($this->service->enrollManually($this->subscriber($subscriber), 2));
+    }
+
+    /** @return array<string, array{string, string, string, bool}> */
+    public static function refusedManualEnrollments(): array
+    {
+        return [
+            'pending subscriber'      => ['pending', 'manual', 'active', true],
+            'unsubscribed subscriber' => ['unsubscribed', 'manual', 'active', true],
+            'automatic trigger'       => ['active', 'subscribe', 'active', true],
+            'paused automation'       => ['active', 'manual', 'paused', true],
+            'automation without step' => ['active', 'manual', 'active', false],
+        ];
     }
 }

@@ -433,8 +433,10 @@ final class FormFrontControllerTest extends TestCase
             new AutomationStep(9, 0, 60, 'Hi', '<p>Hi</p>'),
         ]);
         $automationRepo->method('enroll')->willReturnCallback(
-            static function (int $sequenceId, int $subscriberId) use (&$enrolled): void {
+            static function (int $sequenceId, int $subscriberId) use (&$enrolled): bool {
                 $enrolled[] = [$sequenceId, $subscriberId];
+
+                return true;
             }
         );
 

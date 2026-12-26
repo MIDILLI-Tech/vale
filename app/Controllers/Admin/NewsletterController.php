@@ -155,6 +155,7 @@ final class NewsletterController
             'page'            => $clientSide ? 1 : $pagination->page,
             'per_page'        => $clientSide ? 20 : $pagination->perPage,
             'base_url'        => admin_url('/newsletter/subscribers'),
+            'manualSequences' => $this->automationService->findManualSequences(),
         ]);
     }
 
@@ -182,6 +183,10 @@ final class NewsletterController
             return $response->withHeader('Location', admin_url('/newsletter/subscribers'))->withStatus(302);
         }
 
+        if ($action === 'enroll') {
+            return $this->bulkEnroll($response, $ids, (int) ($body['manual_sequence_id'] ?? 0));
+        }
+
         $count = 0;
         foreach ($ids as $id) {
             $sub = $this->subscribers->findById((int) $id);
@@ -204,6 +209,37 @@ final class NewsletterController
         $this->searchCache->bump(self::SUBSCRIBER_SEARCH_NAMESPACE);
         $this->session->flash('success', $this->translator->get(':count subscriber(s) updated.', [':count' => (string) $count]));
         return $response->withHeader('Location', admin_url('/newsletter/subscribers'))->withStatus(302);
+    }
+
+    /** @param int[] $ids */
+    private function bulkEnroll(Response $response, array $ids, int $sequenceId): Response
+    {
+        $enrolled = 0;
+        foreach ($ids as $id) {
+            $subscriber = $this->subscribers->findById((int) $id);
+            if ($subscriber !== null && $this->automationService->enrollManually($subscriber, $sequenceId)) {
+                $enrolled++;
+            }
+        }
+
+        if ($enrolled > 0) {
+            $this->session->flash('success', $this->translator->get(':count subscriber(s) enrolled in the automation.', [':count' => (string) $enrolled]));
+        }
+        $skipped = count($ids) - $enrolled;
+        if ($skipped > 0) {
+            $this->session->flash('error', $this->translator->get(':count subscriber(s) were not enrolled: they are not active or went through this automation before.', [':count' => (string) $skipped]));
+        }
+
+        return $response->withHeader('Location', admin_url('/newsletter/subscribers'))->withStatus(302);
+    }
+
+    /** @param array<string, mixed> $body */
+    private function enrollFromForm(Subscriber $subscriber, array $body): void
+    {
+        $sequenceId = (int) ($body['manual_sequence_id'] ?? 0);
+        if ($sequenceId > 0 && !$this->automationService->enrollManually($subscriber, $sequenceId)) {
+            $this->session->flash('error', $this->translator->get(':count subscriber(s) were not enrolled: they are not active or went through this automation before.', [':count' => '1']));
+        }
     }
 
     public function storeSubscriber(Request $request, Response $response): Response
@@ -245,6 +281,8 @@ final class NewsletterController
         if ($status === 'active' && !empty($body['enroll_automations'])) {
             $this->automationService->enrollSubscriber($subscriber);
         }
+
+        $this->enrollFromForm($subscriber, $body);
 
         // When added as pending, send a confirmation email
         if ($status === 'pending') {
@@ -315,6 +353,8 @@ final class NewsletterController
         if (!empty($body['enroll_automations']) && $subscriber->getStatus() === 'active') {
             $this->automationService->enrollSubscriber($subscriber);
         }
+
+        $this->enrollFromForm($subscriber, $body);
 
         $this->session->flash('success', $this->translator->get('Subscriber updated.'));
         return $response->withHeader('Location', admin_url('/newsletter/subscribers'))->withStatus(302);

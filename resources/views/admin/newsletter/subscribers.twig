@@ -7,8 +7,17 @@
 
 {% set allIds = subscribers|map(s => s.id) %}
 
+{% macro manualSequenceSelect(sequences, placeholder, required) %}
+                    <select name="manual_sequence_id" aria-label="{{ __('Manual automation') }}"{{ required ? ' required' }} class="w-full rounded-lg border-gray-300 dark:border-gray-700 shadow-xs text-sm focus:border-gray-600 focus:ring-gray-500">
+                        <option value="">{{ placeholder }}</option>
+                        {% for s in sequences %}
+                        <option value="{{ s.id }}">{{ s.name }}</option>
+                        {% endfor %}
+                    </select>
+{% endmacro %}
+
 {% block content %}
-<div x-data="{ addOpen: false, editOpen: false, importOpen: false, exportOpen: false, exportScope: 'all', editSub: { id: '', email: '', name: '', status: '', tags: '', source_form_id: '' } }" x-init="vlAutoOpenModal('add', () => { addOpen = true; })">
+<div x-data="{ addOpen: false, editOpen: false, enrollOpen: false, importOpen: false, exportOpen: false, exportScope: 'all', editSub: { id: '', email: '', name: '', status: '', tags: '', source_form_id: '' } }" x-init="vlAutoOpenModal('add', () => { addOpen = true; })">
 <div x-data="dataTable({perPage: {{ per_page|default(20) }}{% if client_side is defined and not client_side %}, serverSide: true, page: {{ page }}, totalItems: {{ total }}, baseUrl: '{{ base_url|e('js') }}', search: '{{ (filters.search|default(''))|e('js') }}', sort: '{{ (filters.sort|default(''))|e('js') }}', dir: '{{ (filters.dir|default('desc'))|e('js') }}'{% endif %}})">
 <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
     <div>
@@ -195,6 +204,13 @@
                         <input type="hidden" name="tags" :value="items.join(',')">
                     </div>
                 </div>
+                {% if manualSequences|default([]) %}
+                <div class="col-span-2">
+                    <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ __('Manual automation') }}</label>
+                    {{ _self.manualSequenceSelect(manualSequences, __('— None —'), false) }}
+                    <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ __('Starts this automation for the subscriber when you save. Works for active subscribers, once per automation.') }}</p>
+                </div>
+                {% endif %}
             </div>
             <div class="mt-4 flex items-center gap-4">
                 <label class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300 cursor-pointer">
@@ -342,13 +358,40 @@
 
 {{ table.pagination() }}
 
-{% include 'admin/partials/_bulk_bar.twig' with {action: 'subscribers', deleteMsg: 'Remove selected subscribers?', extraActions: [
+{% set _enrollAction = manualSequences|default([]) ? [{label: __('Enroll in automation…'), action: 'enroll', click: '$event.preventDefault(); enrollOpen = true'}] : [] %}
+{% include 'admin/partials/_bulk_bar.twig' with {action: 'subscribers', deleteMsg: 'Remove selected subscribers?', extraActions: _enrollAction|merge([
     {label: __('Activate'), action: 'activate', class: 'bg-green-600/10 text-green-700 dark:text-green-400 hover:bg-green-600/20'},
     {label: __('Pending'), action: 'pending', class: 'bg-yellow-600/10 text-yellow-700 dark:text-yellow-400 hover:bg-yellow-600/20'},
     {label: __('Unsubscribe'), action: 'unsubscribe', class: 'bg-red-600/10 text-red-700 dark:text-red-400 hover:bg-red-600/20'},
     {label: __('Export'), name: 'export_scope', value: 'selected', formaction: url('/admin/newsletter/subscribers/export'), class: 'bg-blue-600/10 text-blue-700 dark:text-blue-400 hover:bg-blue-600/20', attributes: 'data-no-disable="true"'},
-]} %}
+])} %}
 </div>{# /dataTable #}
+
+{% if manualSequences|default([]) %}
+{# ── Bulk Enroll Modal ───────────────────────────────────────── #}
+<div x-show="enrollOpen" x-cloak
+     class="fixed inset-0 z-50 flex items-center justify-center bg-black/40"
+     @click="enrollOpen = false"
+     @keydown.escape.window="enrollOpen = false">
+    <div class="bg-white dark:bg-gray-900 rounded-xl shadow-xl w-full max-w-md p-6" @click.stop>
+        <div class="flex items-center justify-between mb-4">
+            <h2 class="text-base font-semibold text-gray-900 dark:text-gray-100">{{ __('Enroll in Automation') }}</h2>
+            <button type="button" @click="enrollOpen = false" class="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 text-lg leading-none">&times;</button>
+        </div>
+        <form method="POST" action="{{ url('/admin/bulk/subscribers') }}">
+            {{ csrf_field() }}
+            <input type="hidden" name="action" value="enroll">
+            <input type="hidden" name="ids" :value="$store.bulk.selected.join(',')">
+            {{ _self.manualSequenceSelect(manualSequences, __('Choose an automation'), true) }}
+            <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">{{ __('Only active subscribers are enrolled. Anyone who went through this automation before is skipped.') }}</p>
+            <div class="mt-4 flex items-center gap-3 justify-end">
+                <button type="button" @click="enrollOpen = false" class="rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 px-4 py-2 text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800/50">{{ __('Cancel') }}</button>
+                <button type="submit" class="rounded-lg px-4 py-2 text-sm font-medium bg-gray-900 text-white hover:bg-gray-800 dark:bg-gray-800 dark:hover:bg-gray-600">{{ __('Enroll') }}</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endif %}
 
 {# ── Edit Subscriber Modal ───────────────────────────────────── #}
 <div x-show="editOpen" x-cloak
@@ -417,6 +460,13 @@
                         </div>
                     </template>
                 </div>
+                {% if manualSequences|default([]) %}
+                <div class="col-span-2">
+                    <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ __('Manual automation') }}</label>
+                    {{ _self.manualSequenceSelect(manualSequences, __('— None —'), false) }}
+                    <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ __('Starts this automation for the subscriber when you save. Works for active subscribers, once per automation.') }}</p>
+                </div>
+                {% endif %}
             </div>
             <div class="mt-4 flex items-center gap-2">
                 <label class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300 cursor-pointer">
