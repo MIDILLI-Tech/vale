@@ -260,7 +260,7 @@
                                         <template x-for="attrName in freeTextAttrs(row)" :key="row._key + '-' + attrName">
                                             <input type="text"
                                                    :name="'items[' + idx + '][variation_selected][' + attrName + ']'"
-                                                   :placeholder="{{ __('attrName') }}"
+                                                   :placeholder="attrName"
                                                    class="mt-1 w-full rounded-sm border-gray-300 dark:border-gray-700 text-xs">
                                         </template>
                                     </td>

@@ -129,15 +129,15 @@ final class WithdrawalRequest extends BaseEntity
     }
 
     /**
-     * Regular period already passed, but the declaration stays recorded for
-     * review. A deadline estimated at submission time never counts as late —
+     * Submitted after the regular period, but the declaration stays recorded
+     * for review. A deadline estimated at submission time never counts as late —
      * the customer keeps the benefit of the doubt.
      */
     public function isLate(): bool
     {
         return $this->deadlineAt !== null
             && !$this->deadlineEstimated
-            && new \DateTimeImmutable() > $this->deadlineAt;
+            && ($this->createdAt ?? new \DateTimeImmutable()) > $this->deadlineAt;
     }
 
     public function getProcessedAt(): ?\DateTimeImmutable

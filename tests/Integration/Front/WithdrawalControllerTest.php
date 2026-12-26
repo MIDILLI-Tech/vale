@@ -222,4 +222,44 @@ final class WithdrawalControllerTest extends TestCase
             [self::ORDER_NUMBER],
         );
     }
+
+    public function testTheOrderNumberAloneDoesNotRevealTheOrdersDates(): void
+    {
+        $this->createDeliveredOrder(new \DateTimeImmutable('-5 days'));
+        $body = fn (string $query): string => (string) $this->app->handle(
+            (new RequestFactory())->createRequest('GET', '/withdrawal?' . $query),
+        )->getBody();
+
+        self::assertStringNotContainsString('Withdrawal period for this order', $body('order=' . self::ORDER_NUMBER));
+        self::assertStringContainsString(
+            'Withdrawal period for this order',
+            $body('order=' . self::ORDER_NUMBER . '&email=' . urlencode(self::EMAIL)),
+        );
+    }
+
+    public function testTheConfirmationQuotesTheConsumersOwnItemsAndTheReceiptTime(): void
+    {
+        $withdrawal = new \ValeApp\Domain\Shop\Entity\WithdrawalRequest(self::ORDER_NUMBER, self::EMAIL, 'W-1');
+        $withdrawal->setItems([
+            ['product_name' => 'Candle', 'quantity' => 1, 'variation' => null],
+            ['product_name' => 'Lamp', 'quantity' => 1, 'variation' => null],
+        ]);
+        $withdrawal->setCreatedAt(new \DateTimeImmutable('2026-12-01 09:30:00'));
+        $withdrawal->setItemsNote('Only the first one');
+
+        $html = $this->app->getContainer()->get(\Slim\Views\Twig::class)->getEnvironment()->render(
+            'mail/withdrawal-confirmation.twig',
+            [
+                'withdrawal'       => $withdrawal,
+                'email_border'     => '#ddd',
+                'email_text'       => '#111',
+                'email_text_muted' => '#666',
+                'email_bg'         => '#fff',
+            ],
+        );
+
+        self::assertStringContainsString('Only the first one', $html);
+        self::assertStringNotContainsString('Lamp', $html);
+        self::assertStringContainsString('01 Dec 2026, 09:30', $html);
+    }
 }

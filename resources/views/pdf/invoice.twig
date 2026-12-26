@@ -119,7 +119,7 @@
   </tbody>
 </table>
 
-{% set _vatRows = invoice.vat_breakdown|default([]) %}
+{% set _vatRows = invoice.reverse_charge|default(false) ? [] : invoice.vat_breakdown|default([]) %}
 {% if _vatRows|length > 1 %}
 <table class="vat">
   <thead>
@@ -146,17 +146,22 @@
 <table class="totals">
   <tr><td class="label">{{ __('Subtotal') }}</td><td class="value">{{ invoice.subtotal|number_format(2, '.', ',') }} {{ invoice.currency }}</td></tr>
   <tr><td class="label">{{ __('Shipping') }}</td><td class="value">{{ invoice.shipping|number_format(2, '.', ',') }} {{ invoice.currency }}</td></tr>
+  {% if invoice.reverse_charge|default(false) %}
+  <tr><td class="label">{{ __('VAT (reverse charge)') }}</td><td class="value">0.00 {{ invoice.currency }}</td></tr>
+  <tr><td class="label" colspan="2" style="font-size:8pt;color:#6b7280;text-align:right;">{{ __('Reverse charge — VAT not charged (Article 196, EU Directive 2006/112/EC).') }}</td></tr>
+  {% else %}
   <tr>
     <td class="label">
       {{ __('Included VAT') }}
-      {% if invoice.tax_regime|default('normal_vat') == 'normal_vat' %}
-      ({{ invoice.tax_rate|default(0)|number_format(2, '.', ',') }}%)
+      {% if invoice.tax_regime|default('normal_vat') == 'normal_vat' and _vatRows|length < 2 %}
+      ({{ (_vatRows|first).rate|default(invoice.tax_rate|default(0))|number_format(2, '.', ',') }}%)
       {% endif %}
     </td>
     <td class="value">{{ invoice.tax|number_format(2, '.', ',') }} {{ invoice.currency }}</td>
   </tr>
   {% if invoice.tax_regime|default('normal_vat') != 'normal_vat' and invoice.tax_zero_reason|default('') != '' %}
   <tr><td class="label" colspan="2" style="font-size:8pt;color:#6b7280;text-align:right;">{{ invoice.tax_zero_reason }}</td></tr>
+  {% endif %}
   {% endif %}
   {% if invoice.discount|default(0) > 0 %}
   <tr style="color:#16a34a;"><td class="label">{{ __('Discount') }}</td><td class="value">-{{ invoice.discount|number_format(2, '.', ',') }} {{ invoice.currency }}</td></tr>

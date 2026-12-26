@@ -17,12 +17,14 @@ use ValeApp\Application\Shop\OrderShippingEstimator;
 use ValeApp\Application\Shop\OrderStatusEffects;
 use ValeApp\Application\Shop\UpdateOrderTrackingUseCase;
 use ValeApp\Application\Shop\VariationPrice;
+use ValeApp\Application\Shop\WithdrawalService;
 use ValeApp\Application\Webhook\OutboundWebhookService;
 use ValeApp\Domain\Shared\Event\EventDispatcherInterface;
 use ValeApp\Domain\Shared\ValueObject\Pagination;
 use ValeApp\Domain\Shop\Entity\Invoice;
 use ValeApp\Domain\Shop\Entity\Order;
 use ValeApp\Domain\Shop\Entity\OrderLog;
+use ValeApp\Domain\Shop\Entity\Product;
 use ValeApp\Domain\Shop\OrderStatus;
 use ValeApp\Domain\Shop\Repository\CountryTaxRateRepositoryInterface;
 use ValeApp\Domain\Shop\Repository\CouponRepositoryInterface;
@@ -48,6 +50,9 @@ use ValeApp\Infrastructure\Translation\Translator;
 
 final class OrderController
 {
+    // The note is stored translated, so only its shape is stable: the refund ID ends it.
+    private const REFUND_ID_PATTERN = '/:\s*([A-Za-z0-9_\-]+)\.?\s*$/';
+
     public function __construct(
         private readonly Translator $translator,
         private readonly Twig $twig,
@@ -184,9 +189,7 @@ final class OrderController
 
     public function reports(Request $request, Response $response): Response
     {
-        $now  = new \DateTimeImmutable();
-        $from = $request->getQueryParams()['from'] ?? $now->modify('-30 days')->format('Y-m-d');
-        $to   = $request->getQueryParams()['to']   ?? $now->format('Y-m-d');
+        [$from, $to] = $this->reportPeriod($request);
 
         $data = $this->orders->getReportData($from, $to);
 
@@ -200,9 +203,7 @@ final class OrderController
 
     public function reportsPdf(Request $request, Response $response): Response
     {
-        $now  = new \DateTimeImmutable();
-        $from = $request->getQueryParams()['from'] ?? $now->modify('-30 days')->format('Y-m-d');
-        $to   = $request->getQueryParams()['to']   ?? $now->format('Y-m-d');
+        [$from, $to] = $this->reportPeriod($request);
 
         $data = $this->orders->getReportData($from, $to);
 
@@ -226,6 +227,25 @@ final class OrderController
         return $response
             ->withHeader('Content-Type', 'application/pdf')
             ->withHeader('Content-Disposition', 'attachment; filename="report-' . $from . '-to-' . $to . '.pdf"');
+    }
+
+    /** @return array{0: string, 1: string} */
+    private function reportPeriod(Request $request): array
+    {
+        $params = $request->getQueryParams();
+        $now    = new \DateTimeImmutable();
+
+        return [
+            self::isIsoDate($params['from'] ?? null) ? $params['from'] : $now->modify('-30 days')->format('Y-m-d'),
+            self::isIsoDate($params['to'] ?? null) ? $params['to'] : $now->format('Y-m-d'),
+        ];
+    }
+
+    private static function isIsoDate(mixed $value): bool
+    {
+        return is_string($value)
+            && preg_match('/^(\d{4})-(\d{2})-(\d{2})$/D', $value, $m) === 1
+            && checkdate((int) $m[2], (int) $m[3], (int) $m[1]);
     }
 
     private function getShopData(): array
@@ -259,7 +279,7 @@ final class OrderController
 
         $withdrawalDays     = max(1, (int) ($this->settings->get('refund_period_days', '14') ?? 14));
         $withdrawalStart    = $order->getDeliveredAt() ?? $order->getPaidAt() ?? $order->getCreatedAt();
-        $withdrawalDeadline = $withdrawalStart?->modify('+' . $withdrawalDays . ' days');
+        $withdrawalDeadline = $withdrawalStart !== null ? WithdrawalService::periodEnd($withdrawalStart, $withdrawalDays) : null;
 
         $invoiceVersions = $this->extractAllInvoiceVersions($logs);
         $versionMap      = [];
@@ -686,6 +706,12 @@ final class OrderController
             $this->session->flash('error', $this->translator->get('First name and email are required.'));
             return $response->withHeader('Location', admin_url('/orders/create'))->withStatus(302);
         }
+        if (filter_var($billing['email'], FILTER_VALIDATE_EMAIL) === false) {
+            $this->session->flash('error', $this->translator->get('Billing email format is invalid.'));
+            return $response->withHeader('Location', admin_url('/orders/create'))->withStatus(302);
+        }
+
+        $taxPolicy = $this->resolveTaxPolicyForCountry(strtoupper($billing['country']));
 
         // --- Line items ---
         $rawItems = $body['items'] ?? [];
@@ -703,6 +729,8 @@ final class OrderController
 
             $sku           = null;
             $variationData = null;
+            $product       = null;
+            $variationRow  = null;
 
             // If a product was selected, use its name/price unless overridden
             if ($pid !== null) {
@@ -712,7 +740,6 @@ final class OrderController
                         $name = $product->getName();
                     }
 
-                    $variationRow = null;
                     if ($vid !== null) {
                         foreach ($this->products->findVariationsByProductId($pid) as $v) {
                             if ((int) $v['id'] === $vid) {
@@ -770,6 +797,7 @@ final class OrderController
                 'price'          => $price,
                 'subtotal'       => $lineSubtotal,
                 'variation_data' => $variationData,
+                'tax_rate'       => $this->manualLineVatRate($product, $variationRow, $billing['country'], $taxPolicy),
             ];
         }
 
@@ -799,7 +827,21 @@ final class OrderController
             }
         }
 
-        $totalDiscount = $manualDiscount + $couponDiscount;
+        $totalDiscount = min($manualDiscount + $couponDiscount, $subtotal + $shipping);
+
+        // Prices are gross: extract the included VAT the way the checkout does.
+        $goodsDiscount = min($totalDiscount, $subtotal);
+        $tax           = InvoiceVatBreakdown::includedTax($shipping, $taxPolicy['rate']);
+        foreach ($items as &$item) {
+            if ($item['tax_rate'] <= 0.0) {
+                $item['tax_rate'] = null;
+                continue;
+            }
+            $share              = $subtotal > 0.0 ? $goodsDiscount * $item['subtotal'] / $subtotal : 0.0;
+            $item['tax_amount'] = InvoiceVatBreakdown::includedTax($item['subtotal'] - $share, $item['tax_rate']);
+            $tax += $item['tax_amount'];
+        }
+        unset($item);
 
         // --- Build order ---
         $status    = OrderStatus::isValid((string) ($body['status'] ?? '')) ? (string) $body['status'] : 'pending';
@@ -844,7 +886,8 @@ final class OrderController
             // gives the (unearned) use back.
             $order->setCouponReturned(true);
         }
-        $order->calculateTotal();
+        $order->setTax(round($tax, 2));
+        $order->setTotal(round($subtotal + $shipping - $totalDiscount, 2));
 
         $this->orders->save($order);
         $this->searchCache?->bump('order_search');
@@ -869,9 +912,42 @@ final class OrderController
         return $response->withHeader('Location', admin_url('/orders/' . $order->getId()))->withStatus(302);
     }
 
+    /**
+     * @param array<string, mixed>|null $variation
+     * @param array{regime:string,rate:float,zero_reason:string} $taxPolicy
+     */
+    private function manualLineVatRate(?Product $product, ?array $variation, string $country, array $taxPolicy): float
+    {
+        if ($taxPolicy['regime'] !== 'normal_vat') {
+            return 0.0;
+        }
+
+        $override      = $product?->getVatCountryOverrides()[strtoupper($country)] ?? [];
+        $overrideMode  = (string) ($override['mode'] ?? 'use_global');
+        $variationMode = (string) ($variation['vat_mode'] ?? 'use_parent');
+
+        $rate = match (true) {
+            $overrideMode           === 'none'       => 0.0,
+            $overrideMode           === 'custom'     => $override['rate']      ?? 0.0,
+            $variationMode          === 'custom'     => $variation['vat_rate'] ?? 0.0,
+            $variationMode          === 'use_global' => $taxPolicy['rate'],
+            $product?->getVatMode() === 'custom'     => $product->getVatRate() ?? 0.0,
+            default                                  => $taxPolicy['rate'],
+        };
+
+        return max(0.0, (float) $rate);
+    }
+
     public function destroy(Request $request, Response $response, array $args): Response
     {
         $order = $this->orders->findById((int) $args['id']);
+
+        // The invoice lives in the order's log; deleting the order would destroy
+        // a document that has to be retained (e.g. § 14b UStG, § 147 AO).
+        if ($order !== null && $this->hasIssuedInvoice($order)) {
+            $this->session->flash('error', $this->translator->get('Orders with an issued invoice cannot be deleted. Cancel the order instead.'));
+            return $response->withHeader('Location', admin_url('/orders/' . $args['id']))->withStatus(302);
+        }
 
         // A paid/processed order carries side effects (decremented stock,
         // total_sold). Reverse them before the rows disappear. The reversal
@@ -905,6 +981,14 @@ final class OrderController
         $this->searchCache?->bump('order_search');
         $this->session->flash('success', $this->translator->get('Order deleted.'));
         return $response->withHeader('Location', admin_url('/orders'))->withStatus(302);
+    }
+
+    private function hasIssuedInvoice(Order $order): bool
+    {
+        $orderId = (int) $order->getId();
+
+        return $this->extractAllInvoiceVersions($this->orderLogs->findByOrderId($orderId)) !== []
+            || ($this->invoices?->findByOrderId($orderId) ?? [])                           !== [];
     }
 
     public function addNote(Request $request, Response $response, array $args): Response
@@ -1049,6 +1133,7 @@ final class OrderController
     {
         $manuals             = [];
         $variationsByProduct = [];
+        $productsById        = [];
         foreach ($order->getItems() as $item) {
             $productId   = (int) ($item['product_id'] ?? 0);
             $variationId = (int) ($item['variation_id'] ?? 0);
@@ -1056,7 +1141,7 @@ final class OrderController
             if ($productId <= 0 || array_key_exists($key, $manuals)) {
                 continue;
             }
-            $product = $this->products->findById($productId);
+            $product = $productsById[$productId] ??= $this->products->findById($productId);
             if ($product === null) {
                 continue;
             }
@@ -1100,7 +1185,7 @@ final class OrderController
 
         $hasShippableItems = false;
         foreach ($order->getItems() as $item) {
-            $product = $this->products->findById((int) ($item['product_id'] ?? 0));
+            $product = $productsById[(int) ($item['product_id'] ?? 0)] ?? null;
             if ($product !== null && !$product->isDigital()) {
                 $hasShippableItems = true;
                 break;
@@ -1271,7 +1356,7 @@ final class OrderController
         $body  = (array) $request->getParsedBody();
         $value = trim((string) ($body['delivered_at'] ?? ''));
 
-        if ($value !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $value) !== 1) {
+        if ($value !== '' && !self::isIsoDate($value)) {
             $this->session->flash('error', $this->translator->get('Enter a valid delivery date.'));
             return $response->withHeader('Location', admin_url('/orders/' . $args['id']))->withStatus(302);
         }
@@ -1478,6 +1563,9 @@ final class OrderController
             $invoice = new Invoice($snapshot['invoice_number'], (int) $order->getId(), $order->getOrderNumber());
             $invoice->setSeries($this->invoiceNumberPrefix());
             $invoice->setRevision($revision);
+            if ((int) ($previous['snapshot']['invoice_id'] ?? 0) > 0) {
+                $invoice->corrects((int) $previous['snapshot']['invoice_id']);
+            }
             $invoice->setCurrency($order->getCurrency());
             $invoice->setTotal((float) ($snapshot['total'] ?? $order->getTotal()));
             $invoice->setTax((float) ($snapshot['tax'] ?? $order->getTax()));
@@ -1637,7 +1725,8 @@ final class OrderController
             $this->resolveInvoiceVersion($versions, (int) ($request->getQueryParams()['log'] ?? 0))['snapshot'],
             $order,
         );
-        $xml = $this->renderInvoiceXml($snapshot, $snapshot['supersedes'] ?? null);
+        $xml = $this->issuedInvoiceXml((string) ($snapshot['invoice_number'] ?? ''))
+            ?? $this->renderInvoiceXml($snapshot, $this->previousInvoiceNumber($snapshot));
 
         if ($xml === null) {
             $this->session->flash('error', $this->translator->get('Could not generate the e-invoice XML.'));
@@ -1734,6 +1823,15 @@ final class OrderController
         return (string) ($this->settings->get('invoice_einvoicing_enabled', '0') ?? '0') === '1';
     }
 
+    /** The document frozen at issue time; later code or settings must not alter it. */
+    private function issuedInvoiceXml(string $invoiceNumber): ?string
+    {
+        $invoice = $invoiceNumber !== '' ? $this->invoices?->findByInvoiceNumber($invoiceNumber) : null;
+        $xml     = (string) $invoice?->getXml();
+
+        return $xml !== '' && hash_equals((string) $invoice?->getHash(), hash('sha256', $xml)) ? $xml : null;
+    }
+
     /** @param array<string, mixed> $snapshot */
     private function renderInvoiceXml(array $snapshot, ?string $precedingNumber): ?string
     {
@@ -1772,10 +1870,10 @@ final class OrderController
 
         $body     = (array) $request->getParsedBody();
         $query    = $request->getQueryParams();
-        $snapshot = $this->enrichInvoiceSnapshot(
-            $this->resolveInvoiceVersion($versions, (int) ($body['log'] ?? $query['log'] ?? 0))['snapshot'],
-            $order,
-        );
+        $resolved = $this->resolveInvoiceVersion($versions, (int) ($body['log'] ?? $query['log'] ?? 0));
+        $snapshot = $this->enrichInvoiceSnapshot($resolved['snapshot'], $order);
+        $latest   = end($versions);
+        $isLatest = $resolved['log_id'] === $latest['log_id'];
 
         $email = (string) ($snapshot['billing']['email'] ?? '');
         if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
@@ -1796,8 +1894,8 @@ final class OrderController
                         'order'          => $order,
                         'invoice'        => $snapshot,
                         'logo_data_uri'  => $this->invoiceLogoDataUri(),
-                        'is_latest'      => true,
-                        'latest_invoice' => null,
+                        'is_latest'      => $isLatest,
+                        'latest_invoice' => $isLatest ? null : $latest['snapshot'],
                         'prev_number'    => $this->previousInvoiceNumber($snapshot),
                     ]);
                 } finally {
@@ -1822,8 +1920,8 @@ final class OrderController
                 [
                     'order'          => $order,
                     'invoice'        => $snapshot,
-                    'is_latest'      => true,
-                    'latest_invoice' => null,
+                    'is_latest'      => $isLatest,
+                    'latest_invoice' => $isLatest ? null : $latest['snapshot'],
                     'prev_number'    => $this->previousInvoiceNumber($snapshot),
                 ],
                 null,
@@ -1891,7 +1989,7 @@ final class OrderController
             }
 
             $note = (string) ($log->getNote() ?? '');
-            if ($note !== '' && preg_match('/Refund ID:\s*([A-Za-z0-9_\-]+)/', $note, $m) === 1) {
+            if ($note !== '' && preg_match(self::REFUND_ID_PATTERN, $note, $m) === 1) {
                 return $m[1];
             }
         }
@@ -2061,6 +2159,9 @@ final class OrderController
             ],
             'vat_breakdown'   => (new InvoiceVatBreakdown())->build($order, $taxRate),
             'billing'         => $order->getBilling(),
+            'shipping_to'     => $order->getShippingAddress(),
+            'payment_method'  => (string) ($order->getPaymentMethod() ?? ''),
+            'paid_at'         => $order->getPaidAt()?->format('Y-m-d H:i:s'),
             'reverse_charge'  => ((string) ($order->getBilling()['reverse_charge'] ?? '') === '1'),
             'vat_exempted'    => (float) ($order->getBilling()['vat_exempted'] ?? 0),
             'items'           => $order->getItems(),
@@ -2184,12 +2285,12 @@ final class OrderController
                 continue;
             }
             $note = (string) ($log->getNote() ?? '');
-            if (preg_match('/Amount:\s*([0-9]+(?:\.[0-9]{1,2})?)\s+([A-Z]{3})/', $note, $amountMatch) !== 1) {
+            if (preg_match('/:\s*([0-9]+(?:\.[0-9]{1,2})?)\s+([A-Z]{3})/', $note, $amountMatch) !== 1) {
                 continue;
             }
 
             $refundId = null;
-            if (preg_match('/Refund ID:\s*([A-Za-z0-9_\-]+)/', $note, $refundIdMatch) === 1) {
+            if (preg_match(self::REFUND_ID_PATTERN, $note, $refundIdMatch) === 1) {
                 $refundId = $refundIdMatch[1];
             }
 
@@ -2304,8 +2405,12 @@ final class OrderController
             'status'     => $status,
             'coupon'     => $coupon,
             'withdrawal' => $withdrawal,
-            'sort'       => $pagination->sortBy  ?? '',
-            'dir'        => $pagination->sortDir ?? 'desc',
+            'from'       => $filters['from']       ?? '',
+            'to'         => $filters['to']         ?? '',
+            'product'    => $filters['product_id'] ?? '',
+            'business'   => $filters['business']   ?? '',
+            'sort'       => $pagination->sortBy    ?? '',
+            'dir'        => $pagination->sortDir   ?? 'desc',
             'page'       => $pagination->page,
             'perPage'    => $pagination->perPage,
         ];

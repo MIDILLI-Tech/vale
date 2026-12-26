@@ -26,7 +26,7 @@
         <p class="mt-1 text-sm text-green-800 dark:text-green-300">{{ __('Order') }}: <span class="font-mono">#{{ withdrawal.orderNumber }}</span></p>
         {% endif %}
         {% if withdrawal.deadlineAt %}
-        <p class="mt-1 text-sm text-green-800 dark:text-green-300">{{ __('Withdrawal period ended on :date', {':date': withdrawal.deadlineAt|date('d M Y')}) }}</p>
+        <p class="mt-1 text-sm text-green-800 dark:text-green-300">{{ __('Withdrawal period: until :date', {':date': withdrawal.deadlineAt|date('d M Y')}) }}</p>
         {% endif %}
     </div>
     <div class="mt-6 rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-6 text-sm text-gray-600 dark:text-gray-400 space-y-2">

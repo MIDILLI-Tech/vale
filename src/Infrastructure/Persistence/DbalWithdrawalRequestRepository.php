@@ -169,7 +169,9 @@ final class DbalWithdrawalRequestRepository implements WithdrawalRequestReposito
         ];
 
         if ($request->isNew()) {
-            $data['created_at'] = date('Y-m-d H:i:s');
+            // The confirmation states when the declaration was received.
+            $request->setCreatedAt(new DateTimeImmutable());
+            $data['created_at'] = $request->getCreatedAt()?->format('Y-m-d H:i:s');
             $this->db->insert(VL_DB_PREFIX . 'withdrawal_requests', $data);
             $request->setId((int) $this->db->lastInsertId());
 
@@ -181,12 +183,13 @@ final class DbalWithdrawalRequestRepository implements WithdrawalRequestReposito
         return $request;
     }
 
+    /** An undecided declaration is still an open legal claim and is kept. */
     public function deleteOlderThan(DateTimeImmutable $before): int
     {
         return (int) $this->db->executeStatement(
-            'DELETE FROM ' . VL_DB_PREFIX . 'withdrawal_requests' . ' WHERE created_at < ?',
-            [$before->format('Y-m-d H:i:s')],
-            [ParameterType::STRING],
+            'DELETE FROM ' . VL_DB_PREFIX . 'withdrawal_requests' . ' WHERE created_at < ? AND status <> ?',
+            [$before->format('Y-m-d H:i:s'), WithdrawalRequest::STATUS_PENDING],
+            [ParameterType::STRING, ParameterType::STRING],
         );
     }
 

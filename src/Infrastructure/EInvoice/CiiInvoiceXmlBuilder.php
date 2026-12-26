@@ -32,6 +32,7 @@ final class CiiInvoiceXmlBuilder
             . '<ram:ID>' . self::esc($invoice->invoiceNumber) . '</ram:ID>'
             . '<ram:TypeCode>' . self::esc($invoice->invoiceTypeCode) . '</ram:TypeCode>'
             . '<ram:IssueDateTime><udt:DateTimeString format="102">' . self::date($invoice->issueDate) . '</udt:DateTimeString></ram:IssueDateTime>'
+            . ($invoice->note !== '' ? '<ram:IncludedNote>' . self::optional('Content', $invoice->note) . '</ram:IncludedNote>' : '')
             . '</rsm:ExchangedDocument>';
 
         $xml[] = '<rsm:SupplyChainTradeTransaction>';
@@ -41,11 +42,11 @@ final class CiiInvoiceXmlBuilder
                 . '<ram:AssociatedDocumentLineDocument><ram:LineID>' . ($index + 1) . '</ram:LineID></ram:AssociatedDocumentLineDocument>'
                 . '<ram:SpecifiedTradeProduct><ram:Name>' . self::esc($line['name']) . '</ram:Name></ram:SpecifiedTradeProduct>'
                 . '<ram:SpecifiedLineTradeAgreement>'
-                . '<ram:NetPriceProductTradePrice><ram:ChargeAmount>' . self::money($line['unit_price'], 4) . '</ram:ChargeAmount></ram:NetPriceProductTradePrice>'
+                . '<ram:NetPriceProductTradePrice><ram:ChargeAmount>' . XmlText::unitPrice($line['unit_price']) . '</ram:ChargeAmount></ram:NetPriceProductTradePrice>'
                 . '</ram:SpecifiedLineTradeAgreement>'
                 . '<ram:SpecifiedLineTradeDelivery><ram:BilledQuantity unitCode="' . self::esc($line['unit_code']) . '">' . self::quantity($line['quantity']) . '</ram:BilledQuantity></ram:SpecifiedLineTradeDelivery>'
                 . '<ram:SpecifiedLineTradeSettlement>'
-                . self::lineTax($line['vat_category'], $line['vat_rate'], $invoice->vatExemptionReason)
+                . self::categoryTax('ApplicableTradeTax', $line['vat_category'], $line['vat_rate'])
                 . '<ram:SpecifiedTradeSettlementLineMonetarySummation><ram:LineTotalAmount>' . self::money($line['net_amount']) . '</ram:LineTotalAmount></ram:SpecifiedTradeSettlementLineMonetarySummation>'
                 . '</ram:SpecifiedLineTradeSettlement>'
                 . '</ram:IncludedSupplyChainTradeLineItem>';
@@ -53,28 +54,55 @@ final class CiiInvoiceXmlBuilder
 
         $xml[] = '<ram:ApplicableHeaderTradeAgreement>'
             . '<ram:BuyerReference>' . self::esc($invoice->buyerReference) . '</ram:BuyerReference>'
-            . self::party('SellerTradeParty', $invoice->seller)
-            . self::party('BuyerTradeParty', $invoice->buyer)
+            . self::party('SellerTradeParty', $invoice->seller, true)
+            . self::party('BuyerTradeParty', $invoice->buyer, false)
             . ($invoice->orderReference !== null && $invoice->orderReference !== ''
                 ? '<ram:BuyerOrderReferencedDocument><ram:IssuerAssignedID>' . self::esc($invoice->orderReference) . '</ram:IssuerAssignedID></ram:BuyerOrderReferencedDocument>'
                 : '')
             . '</ram:ApplicableHeaderTradeAgreement>';
 
-        $xml[] = '<ram:ApplicableHeaderTradeDelivery/>';
+        $xml[] = '<ram:ApplicableHeaderTradeDelivery>'
+            . ($invoice->deliverTo !== null
+                ? '<ram:ShipToTradeParty>' . self::address($invoice->deliverTo) . '</ram:ShipToTradeParty>'
+                : '')
+            . ($invoice->deliveryDate !== null
+                ? '<ram:ActualDeliverySupplyChainEvent><ram:OccurrenceDateTime><udt:DateTimeString format="102">'
+                    . self::date($invoice->deliveryDate)
+                    . '</udt:DateTimeString></ram:OccurrenceDateTime></ram:ActualDeliverySupplyChainEvent>'
+                : '')
+            . '</ram:ApplicableHeaderTradeDelivery>';
 
         $xml[] = '<ram:ApplicableHeaderTradeSettlement>'
-            . '<ram:InvoiceCurrencyCode>' . self::esc($currency) . '</ram:InvoiceCurrencyCode>';
+            . '<ram:InvoiceCurrencyCode>' . self::esc($currency) . '</ram:InvoiceCurrencyCode>'
+            . '<ram:SpecifiedTradeSettlementPaymentMeans>'
+            . '<ram:TypeCode>' . self::esc($invoice->paymentMeansCode) . '</ram:TypeCode>'
+            . ($invoice->paymentMeansCode === '30'
+                ? '<ram:PayeePartyCreditorFinancialAccount><ram:IBANID>' . self::esc($invoice->seller['iban']) . '</ram:IBANID></ram:PayeePartyCreditorFinancialAccount>'
+                : '')
+            . '</ram:SpecifiedTradeSettlementPaymentMeans>';
         foreach ($invoice->taxSubtotals as $subtotal) {
-            $xml[] = '<ram:ApplicableTradeTax>'
+            // BR-Z-10: a zero rated row must not state an exemption reason.
+            $exempt = !in_array($subtotal['category'], ['S', 'Z'], true);
+            $xml[]  = '<ram:ApplicableTradeTax>'
                 . '<ram:CalculatedAmount>' . self::money($subtotal['tax_amount']) . '</ram:CalculatedAmount>'
                 . '<ram:TypeCode>VAT</ram:TypeCode>'
-                . ($subtotal['category'] !== 'S' && $invoice->vatExemptionReason !== null
-                    ? '<ram:ExemptionReason>' . self::esc($invoice->vatExemptionReason) . '</ram:ExemptionReason>'
-                    : '')
+                . ($exempt ? self::optional('ExemptionReason', $invoice->vatExemptionReason ?? '') : '')
                 . '<ram:BasisAmount>' . self::money($subtotal['taxable_amount']) . '</ram:BasisAmount>'
                 . '<ram:CategoryCode>' . self::esc($subtotal['category']) . '</ram:CategoryCode>'
+                . ($exempt ? self::optional('ExemptionReasonCode', $invoice->vatExemptionCode ?? '') : '')
                 . '<ram:RateApplicablePercent>' . self::percent($subtotal['rate']) . '</ram:RateApplicablePercent>'
                 . '</ram:ApplicableTradeTax>';
+        }
+        foreach ($invoice->allowanceCharges as $entry) {
+            $xml[] = '<ram:SpecifiedTradeAllowanceCharge>'
+                . '<ram:ChargeIndicator><udt:Indicator>' . ($entry['is_charge'] ? 'true' : 'false') . '</udt:Indicator></ram:ChargeIndicator>'
+                . '<ram:ActualAmount>' . self::money($entry['amount']) . '</ram:ActualAmount>'
+                . '<ram:Reason>' . self::esc($entry['reason']) . '</ram:Reason>'
+                . self::categoryTax('CategoryTradeTax', $entry['category'], $entry['rate'])
+                . '</ram:SpecifiedTradeAllowanceCharge>';
+        }
+        if ($invoice->paymentTerms !== null) {
+            $xml[] = '<ram:SpecifiedTradePaymentTerms>' . self::optional('Description', $invoice->paymentTerms) . '</ram:SpecifiedTradePaymentTerms>';
         }
         $xml[] = '<ram:SpecifiedTradeSettlementHeaderMonetarySummation>'
             . '<ram:LineTotalAmount>' . self::money($invoice->totals['line_total']) . '</ram:LineTotalAmount>'
@@ -83,8 +111,14 @@ final class CiiInvoiceXmlBuilder
             . '<ram:TaxBasisTotalAmount>' . self::money($invoice->totals['tax_exclusive']) . '</ram:TaxBasisTotalAmount>'
             . '<ram:TaxTotalAmount currencyID="' . self::esc($currency) . '">' . self::money($invoice->totals['tax_total']) . '</ram:TaxTotalAmount>'
             . '<ram:GrandTotalAmount>' . self::money($invoice->totals['tax_inclusive']) . '</ram:GrandTotalAmount>'
+            . ($invoice->totals['prepaid'] > 0
+                ? '<ram:TotalPrepaidAmount>' . self::money($invoice->totals['prepaid']) . '</ram:TotalPrepaidAmount>'
+                : '')
             . '<ram:DuePayableAmount>' . self::money($invoice->totals['payable']) . '</ram:DuePayableAmount>'
             . '</ram:SpecifiedTradeSettlementHeaderMonetarySummation>'
+            . ($invoice->precedingInvoiceNumber !== null && $invoice->precedingInvoiceNumber !== ''
+                ? '<ram:InvoiceReferencedDocument><ram:IssuerAssignedID>' . self::esc($invoice->precedingInvoiceNumber) . '</ram:IssuerAssignedID></ram:InvoiceReferencedDocument>'
+                : '')
             . '</ram:ApplicableHeaderTradeSettlement>';
 
         $xml[] = '</rsm:SupplyChainTradeTransaction>';
@@ -94,17 +128,27 @@ final class CiiInvoiceXmlBuilder
     }
 
     /** @param array<string, string> $party */
-    private static function party(string $element, array $party): string
+    private static function party(string $element, array $party, bool $isSeller): string
     {
-        $xml  = '<ram:' . $element . '>'
-            . '<ram:Name>' . self::esc($party['name']) . '</ram:Name>'
-            . '<ram:PostalTradeAddress>'
-            . '<ram:PostcodeCode>' . self::esc($party['postcode']) . '</ram:PostcodeCode>'
-            . '<ram:LineOne>' . self::esc($party['line1']) . '</ram:LineOne>'
-            . '<ram:LineTwo>' . self::esc($party['line2']) . '</ram:LineTwo>'
-            . '<ram:CityName>' . self::esc($party['city']) . '</ram:CityName>'
-            . '<ram:CountryID>' . self::esc($party['country']) . '</ram:CountryID>'
-            . '</ram:PostalTradeAddress>';
+        $xml = '<ram:' . $element . '>';
+        // BR-CO-26: a seller without a VAT ID needs another identifier (BT-29).
+        if ($isSeller && $party['vat_id'] === '') {
+            $xml .= self::optional('ID', $party['tax_id']);
+        }
+        $xml .= '<ram:Name>' . self::esc($party['name']) . '</ram:Name>';
+
+        if ($isSeller && ($party['email'] !== '' || $party['phone'] !== '')) {
+            $xml .= '<ram:DefinedTradeContact><ram:PersonName>' . self::esc($party['name']) . '</ram:PersonName>'
+                . ($party['phone'] !== ''
+                    ? '<ram:TelephoneUniversalCommunication><ram:CompleteNumber>' . self::esc($party['phone']) . '</ram:CompleteNumber></ram:TelephoneUniversalCommunication>'
+                    : '')
+                . ($party['email'] !== ''
+                    ? '<ram:EmailURIUniversalCommunication><ram:URIID>' . self::esc($party['email']) . '</ram:URIID></ram:EmailURIUniversalCommunication>'
+                    : '')
+                . '</ram:DefinedTradeContact>';
+        }
+
+        $xml .= self::address($party);
 
         // CII sequences the party children: URIUniversalCommunication comes
         // before SpecifiedTaxRegistration, and the XSD rejects any other order.
@@ -114,29 +158,41 @@ final class CiiInvoiceXmlBuilder
 
         if ($party['vat_id'] !== '') {
             $xml .= '<ram:SpecifiedTaxRegistration><ram:ID schemeID="VA">' . self::esc($party['vat_id']) . '</ram:ID></ram:SpecifiedTaxRegistration>';
-        } elseif ($party['tax_id'] !== '') {
+        } elseif ($isSeller && $party['tax_id'] !== '') {
             $xml .= '<ram:SpecifiedTaxRegistration><ram:ID schemeID="FC">' . self::esc($party['tax_id']) . '</ram:ID></ram:SpecifiedTaxRegistration>';
         }
 
         return $xml . '</ram:' . $element . '>';
     }
 
-    private static function lineTax(string $category, float $rate, ?string $exemptionReason): string
+    /** @param array<string, string> $address */
+    private static function address(array $address): string
     {
-        $xml = '<ram:ApplicableTradeTax><ram:TypeCode>VAT</ram:TypeCode>';
-        if ($category !== 'S' && $exemptionReason !== null && $exemptionReason !== '') {
-            $xml .= '<ram:ExemptionReason>' . self::esc($exemptionReason) . '</ram:ExemptionReason>';
-        }
+        return '<ram:PostalTradeAddress>'
+            . self::optional('PostcodeCode', $address['postcode'])
+            . self::optional('LineOne', $address['line1'])
+            . self::optional('LineTwo', $address['line2'])
+            . self::optional('CityName', $address['city'])
+            . self::optional('CountryID', $address['country'])
+            . '</ram:PostalTradeAddress>';
+    }
 
-        return $xml
+    private static function categoryTax(string $element, string $category, float $rate): string
+    {
+        return '<ram:' . $element . '><ram:TypeCode>VAT</ram:TypeCode>'
             . '<ram:CategoryCode>' . self::esc($category) . '</ram:CategoryCode>'
             . '<ram:RateApplicablePercent>' . self::percent($rate) . '</ram:RateApplicablePercent>'
-            . '</ram:ApplicableTradeTax>';
+            . '</ram:' . $element . '>';
+    }
+
+    private static function optional(string $element, string $value): string
+    {
+        return $value === '' ? '' : '<ram:' . $element . '>' . self::esc($value) . '</ram:' . $element . '>';
     }
 
     private static function esc(string $value): string
     {
-        return htmlspecialchars($value, ENT_QUOTES | ENT_XML1, 'UTF-8');
+        return XmlText::escape($value);
     }
 
     private static function date(string $isoDate): string
@@ -144,9 +200,9 @@ final class CiiInvoiceXmlBuilder
         return str_replace('-', '', substr($isoDate, 0, 10));
     }
 
-    private static function money(float $value, int $decimals = 2): string
+    private static function money(float $value): string
     {
-        return number_format($value, $decimals, '.', '');
+        return number_format($value, 2, '.', '');
     }
 
     private static function quantity(float $value): string

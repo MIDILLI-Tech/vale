@@ -37,7 +37,12 @@ final class WithdrawalController
 
         $query = $request->getQueryParams();
 
+        // The period reveals payment and delivery dates, so the order number
+        // alone is not enough to see it.
         $order = $this->service->resolveOrder(['order_number' => (string) ($query['order'] ?? '')]);
+        if (!$this->service->belongsTo($order, (string) ($query['email'] ?? ''))) {
+            $order = null;
+        }
 
         return $this->render($response, [
             'success'    => false,
@@ -148,9 +153,8 @@ final class WithdrawalController
     private function prefillName(?Order $order, string $email): string
     {
         $billing = $order?->getBilling() ?? [];
-        $email   = mb_strtolower(trim($email));
 
-        if ($order === null || $email === '' || mb_strtolower(trim((string) ($billing['email'] ?? ''))) !== $email) {
+        if (!$this->service->belongsTo($order, $email)) {
             return '';
         }
 

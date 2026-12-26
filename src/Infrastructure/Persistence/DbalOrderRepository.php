@@ -10,10 +10,11 @@ use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\ParameterType;
 use ValeApp\Domain\Shared\ValueObject\Pagination;
 use ValeApp\Domain\Shop\Entity\Order;
+use ValeApp\Domain\Shop\Port\OrderPaymentClaimInterface;
 use ValeApp\Domain\Shop\Repository\OrderRepositoryInterface;
 use ValeApp\Infrastructure\Security\Encrypter;
 
-final class DbalOrderRepository implements OrderRepositoryInterface
+final class DbalOrderRepository implements OrderRepositoryInterface, OrderPaymentClaimInterface
 {
     /**
      * Free-text PII fields inside the billing/shipping JSON that are encrypted
@@ -138,31 +139,6 @@ final class DbalOrderRepository implements OrderRepositoryInterface
         if ($order->getId() === null) {
             $data['created_at'] = $now;
             $this->insertNewOrder($order, $data);
-
-            // Persist order items on first save
-            foreach ($order->getItems() as $item) {
-                $this->db->insert(VL_DB_PREFIX . 'order_items', [
-                    'order_id'        => $order->getId(),
-                    'product_id'      => $item['product_id']     ?? null,
-                    'variation_id'    => $item['variation_id']   ?? null,
-                    'name'            => $item['name']           ?? '',
-                    'sku'             => $item['sku']            ?? null,
-                    'batch_number'    => $item['batch_number']   ?? null,
-                    'warranty_months' => isset($item['warranty_months']) && $item['warranty_months'] !== null
-                        ? (int) $item['warranty_months'] : null,
-                    'quantity'       => $item['qty']            ?? 1,
-                    'price'          => $item['price']          ?? 0,
-                    'tax_rate'       => isset($item['tax_rate']) && $item['tax_rate'] !== null
-                        ? (float) $item['tax_rate']
-                        : null,
-                    'tax_amount'     => isset($item['tax_amount']) && $item['tax_amount'] !== null
-                        ? (float) $item['tax_amount']
-                        : null,
-                    'subtotal'       => $item['subtotal']       ?? 0,
-                    'total'          => $item['subtotal']       ?? 0,
-                    'variation_data' => $item['variation_data'] ?? null,
-                ]);
-            }
         } else {
             $this->db->update(VL_DB_PREFIX . 'orders', $data, ['id' => $order->getId()]);
         }
@@ -181,8 +157,16 @@ final class DbalOrderRepository implements OrderRepositoryInterface
     {
         for ($attempt = 1;; $attempt++) {
             try {
-                $this->db->insert(VL_DB_PREFIX . 'orders', $data);
-                $order->setId((int) $this->db->lastInsertId());
+                // Order and items belong together: a failing item must not
+                // leave a payable order without its lines behind.
+                $orderId = (int) $this->db->transactional(function () use ($order, $data): int {
+                    $this->db->insert(VL_DB_PREFIX . 'orders', $data);
+                    $orderId = (int) $this->db->lastInsertId();
+                    $this->insertOrderItems($orderId, $order->getItems());
+
+                    return $orderId;
+                });
+                $order->setId($orderId);
 
                 return;
             } catch (UniqueConstraintViolationException $e) {
@@ -193,6 +177,34 @@ final class DbalOrderRepository implements OrderRepositoryInterface
                 $order->setOrderNumber($this->generateOrderNumber());
                 $data['order_number'] = $order->getOrderNumber();
             }
+        }
+    }
+
+    /** @param array<int, array<string, mixed>> $items */
+    private function insertOrderItems(int $orderId, array $items): void
+    {
+        foreach ($items as $item) {
+            $this->db->insert(VL_DB_PREFIX . 'order_items', [
+                'order_id'        => $orderId,
+                'product_id'      => $item['product_id']     ?? null,
+                'variation_id'    => $item['variation_id']   ?? null,
+                'name'            => $item['name']           ?? '',
+                'sku'             => $item['sku']            ?? null,
+                'batch_number'    => $item['batch_number']   ?? null,
+                'warranty_months' => isset($item['warranty_months']) && $item['warranty_months'] !== null
+                    ? (int) $item['warranty_months'] : null,
+                'quantity'       => $item['qty']            ?? 1,
+                'price'          => $item['price']          ?? 0,
+                'tax_rate'       => isset($item['tax_rate']) && $item['tax_rate'] !== null
+                    ? (float) $item['tax_rate']
+                    : null,
+                'tax_amount'     => isset($item['tax_amount']) && $item['tax_amount'] !== null
+                    ? (float) $item['tax_amount']
+                    : null,
+                'subtotal'       => $item['subtotal']       ?? 0,
+                'total'          => $item['subtotal']       ?? 0,
+                'variation_data' => $item['variation_data'] ?? null,
+            ]);
         }
     }
 
@@ -226,8 +238,8 @@ final class DbalOrderRepository implements OrderRepositoryInterface
     public function claimInventoryProcessing(int $orderId): bool
     {
         $affected = $this->db->executeStatement(
-            'UPDATE ' . VL_DB_PREFIX . 'orders SET inventory_processed = 1, inventory_restored = 0'
-            . ' WHERE id = ? AND (inventory_processed IS NULL OR inventory_processed = 0)',
+            'UPDATE ' . VL_DB_PREFIX . 'orders SET inventory_processed = TRUE, inventory_restored = FALSE'
+            . ' WHERE id = ? AND (inventory_processed IS NULL OR inventory_processed = FALSE)',
             [$orderId],
             [ParameterType::INTEGER],
         );
@@ -237,8 +249,8 @@ final class DbalOrderRepository implements OrderRepositoryInterface
     public function claimInventoryRestored(int $orderId): bool
     {
         $affected = $this->db->executeStatement(
-            'UPDATE ' . VL_DB_PREFIX . 'orders SET inventory_restored = 1, inventory_processed = 0'
-            . ' WHERE id = ? AND (inventory_restored IS NULL OR inventory_restored = 0)',
+            'UPDATE ' . VL_DB_PREFIX . 'orders SET inventory_restored = TRUE, inventory_processed = FALSE'
+            . ' WHERE id = ? AND (inventory_restored IS NULL OR inventory_restored = FALSE)',
             [$orderId],
             [ParameterType::INTEGER],
         );
@@ -248,8 +260,8 @@ final class DbalOrderRepository implements OrderRepositoryInterface
     public function claimCouponReturn(int $orderId): bool
     {
         $affected = $this->db->executeStatement(
-            'UPDATE ' . VL_DB_PREFIX . 'orders SET coupon_returned = 1'
-            . ' WHERE id = ? AND (coupon_returned IS NULL OR coupon_returned = 0)',
+            'UPDATE ' . VL_DB_PREFIX . 'orders SET coupon_returned = TRUE'
+            . ' WHERE id = ? AND (coupon_returned IS NULL OR coupon_returned = FALSE)',
             [$orderId],
             [ParameterType::INTEGER],
         );
@@ -259,19 +271,55 @@ final class DbalOrderRepository implements OrderRepositoryInterface
     public function resetCouponReturn(int $orderId): void
     {
         $this->db->executeStatement(
-            'UPDATE ' . VL_DB_PREFIX . 'orders SET coupon_returned = 0 WHERE id = ?',
+            'UPDATE ' . VL_DB_PREFIX . 'orders SET coupon_returned = FALSE WHERE id = ?',
             [$orderId],
             [ParameterType::INTEGER],
         );
     }
 
+    public function claimPayment(int $orderId, string $newStatus, string $transactionId, array $payableStatuses): bool
+    {
+        $now      = (new \DateTimeImmutable())->format('Y-m-d H:i:s');
+        $affected = $this->db->executeStatement(
+            'UPDATE ' . VL_DB_PREFIX . 'orders SET status = ?, transaction_id = ?, paid_at = ?, updated_at = ?'
+            . ' WHERE id = ? AND status IN (?)',
+            [$newStatus, $transactionId !== '' ? $transactionId : null, $now, $now, $orderId, $payableStatuses],
+            [
+                ParameterType::STRING,
+                ParameterType::STRING,
+                ParameterType::STRING,
+                ParameterType::STRING,
+                ParameterType::INTEGER,
+                ArrayParameterType::STRING,
+            ],
+        );
+
+        return $affected > 0;
+    }
+
+    public function claimPaymentFailure(int $orderId): bool
+    {
+        $affected = $this->db->executeStatement(
+            'UPDATE ' . VL_DB_PREFIX . "orders SET status = 'failed', updated_at = ? WHERE id = ? AND status = 'pending'",
+            [(new \DateTimeImmutable())->format('Y-m-d H:i:s'), $orderId],
+            [ParameterType::STRING, ParameterType::INTEGER],
+        );
+
+        return $affected > 0;
+    }
+
+    /** LIKE pattern (escape character "!") matching the billing JSON of one email address. */
+    private static function billingEmailPattern(string $email): string
+    {
+        return '%"email":"' . str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $email) . '"%';
+    }
+
     public function hasPaidOrdersByEmail(string $email, ?int $excludeOrderId = null): bool
     {
-        $escaped = str_replace(['%', '_'], ['\\%', '\\_'], $email);
-        $sql     = 'SELECT COUNT(*) FROM ' . VL_DB_PREFIX . 'orders'
-            . ' WHERE LOWER(billing) LIKE LOWER(?)'
-            . ' AND status NOT IN (\'pending\', \'cancelled\', \'refunded\', \'refund_requested\', \'refund_rejected\')';
-        $params = ['%"email":"' . $escaped . '"%'];
+        $sql = 'SELECT COUNT(*) FROM ' . VL_DB_PREFIX . 'orders'
+            . " WHERE LOWER(billing) LIKE LOWER(?) ESCAPE '!'"
+            . ' AND status NOT IN (\'pending\', \'failed\', \'cancelled\', \'refunded\', \'refund_requested\', \'refund_rejected\')';
+        $params = [self::billingEmailPattern($email)];
         $types  = [ParameterType::STRING];
 
         if ($excludeOrderId !== null) {
@@ -285,13 +333,12 @@ final class DbalOrderRepository implements OrderRepositoryInterface
 
     public function hasPurchasedProduct(string $email, int $productId): bool
     {
-        $escaped = str_replace(['%', '_'], ['\\%', '\\_'], $email);
-        $count   = (int) $this->db->fetchOne(
+        $count = (int) $this->db->fetchOne(
             'SELECT COUNT(*) FROM ' . VL_DB_PREFIX . 'orders' . ' o'
             . ' INNER JOIN ' . VL_DB_PREFIX . 'order_items' . ' oi ON oi.order_id = o.id'
-            . ' WHERE LOWER(o.billing) LIKE LOWER(?) AND oi.product_id = ?'
-            . ' AND o.status NOT IN (\'cancelled\', \'refunded\')',
-            ['%"email":"' . $escaped . '"%', $productId],
+            . " WHERE LOWER(o.billing) LIKE LOWER(?) ESCAPE '!' AND oi.product_id = ?"
+            . ' AND o.status NOT IN (\'pending\', \'failed\', \'cancelled\', \'refunded\')',
+            [self::billingEmailPattern($email), $productId],
             [ParameterType::STRING, ParameterType::INTEGER],
         );
         return $count > 0;
@@ -401,6 +448,8 @@ final class DbalOrderRepository implements OrderRepositoryInterface
                 $row['variation_data'] = [];
             }
         }
+        unset($row);
+
         $map = [];
         foreach ($rows as $row) {
             $map[(int) $row['order_id']][] = $row;
@@ -417,14 +466,7 @@ final class DbalOrderRepository implements OrderRepositoryInterface
             . ' ORDER BY o.id DESC LIMIT ? OFFSET ?';
         $rows = $this->db->fetchAllAssociative($sql, [$userId, $limit, $offset], [ParameterType::INTEGER, ParameterType::INTEGER, ParameterType::INTEGER]);
 
-        if (empty($rows)) {
-            return [];
-        }
-
-        return array_map(fn (array $row) => Order::fromRow(
-            $this->decryptAddressRow($row),
-            $this->fetchItems((int) $row['id']),
-        ), $rows);
+        return $this->hydrateOrderRows($rows);
     }
 
     public function countByUserId(int $userId, ?string $status = 'completed'): int
@@ -481,7 +523,8 @@ final class DbalOrderRepository implements OrderRepositoryInterface
         $fromDt = $from . ' 00:00:00';
         $toDt   = $to . ' 23:59:59';
 
-        $excluded = ['cancelled', 'refunded', 'refund_requested', 'refund_rejected'];
+        $refunded = ['refunded', 'refund_requested', 'refund_rejected'];
+        $excluded = ['failed', 'cancelled', ...$refunded];
 
         // Summary
         $summary = $this->db->fetchAssociative(
@@ -514,13 +557,13 @@ final class DbalOrderRepository implements OrderRepositoryInterface
         // Monthly breakdown (for income chart + refund chart)
         $monthly = $this->db->fetchAllAssociative(
             "SELECT
-                SUBSTR(created_at, 1, 7) AS month,
+                SUBSTR(CAST(created_at AS CHAR(19)), 1, 7) AS month,
                 COUNT(*) AS orders,
                 COALESCE(SUM(CASE WHEN status NOT IN (?) THEN total ELSE 0 END), 0) AS revenue,
                 COALESCE(SUM(CASE WHEN status IN ('refunded','refund_requested','refund_rejected') THEN total ELSE 0 END), 0) AS refunds
             FROM " . VL_DB_PREFIX . 'orders' . "
             WHERE created_at BETWEEN ? AND ?
-            GROUP BY SUBSTR(created_at, 1, 7)
+            GROUP BY SUBSTR(CAST(created_at AS CHAR(19)), 1, 7)
             ORDER BY month ASC",
             [$excluded, $fromDt, $toDt],
             [ArrayParameterType::STRING, ParameterType::STRING, ParameterType::STRING],
@@ -567,7 +610,7 @@ final class DbalOrderRepository implements OrderRepositoryInterface
               AND payment_method IS NOT NULL
             GROUP BY payment_method
             ORDER BY revenue DESC",
-            [$excluded, $excluded, $fromDt, $toDt],
+            [$excluded, $refunded, $fromDt, $toDt],
             [ArrayParameterType::STRING, ArrayParameterType::STRING, ParameterType::STRING, ParameterType::STRING],
         );
         foreach ($paymentMethods as &$pm) {
@@ -599,14 +642,14 @@ final class DbalOrderRepository implements OrderRepositoryInterface
         // Daily totals for chart (last 30 days or range)
         $daily = $this->db->fetchAllAssociative(
             "SELECT
-                SUBSTR(created_at, 1, 10) AS day,
+                SUBSTR(CAST(created_at AS CHAR(19)), 1, 10) AS day,
                 COALESCE(SUM(CASE WHEN status NOT IN (?) THEN total ELSE 0 END), 0) AS revenue,
                 COALESCE(SUM(CASE WHEN status IN (?) THEN 1 ELSE 0 END), 0) AS refunds
             FROM " . VL_DB_PREFIX . 'orders' . "
             WHERE created_at BETWEEN ? AND ?
-            GROUP BY SUBSTR(created_at, 1, 10)
+            GROUP BY SUBSTR(CAST(created_at AS CHAR(19)), 1, 10)
             ORDER BY day ASC",
-            [$excluded, $excluded, $fromDt, $toDt],
+            [$excluded, $refunded, $fromDt, $toDt],
             [ArrayParameterType::STRING, ArrayParameterType::STRING, ParameterType::STRING, ParameterType::STRING],
         );
         foreach ($daily as &$d) {

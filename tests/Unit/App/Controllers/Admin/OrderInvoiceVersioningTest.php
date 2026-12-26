@@ -91,9 +91,12 @@ final class OrderInvoiceVersioningTest extends TestCase
         ?InvoiceRepositoryInterface $invoices = null,
         ?UblInvoiceXmlBuilder $ublBuilder = null,
         array $settingOverrides = [],
+        ?OrderRepositoryInterface $orders = null,
     ): array {
-        $orders = $this->createStub(OrderRepositoryInterface::class);
-        $orders->method('findById')->willReturn($order);
+        if ($orders === null) {
+            $orders = $this->createStub(OrderRepositoryInterface::class);
+            $orders->method('findById')->willReturn($order);
+        }
 
         $added = new \ArrayObject();
         if ($expectAdd) {
@@ -395,5 +398,103 @@ final class OrderInvoiceVersioningTest extends TestCase
         $body = (string) $response->getBody();
         self::assertStringContainsString('<cbc:ID>INV-ORD-2026-1003</cbc:ID>', $body);
         self::assertNotFalse(simplexml_load_string($body));
+    }
+
+    public function testTheXmlFrozenAtIssueTimeIsServedUnchanged(): void
+    {
+        $frozen  = '<Invoice>frozen</Invoice>';
+        $invoice = new Invoice('INV-ORD-2026-1003', 3, 'ORD-2026-1003');
+        $invoice->setXml($frozen);
+        $invoice->setHash(hash('sha256', $frozen));
+        $invoices = $this->createStub(InvoiceRepositoryInterface::class);
+        $invoices->method('findByInvoiceNumber')->willReturn($invoice);
+
+        $ctx = $this->makeController(
+            $this->makeOrder(),
+            [$this->makeLog(11, 'invoice_issued', $this->baseSnapshot())],
+            false,
+            $invoices,
+            new UblInvoiceXmlBuilder(),
+            ['invoice_einvoicing_enabled' => '1'],
+        );
+        $request  = (new ServerRequestFactory())->createServerRequest('GET', '/admin/orders/3/invoice/xml');
+        $response = $ctx['controller']->downloadXml($request, (new ResponseFactory())->createResponse(), ['id' => '3']);
+
+        self::assertSame($frozen, (string) $response->getBody());
+    }
+
+    public function testACorrectionPointsAtTheInvoiceItReplaces(): void
+    {
+        $saved = new \ArrayObject();
+        $ctx   = $this->makeController(
+            $this->makeOrder(),
+            [$this->makeLog(11, 'invoice_issued', ['invoice_id' => 55, 'number_final' => true] + $this->baseSnapshot())],
+            true,
+            $this->ledger($saved, 'INV-TEST0004'),
+        );
+        $request = (new ServerRequestFactory())->createServerRequest('POST', '/admin/orders/3/invoice/issue');
+        $ctx['controller']->issueInvoice($request, (new ResponseFactory())->createResponse(), ['id' => '3']);
+
+        self::assertSame(55, $saved[0]->getCorrectsInvoiceId());
+    }
+
+    public function testRefundsAreReadFromTranslatedNotes(): void
+    {
+        $refund = static fn (int $id, string $note): OrderLog => OrderLog::fromRow([
+            'id'         => $id, 'order_id' => 3, 'event' => 'payment_refunded', 'note' => $note,
+            'created_at' => '2026-09-27 10:00:00', 'type' => 'system',
+        ]);
+        $ctx = $this->makeController($this->makeOrder(), [
+            $refund(1, 'Stripe-Rückerstattung abgeschlossen. Betrag: 10.00 EUR. Rückerstattungs-ID: re_1.'),
+            $refund(2, 'Stripe üzerinden iade tamamlandı. Tutar: 5.50 EUR. İade No: re_2.'),
+            $refund(3, 'Stripe refund completed. Amount: 1.00 EUR. Refund ID: re_3.'),
+        ], true);
+        $request = (new ServerRequestFactory())->createServerRequest('POST', '/admin/orders/3/invoice/issue');
+        $ctx['controller']->issueInvoice($request, (new ResponseFactory())->createResponse(), ['id' => '3']);
+
+        $snapshot = json_decode($ctx['added'][0]['note'], true);
+        self::assertSame(['re_1', 're_2', 're_3'], array_column($snapshot['refunds'], 'refund_id'));
+        self::assertEqualsWithDelta(16.5, $snapshot['refunded_total'], 0.001);
+    }
+
+    public function testAnOrderWithAnIssuedInvoiceCannotBeDeleted(): void
+    {
+        $order  = $this->makeOrder();
+        $orders = $this->createMock(OrderRepositoryInterface::class);
+        $orders->method('findById')->willReturn($order);
+        $orders->expects($this->never())->method('delete');
+
+        $ctx = $this->makeController(
+            $order,
+            [$this->makeLog(11, 'invoice_issued', $this->baseSnapshot())],
+            orders: $orders,
+        );
+        $request = (new ServerRequestFactory())->createServerRequest('POST', '/admin/orders/3/delete');
+        $ctx['controller']->destroy($request, (new ResponseFactory())->createResponse(), ['id' => '3']);
+
+        self::assertNotEmpty($ctx['flashes']['error'] ?? null);
+    }
+
+    public function testAManualOrderRecordsTheVatIncludedInItsPrices(): void
+    {
+        $saved  = null;
+        $orders = $this->createStub(OrderRepositoryInterface::class);
+        $orders->method('save')->willReturnCallback(static function (Order $order) use (&$saved): Order {
+            $order->setId(9);
+            $saved = $order;
+
+            return $order;
+        });
+        $ctx     = $this->makeController($this->makeOrder(), [], orders: $orders);
+        $request = (new ServerRequestFactory())->createServerRequest('POST', '/admin/orders')->withParsedBody([
+            'first_name' => 'Ada', 'email' => 'ada@example.com', 'country' => 'DE',
+            'items'      => [['name' => 'Service', 'qty' => 1, 'price' => '119']],
+        ]);
+        $ctx['controller']->store($request, (new ResponseFactory())->createResponse());
+
+        self::assertInstanceOf(Order::class, $saved);
+        self::assertEqualsWithDelta(19.0, $saved->getTax(), 0.001);
+        self::assertEqualsWithDelta(119.0, $saved->getTotal(), 0.001);
+        self::assertEqualsWithDelta(19.0, $saved->getItems()[0]['tax_amount'], 0.001);
     }
 }

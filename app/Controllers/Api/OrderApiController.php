@@ -233,8 +233,9 @@ final class OrderApiController
             $errors['items'] = ['At least one line item is required.'];
         }
 
-        $items    = [];
-        $subtotal = 0.0;
+        $items       = [];
+        $couponLines = [];
+        $subtotal    = 0.0;
 
         if (is_array($rawItems)) {
             foreach (array_values($rawItems) as $index => $row) {
@@ -245,7 +246,7 @@ final class OrderApiController
 
                 $qty            = max(1, (int) ($row['qty'] ?? 1));
                 $priceRaw       = $row['price'] ?? null;
-                $price          = ($priceRaw !== null && $priceRaw !== '') ? round((float) $priceRaw, 2) : 0.0;
+                $price          = ($priceRaw !== null && $priceRaw !== '') ? round(self::toFloat($priceRaw), 2) : 0.0;
                 $name           = trim((string) ($row['name'] ?? ''));
                 $pid            = null;
                 $vid            = null;
@@ -312,7 +313,7 @@ final class OrderApiController
                         }
                     } else {
                         if ($price <= 0.0) {
-                            $price = $product->getPrice();
+                            $price = $product->getEffectivePrice();
                         }
                         $sku = $product->getSku();
                     }
@@ -337,8 +338,15 @@ final class OrderApiController
                     continue;
                 }
 
-                $lineSubtotal = round($price * $qty, 2);
-                $subtotal    += $lineSubtotal;
+                $lineSubtotal  = round($price * $qty, 2);
+                $subtotal     += $lineSubtotal;
+                $couponLines[] = [
+                    'price'        => $price,
+                    'qty'          => $qty,
+                    'product_id'   => (int) $pid,
+                    'category_ids' => $pid !== null ? array_map('intval', $product->getCategoryIds()) : [],
+                    'variation_id' => (int) $vid,
+                ];
                 $items[]      = [
                     'product_id'      => $pid,
                     'variation_id'    => $vid,
@@ -385,27 +393,29 @@ final class OrderApiController
         }
 
         // ── Shipping, discount, coupon ──
-        $shipping       = max(0.0, round((float) ($data['shipping'] ?? 0), 2));
-        $manualDiscount = max(0.0, round((float) ($data['discount'] ?? 0), 2));
+        $shipping       = max(0.0, round(self::toFloat($data['shipping'] ?? 0), 2));
+        $manualDiscount = max(0.0, round(self::toFloat($data['discount'] ?? 0), 2));
         $couponCode     = strtoupper(trim((string) ($data['coupon_code'] ?? '')));
         $couponDiscount = 0.0;
         $resolvedCode   = null;
+        $usedCoupon     = null;
 
         if ($couponCode !== '') {
             $coupon = $this->coupons->findByCode($couponCode);
-            if ($coupon !== null && $coupon->isValid($subtotal)) {
+            if ($coupon !== null && $coupon->getTargetType() === 'product' && $coupon->isValid($subtotal)) {
                 $billingEmail = strtolower(trim($billing['email']));
                 $allowed      = $coupon->getAllowedEmails();
                 $emailOk      = $allowed === [] || ($billingEmail !== '' && in_array($billingEmail, $allowed, true));
-                if ($emailOk) {
-                    $couponDiscount = $coupon->calculateDiscount($subtotal);
+                if ($emailOk && $coupon->eligibleLines($couponLines) !== []) {
+                    // Product, category and scope limits apply as in the cart.
+                    $couponDiscount = $coupon->calculateDiscountForLines($couponLines);
                     $resolvedCode   = $coupon->getCode();
-                    $this->coupons->incrementUses($coupon->getId());
+                    $usedCoupon     = $coupon;
                 }
             }
         }
 
-        $totalDiscount = $manualDiscount + $couponDiscount;
+        $totalDiscount = min($manualDiscount + $couponDiscount, $subtotal + $shipping);
 
         // ── Shipping address ──
         $shippingInput      = (array) ($data['shipping_address'] ?? []);
@@ -445,6 +455,9 @@ final class OrderApiController
         }
         $order->calculateTotal();
         $this->orders->save($order);
+        if ($usedCoupon !== null) {
+            $this->coupons->incrementUses((int) $usedCoupon->getId());
+        }
         $this->searchCache?->bump('order_search');
 
         if (OrderStatus::isPaid($status)) {
@@ -639,5 +652,10 @@ final class OrderApiController
             'error'  => 'Validation failed',
             'errors' => $errors,
         ]);
+    }
+
+    private static function toFloat(mixed $value): float
+    {
+        return is_scalar($value) ? (float) str_replace(',', '.', (string) $value) : 0.0;
     }
 }

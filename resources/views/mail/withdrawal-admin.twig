@@ -25,7 +25,7 @@
   </tr>
 </table>
 
-{% if withdrawal.items is not empty %}
+{% if withdrawal.items is not empty and not withdrawal.itemsNote %}
 <p style="font-weight:600; margin:16px 0 6px;">{{ __('Items') }}</p>
 <ul style="margin:0 0 16px 18px; padding:0; font-size:14px; color:{{ email_text }};">
   {% for item in withdrawal.items %}

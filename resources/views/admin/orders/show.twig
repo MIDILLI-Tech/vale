@@ -690,7 +690,7 @@
                             class="flex-1 rounded-lg px-4 py-2 text-sm font-medium bg-gray-900 text-white hover:bg-gray-800 dark:bg-gray-700 dark:hover:bg-gray-600">{{ __('Save') }}</button>
                     <button type="submit" name="notify" value="1"
                             class="flex-1 rounded-lg bg-sky-600 dark:bg-sky-700 px-4 py-2 text-sm font-medium text-white hover:bg-sky-700 dark:hover:bg-sky-800"
-                            onclick="return confirm('{{ __('Send tracking notification to the customer?') }}')">
+                            onclick="return confirm('{{ __('Send tracking notification to the customer?')|e('js') }}')">
                         {{ __('Save & Notify') }}
                     </button>
                 </div>

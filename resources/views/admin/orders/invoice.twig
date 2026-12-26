@@ -154,7 +154,7 @@
                     <span>
                         {{ __('Included VAT') }}
                         {% if invoice.tax_regime|default('normal_vat') == 'normal_vat' %}
-                        ({{ invoice.tax_rate|default(0)|number_format(2, '.', ',') }}%)
+                        ({{ (_vatRows|first).rate|default(invoice.tax_rate|default(0))|number_format(2, '.', ',') }}%)
                         {% endif %}
                     </span>
                     <span>{{ invoice.tax|number_format(2, '.', ',') }} {{ invoice.currency }}</span>

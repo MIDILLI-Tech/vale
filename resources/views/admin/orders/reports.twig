@@ -4,9 +4,9 @@
 
 {% block head %}
 {% if assets_use_cdn %}
-<script nonce="{{ csp_nonce }}" src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+<script nonce="{{ csp_nonce }}" defer src="https://cdn.jsdelivr.net/npm/chart.js@4.6.4/dist/chart.umd.min.js"></script>
 {% else %}
-<script nonce="{{ csp_nonce }}" src="{{ asset('assets/build/charts.js') }}"></script>
+<script nonce="{{ csp_nonce }}" defer src="{{ asset('assets/build/charts.js') }}"></script>
 {% endif %}
 {% endblock %}
 

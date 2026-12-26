@@ -54,7 +54,9 @@ final class WithdrawalService
 
     /**
      * An open declaration for the same order and customer email means a
-     * repeat submission: the customer already has a dated confirmation.
+     * repeat submission: the customer already has a dated confirmation. When
+     * the earlier one named particular items, a different wording declares the
+     * withdrawal for further goods and has to be recorded.
      *
      * @param array<string, mixed> $input
      */
@@ -67,7 +69,32 @@ final class WithdrawalService
             return null;
         }
 
-        return $this->requests->findOpenByOrderAndEmail($orderNumber, $email);
+        $existing = $this->requests->findOpenByOrderAndEmail($orderNumber, $email);
+        $covered  = trim((string) $existing?->getItemsNote());
+
+        return $covered === '' || $covered === trim((string) ($input['items_note'] ?? '')) ? $existing : null;
+    }
+
+    /** Whether the declarant's email is the one the order was placed with. */
+    public function belongsTo(?Order $order, string $email): bool
+    {
+        $billing = $order?->getBilling() ?? [];
+        $email   = mb_strtolower(trim($email));
+
+        return $email !== '' && mb_strtolower(trim((string) ($billing['email'] ?? ''))) === $email;
+    }
+
+    /**
+     * Regulation 1182/71 Art. 3: the day of the event does not count, the
+     * period runs until the end of its last day, and a last day on a weekend
+     * moves to the next working day. Public holidays are not known here.
+     */
+    public static function periodEnd(\DateTimeImmutable $start, int $days): \DateTimeImmutable
+    {
+        $end     = $start->modify('+' . max(1, $days) . ' days')->setTime(23, 59, 59);
+        $weekday = (int) $end->format('N');
+
+        return $weekday > 5 ? $end->modify('+' . (8 - $weekday) . ' days') : $end;
     }
 
     /** @param array<string, mixed> $input */
@@ -122,7 +149,7 @@ final class WithdrawalService
         }
 
         $confirmed = $order->hasConfirmedDelivery();
-        $deadline  = $start->modify('+' . $days . ' days');
+        $deadline  = self::periodEnd($start, $days);
         $now       = new \DateTimeImmutable();
 
         return [
@@ -152,9 +179,8 @@ final class WithdrawalService
 
         $order = $this->resolveOrder($input);
 
-        $billing      = $order?->getBilling() ?? [];
-        $billingEmail = mb_strtolower(trim((string) ($billing['email'] ?? '')));
-        $linked       = $order !== null && $billingEmail !== '' && $billingEmail === $email;
+        $billing = $order?->getBilling() ?? [];
+        $linked  = $this->belongsTo($order, $email);
 
         $request = new WithdrawalRequest($orderNumber, $email, $this->generateReference());
         $request->setLocale($locale);
@@ -192,6 +218,19 @@ final class WithdrawalService
         return 'W-' . date('Ymd') . '-' . strtoupper(bin2hex(random_bytes(6)));
     }
 
+    /** Order rows keep the chosen variation as an attribute map. */
+    private function variationLabel(mixed $attributes): ?string
+    {
+        $parts = [];
+        foreach (is_array($attributes) ? $attributes : [] as $name => $value) {
+            if (is_scalar($value) && (string) $value !== '') {
+                $parts[] = is_string($name) ? $name . ': ' . $value : (string) $value;
+            }
+        }
+
+        return $parts === [] ? null : implode(', ', $parts);
+    }
+
     /** @return list<array<string, mixed>> */
     private function snapshotItems(Order $order): array
     {
@@ -201,7 +240,7 @@ final class WithdrawalService
             $items[] = [
                 'product_id'   => $item['product_id'] ?? null,
                 'product_name' => (string) ($item['product_name'] ?? $item['name'] ?? ''),
-                'variation'    => $item['variation_name'] ?? $item['variation'] ?? null,
+                'variation'    => $item['variation_name'] ?? $item['variation'] ?? $this->variationLabel($item['variation_data'] ?? null),
                 'quantity'     => (int) ($item['quantity'] ?? 1),
                 'price'        => $item['price'] ?? null,
             ];

@@ -28,11 +28,13 @@ final class OrderShippingEstimator
         $billing = $order->getBilling();
         $country = strtoupper(trim((string) ($billing['country'] ?? '')));
 
-        $productIds   = [];
-        $variationIds = [];
+        $productIds          = [];
+        $variationProductIds = [];
         foreach ($order->getItems() as $item) {
-            $productIds[]   = (int) ($item['product_id'] ?? 0);
-            $variationIds[] = (int) ($item['variation_id'] ?? 0);
+            $productIds[] = (int) ($item['product_id'] ?? 0);
+            if ((int) ($item['variation_id'] ?? 0) > 0) {
+                $variationProductIds[] = (int) ($item['product_id'] ?? 0);
+            }
         }
 
         $products = [];
@@ -44,7 +46,7 @@ final class OrderShippingEstimator
         }
 
         $variationMap = [];
-        foreach ($this->products->findVariationsByProductIds(array_unique(array_filter($variationIds))) as $rows) {
+        foreach ($this->products->findVariationsByProductIds(array_unique(array_filter($variationProductIds))) as $rows) {
             foreach ($rows as $row) {
                 $variationMap[(int) ($row['id'] ?? 0)] = $row;
             }

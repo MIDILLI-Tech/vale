@@ -56,30 +56,32 @@ final class UblInvoiceXmlBuilder
                 . '</cac:InvoiceDocumentReference></cac:BillingReference>';
         }
 
-        $xml[] = self::party('AccountingSupplierParty', $invoice->seller);
-        $xml[] = self::party('AccountingCustomerParty', $invoice->buyer);
+        $xml[] = self::party('AccountingSupplierParty', $invoice->seller, true);
+        $xml[] = self::party('AccountingCustomerParty', $invoice->buyer, false);
 
-        if ($invoice->deliveryDate !== null && $invoice->deliveryDate !== '') {
-            $xml[] = '<cac:Delivery><cbc:ActualDeliveryDate>' . self::esc($invoice->deliveryDate)
-                . '</cbc:ActualDeliveryDate></cac:Delivery>';
+        $delivery = self::optional('ActualDeliveryDate', $invoice->deliveryDate ?? '')
+            . ($invoice->deliverTo !== null
+                ? '<cac:DeliveryLocation>' . self::address('Address', $invoice->deliverTo) . '</cac:DeliveryLocation>'
+                : '');
+        if ($delivery !== '') {
+            $xml[] = '<cac:Delivery>' . $delivery . '</cac:Delivery>';
         }
-        // BR-61: a credit-transfer code is only allowed together with an
-        // account identifier, so the block is dropped when no IBAN is set.
-        if ($invoice->seller['iban'] !== '') {
-            $xml[] = '<cac:PaymentMeans>'
-                . '<cbc:PaymentMeansCode>30</cbc:PaymentMeansCode>'
-                . '<cac:PayeeFinancialAccount><cbc:ID>' . self::esc($invoice->seller['iban']) . '</cbc:ID></cac:PayeeFinancialAccount>'
-                . '</cac:PaymentMeans>';
+        // BR-DE-1: payment instructions are mandatory; BR-61 ties the account
+        // identifier to the credit transfer code.
+        $xml[] = '<cac:PaymentMeans>'
+            . '<cbc:PaymentMeansCode>' . self::esc($invoice->paymentMeansCode) . '</cbc:PaymentMeansCode>'
+            . ($invoice->paymentMeansCode === '30'
+                ? '<cac:PayeeFinancialAccount><cbc:ID>' . self::esc($invoice->seller['iban']) . '</cbc:ID></cac:PayeeFinancialAccount>'
+                : '')
+            . '</cac:PaymentMeans>';
+        if ($invoice->paymentTerms !== null) {
+            $xml[] = '<cac:PaymentTerms><cbc:Note>' . self::esc($invoice->paymentTerms) . '</cbc:Note></cac:PaymentTerms>';
         }
 
         // BR-CO-11/12: the document level totals must equal the sum of the
-        // individual allowances and charges, so each total gets its entry.
-        $dominant = $invoice->dominantTaxCategory();
-        if ($invoice->totals['allowance'] > 0) {
-            $xml[] = self::allowanceCharge(false, $invoice->totals['allowance'], $dominant, $currency, $invoice->vatExemptionReason, 'Discount');
-        }
-        if ($invoice->totals['charge'] > 0) {
-            $xml[] = self::allowanceCharge(true, $invoice->totals['charge'], $dominant, $currency, $invoice->vatExemptionReason, 'Shipping');
+        // individual allowances and charges, so each amount gets its entry.
+        foreach ($invoice->allowanceCharges as $entry) {
+            $xml[] = self::allowanceCharge($entry, $currency);
         }
 
         $xml[] = '<cac:TaxTotal>';
@@ -88,7 +90,16 @@ final class UblInvoiceXmlBuilder
             $xml[] = '<cac:TaxSubtotal>'
                 . '<cbc:TaxableAmount currencyID="' . self::esc($currency) . '">' . self::money($subtotal['taxable_amount']) . '</cbc:TaxableAmount>'
                 . '<cbc:TaxAmount currencyID="' . self::esc($currency) . '">' . self::money($subtotal['tax_amount']) . '</cbc:TaxAmount>'
-                . self::taxCategory('TaxCategory', $subtotal['category'], $subtotal['rate'], $invoice->vatExemptionReason)
+                . self::taxCategory(
+                    'TaxCategory',
+                    $subtotal['category'],
+                    $subtotal['rate'],
+                    // BR-Z-10: a zero rated row must not state an exemption reason.
+                    in_array($subtotal['category'], ['S', 'Z'], true)
+                        ? ''
+                        : self::optional('TaxExemptionReasonCode', $invoice->vatExemptionCode ?? '')
+                            . self::optional('TaxExemptionReason', $invoice->vatExemptionReason ?? ''),
+                )
                 . '</cac:TaxSubtotal>';
         }
         $xml[] = '</cac:TaxTotal>';
@@ -105,6 +116,9 @@ final class UblInvoiceXmlBuilder
             . ($invoice->totals['charge'] > 0
                 ? '<cbc:ChargeTotalAmount currencyID="' . self::esc($currency) . '">' . self::money($invoice->totals['charge']) . '</cbc:ChargeTotalAmount>'
                 : '')
+            . ($invoice->totals['prepaid'] > 0
+                ? '<cbc:PrepaidAmount currencyID="' . self::esc($currency) . '">' . self::money($invoice->totals['prepaid']) . '</cbc:PrepaidAmount>'
+                : '')
             . '<cbc:PayableAmount currencyID="' . self::esc($currency) . '">' . self::money($invoice->totals['payable']) . '</cbc:PayableAmount>'
             . '</cac:LegalMonetaryTotal>';
 
@@ -114,9 +128,9 @@ final class UblInvoiceXmlBuilder
                 . '<cbc:InvoicedQuantity unitCode="' . self::esc($line['unit_code']) . '">' . self::quantity($line['quantity']) . '</cbc:InvoicedQuantity>'
                 . '<cbc:LineExtensionAmount currencyID="' . self::esc($currency) . '">' . self::money($line['net_amount']) . '</cbc:LineExtensionAmount>'
                 . '<cac:Item><cbc:Name>' . self::esc($line['name']) . '</cbc:Name>'
-                . self::taxCategory('ClassifiedTaxCategory', $line['vat_category'], $line['vat_rate'], $invoice->vatExemptionReason)
+                . self::taxCategory('ClassifiedTaxCategory', $line['vat_category'], $line['vat_rate'])
                 . '</cac:Item>'
-                . '<cac:Price><cbc:PriceAmount currencyID="' . self::esc($currency) . '">' . self::money($line['unit_price'], 4) . '</cbc:PriceAmount></cac:Price>'
+                . '<cac:Price><cbc:PriceAmount currencyID="' . self::esc($currency) . '">' . XmlText::unitPrice($line['unit_price']) . '</cbc:PriceAmount></cac:Price>'
                 . '</cac:InvoiceLine>';
         }
 
@@ -126,7 +140,7 @@ final class UblInvoiceXmlBuilder
     }
 
     /** @param array<string, string> $party */
-    private static function party(string $element, array $party): string
+    private static function party(string $element, array $party, bool $isSeller): string
     {
         $xml = '<cac:' . $element . '><cac:Party>';
 
@@ -136,21 +150,22 @@ final class UblInvoiceXmlBuilder
             $xml .= '<cbc:EndpointID schemeID="EM">' . self::esc($party['email']) . '</cbc:EndpointID>';
         }
 
+        // BR-CO-26: a seller without a VAT ID needs another identifier (BT-29).
+        if ($isSeller && $party['vat_id'] === '' && $party['tax_id'] !== '') {
+            $xml .= '<cac:PartyIdentification><cbc:ID>' . self::esc($party['tax_id']) . '</cbc:ID></cac:PartyIdentification>';
+        }
+
         $xml .= '<cac:PartyName><cbc:Name>' . self::esc($party['name']) . '</cbc:Name></cac:PartyName>';
-        $xml .= '<cac:PostalAddress>'
-            . self::optional('StreetName', $party['line1'])
-            . self::optional('AdditionalStreetName', $party['line2'])
-            . self::optional('CityName', $party['city'])
-            . self::optional('PostalZone', $party['postcode'])
-            . '<cac:Country><cbc:IdentificationCode>' . self::esc($party['country']) . '</cbc:IdentificationCode></cac:Country>'
-            . '</cac:PostalAddress>';
+        $xml .= self::address('PostalAddress', $party);
 
         if ($party['vat_id'] !== '') {
             $xml .= '<cac:PartyTaxScheme><cbc:CompanyID>' . self::esc($party['vat_id']) . '</cbc:CompanyID>'
                 . '<cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:PartyTaxScheme>';
-        } elseif ($party['tax_id'] !== '') {
+        } elseif ($isSeller && $party['tax_id'] !== '') {
+            // BT-32 is told apart from the VAT ID by its scheme; the VAT scheme
+            // would demand a country prefix (BR-CO-09).
             $xml .= '<cac:PartyTaxScheme><cbc:CompanyID>' . self::esc($party['tax_id']) . '</cbc:CompanyID>'
-                . '<cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:PartyTaxScheme>';
+                . '<cac:TaxScheme><cbc:ID>FC</cbc:ID></cac:TaxScheme></cac:PartyTaxScheme>';
         }
 
         $xml .= '<cac:PartyLegalEntity><cbc:RegistrationName>' . self::esc($party['name']) . '</cbc:RegistrationName></cac:PartyLegalEntity>';
@@ -168,36 +183,35 @@ final class UblInvoiceXmlBuilder
 
     // UBL names the tax category differently in its two places: `TaxCategory`
     // inside TaxSubtotal and `ClassifiedTaxCategory` inside Item.
-    private static function taxCategory(string $element, string $category, float $rate, ?string $exemptionReason): string
+    private static function taxCategory(string $element, string $category, float $rate, string $exemption = ''): string
     {
-        $xml  = '<cac:' . $element . '><cbc:ID>' . self::esc($category) . '</cbc:ID>';
-        if ($category === 'S') {
-            $xml .= '<cbc:Percent>' . self::percent($rate) . '</cbc:Percent>';
-        }
-        if ($category !== 'S' && $exemptionReason !== null && $exemptionReason !== '') {
-            $xml .= '<cbc:TaxExemptionReason>' . self::esc($exemptionReason) . '</cbc:TaxExemptionReason>';
-        }
-
-        return $xml . '<cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:' . $element . '>';
+        return '<cac:' . $element . '><cbc:ID>' . self::esc($category) . '</cbc:ID>'
+            . '<cbc:Percent>' . self::percent($category === 'S' ? $rate : 0.0) . '</cbc:Percent>'
+            . $exemption
+            . '<cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:' . $element . '>';
     }
 
-    /**
-     * @param array{category: string, rate: float} $tax
-     */
-    private static function allowanceCharge(
-        bool $isCharge,
-        float $amount,
-        array $tax,
-        string $currency,
-        ?string $exemptionReason,
-        string $reason,
-    ): string {
+    /** @param array{is_charge:bool, amount:float, reason:string, rate:float, category:string} $entry */
+    private static function allowanceCharge(array $entry, string $currency): string
+    {
         return '<cac:AllowanceCharge>'
-            . '<cbc:ChargeIndicator>' . ($isCharge ? 'true' : 'false') . '</cbc:ChargeIndicator>'
-            . '<cbc:AllowanceChargeReason>' . self::esc($reason) . '</cbc:AllowanceChargeReason>'
-            . '<cbc:Amount currencyID="' . self::esc($currency) . '">' . self::money($amount) . '</cbc:Amount>'
-            . self::taxCategory('TaxCategory', $tax['category'], $tax['rate'], $exemptionReason)
+            . '<cbc:ChargeIndicator>' . ($entry['is_charge'] ? 'true' : 'false') . '</cbc:ChargeIndicator>'
+            . '<cbc:AllowanceChargeReason>' . self::esc($entry['reason']) . '</cbc:AllowanceChargeReason>'
+            . '<cbc:Amount currencyID="' . self::esc($currency) . '">' . self::money($entry['amount']) . '</cbc:Amount>'
+            . self::taxCategory('TaxCategory', $entry['category'], $entry['rate'])
             . '</cac:AllowanceCharge>';
+    }
+
+    /** @param array<string, string> $address */
+    private static function address(string $element, array $address): string
+    {
+        return '<cac:' . $element . '>'
+            . self::optional('StreetName', $address['line1'])
+            . self::optional('AdditionalStreetName', $address['line2'])
+            . self::optional('CityName', $address['city'])
+            . self::optional('PostalZone', $address['postcode'])
+            . '<cac:Country><cbc:IdentificationCode>' . self::esc($address['country']) . '</cbc:IdentificationCode></cac:Country>'
+            . '</cac:' . $element . '>';
     }
 
     // PEPPOL-EN16931-R008 rejects a document that carries empty elements.
@@ -208,12 +222,12 @@ final class UblInvoiceXmlBuilder
 
     private static function esc(string $value): string
     {
-        return htmlspecialchars($value, ENT_QUOTES | ENT_XML1, 'UTF-8');
+        return XmlText::escape($value);
     }
 
-    private static function money(float $value, int $decimals = 2): string
+    private static function money(float $value): string
     {
-        return number_format($value, $decimals, '.', '');
+        return number_format($value, 2, '.', '');
     }
 
     private static function quantity(float $value): string

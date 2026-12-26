@@ -142,7 +142,7 @@ final class WithdrawalServiceTest extends TestCase
         ))->deadline($order, 14);
 
         self::assertNotNull($deadline['deadline']);
-        self::assertSame($order->getDeliveredAt()->modify('+14 days')->format('Y-m-d'), $deadline['deadline']->format('Y-m-d'));
+        self::assertEquals(WithdrawalService::periodEnd($order->getDeliveredAt(), 14), $deadline['deadline']);
         self::assertFalse($deadline['late']);
         self::assertFalse($deadline['expired']);
         self::assertFalse($deadline['estimated']);
@@ -180,7 +180,7 @@ final class WithdrawalServiceTest extends TestCase
         self::assertTrue($deadline['provisional']);
         self::assertFalse($deadline['estimated']);
         self::assertFalse($deadline['late']);
-        self::assertSame($order->getDeliveredAt()?->modify('+14 days')->format('Y-m-d'), $deadline['deadline']?->format('Y-m-d'));
+        self::assertEquals(WithdrawalService::periodEnd($order->getDeliveredAt(), 14), $deadline['deadline']);
     }
 
     public function testConfirmedDeliveryDateMarksLate(): void
@@ -279,5 +279,65 @@ final class WithdrawalServiceTest extends TestCase
 
         self::assertNull($withdrawal->getOrderId());
         self::assertSame([], $withdrawal->getItems());
+    }
+
+    public function testThePeriodRunsToTheEndOfItsLastDayAndSkipsWeekends(): void
+    {
+        $end = static fn (string $start): string => WithdrawalService::periodEnd(new \DateTimeImmutable($start), 14)
+            ->format('D Y-m-d H:i:s');
+
+        self::assertSame('Wed 2026-12-16 23:59:59', $end('2026-12-02 08:15:00'));
+        self::assertSame('Mon 2026-12-21 23:59:59', $end('2026-12-05 08:15:00'), 'Saturday');
+        self::assertSame('Mon 2026-12-21 23:59:59', $end('2026-12-06 08:15:00'), 'Sunday');
+    }
+
+    public function testADeclarationForFurtherItemsIsNotADuplicate(): void
+    {
+        $existing = new WithdrawalRequest('VL-1', 'buyer@example.com', 'W-20261127-ABCDEF');
+        $existing->setItemsNote('1 x Candle');
+
+        $requests = $this->createStub(WithdrawalRequestRepositoryInterface::class);
+        $requests->method('findOpenByOrderAndEmail')->willReturn($existing);
+        $service = new WithdrawalService($requests, $this->createStub(OrderRepositoryInterface::class));
+        $input   = ['order_number' => 'VL-1', 'email' => 'buyer@example.com'];
+
+        self::assertSame($existing, $service->findDuplicate($input + ['items_note' => ' 1 x Candle ']));
+        self::assertNull($service->findDuplicate($input + ['items_note' => '1 x Lamp']));
+        self::assertNull($service->findDuplicate($input));
+
+        $existing->setItemsNote(null);
+        self::assertSame($existing, $service->findDuplicate($input + ['items_note' => '1 x Lamp']));
+    }
+
+    public function testTheItemSnapshotNamesTheChosenVariation(): void
+    {
+        $order = new Order('VL-1', ['email' => 'buyer@example.com']);
+        $order->setId(1);
+        $order->setItems([['name' => 'Shirt', 'quantity' => 1, 'variation_data' => ['Size' => 'M', 'Color' => 'Red']]]);
+
+        $orders = $this->createStub(OrderRepositoryInterface::class);
+        $orders->method('findByOrderNumber')->willReturn($order);
+        $requests = $this->createStub(WithdrawalRequestRepositoryInterface::class);
+        $requests->method('save')->willReturnArgument(0);
+
+        $withdrawal = (new WithdrawalService($requests, $orders))->submit(
+            ['order_number' => 'VL-1', 'email' => 'buyer@example.com'],
+            '127.0.0.0',
+            'en',
+        );
+
+        self::assertSame('Size: M, Color: Red', $withdrawal->getItems()[0]['variation']);
+    }
+
+    public function testATimelyDeclarationDoesNotBecomeLateWhileItWaits(): void
+    {
+        $request = new WithdrawalRequest('VL-1', 'buyer@example.com', 'W-1');
+        $request->setDeadlineAt(new \DateTimeImmutable('-1 day'));
+
+        $request->setCreatedAt(new \DateTimeImmutable('-3 days'));
+        self::assertFalse($request->isLate());
+
+        $request->setCreatedAt(new \DateTimeImmutable());
+        self::assertTrue($request->isLate());
     }
 }

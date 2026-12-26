@@ -25,13 +25,13 @@
   </tr>
   {% if withdrawal.deadlineAt %}
   <tr style="border-bottom:1px solid {{ email_border }};">
-    <td style="padding:8px 0; color:{{ email_text_muted }}; font-size:14px;">{{ __('Withdrawal period ended') }}</td>
+    <td style="padding:8px 0; color:{{ email_text_muted }}; font-size:14px;">{{ __('Withdrawal period') }}</td>
     <td style="padding:8px 0;">{{ withdrawal.deadlineAt|date('d M Y') }}{% if withdrawal.deadlineEstimated %} ({{ __('estimated') }}){% endif %}</td>
   </tr>
   {% endif %}
 </table>
 
-{% if withdrawal.items is not empty %}
+{% if withdrawal.items is not empty and not withdrawal.itemsNote %}
 <p style="font-weight:600; margin:16px 0 6px;">{{ __('Items covered by this withdrawal') }}</p>
 <ul style="margin:0 0 16px 18px; padding:0; font-size:14px; color:{{ email_text }};">
   {% for item in withdrawal.items %}

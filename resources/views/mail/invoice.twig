@@ -35,12 +35,20 @@
 </table>
 
 <p><strong>{{ order.status in ['processing','completed','shipped'] ? __('Paid Total') : __('Total') }}:</strong> {{ invoice.total|number_format(2, '.', ',') }} {{ invoice.currency }}</p>
+{% if invoice.reverse_charge|default(false) %}
 <p>
-  <strong>{{ __('Included VAT') }}{% if invoice.tax_regime|default('normal_vat') == 'normal_vat' %} ({{ invoice.tax_rate|default(0)|number_format(2, '.', ',') }}%){% endif %}:</strong>
+  <strong>{{ __('VAT (reverse charge)') }}:</strong> 0.00 {{ invoice.currency }}<br>
+  <em>{{ __('Reverse charge — VAT not charged (Article 196, EU Directive 2006/112/EC).') }}</em>
+</p>
+{% else %}
+{% set _vatRows = invoice.vat_breakdown|default([]) %}
+<p>
+  <strong>{{ __('Included VAT') }}{% if invoice.tax_regime|default('normal_vat') == 'normal_vat' and _vatRows|length < 2 %} ({{ (_vatRows|first).rate|default(invoice.tax_rate|default(0))|number_format(2, '.', ',') }}%){% endif %}:</strong>
   {{ invoice.tax|default(0)|number_format(2, '.', ',') }} {{ invoice.currency }}
 </p>
 {% if invoice.tax_regime|default('normal_vat') != 'normal_vat' and invoice.tax_zero_reason|default('') != '' %}
 <p><em>{{ invoice.tax_zero_reason }}</em></p>
+{% endif %}
 {% endif %}
 {% if invoice.refunds|default([])|length > 0 %}
   {% for ref in invoice.refunds %}
