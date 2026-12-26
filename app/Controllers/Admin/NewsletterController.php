@@ -20,6 +20,7 @@ use ValeApp\Domain\Newsletter\Entity\Campaign;
 use ValeApp\Domain\Newsletter\Entity\Subscriber;
 use ValeApp\Domain\Newsletter\Repository\CampaignRepositoryInterface;
 use ValeApp\Domain\Newsletter\Repository\SubscriberRepositoryInterface;
+use ValeApp\Domain\Shared\Event\EventDispatcherInterface;
 use ValeApp\Domain\Shared\Repository\SettingsRepositoryInterface;
 use ValeApp\Domain\Shared\ValueObject\Pagination;
 use ValeApp\Domain\User\Repository\UserRepositoryInterface;
@@ -48,6 +49,7 @@ final class NewsletterController
         private readonly SettingsRepositoryInterface $settings,
         private readonly ?SubscriptionService $subscriptionService = null,
         private readonly ?UserRepositoryInterface $users = null,
+        private readonly ?EventDispatcherInterface $events = null,
     ) {
     }
 
@@ -237,6 +239,7 @@ final class NewsletterController
 
         $this->subscribers->save($subscriber);
         $this->searchCache->bump(self::SUBSCRIBER_SEARCH_NAMESPACE);
+        $this->events?->doAction('subscriber.created', $subscriber);
 
         // Enroll into automations if active and checkbox ticked
         if ($status === 'active' && !empty($body['enroll_automations'])) {

@@ -1854,7 +1854,8 @@ return [
     MembershipController::class => autowire(),
     NewsletterController::class => autowire()
         ->constructorParameter('subscriptionService', get(SubscriptionService::class))
-        ->constructorParameter('users', get(UserRepositoryInterface::class)),
+        ->constructorParameter('users', get(UserRepositoryInterface::class))
+        ->constructorParameter('events', get(EventDispatcherInterface::class)),
 
     SubscriptionService::class => factory(function ($c) {
         return new SubscriptionService(
@@ -1886,6 +1887,7 @@ return [
             $c->get(CouponValidator::class),
             $c->get(OrderRepositoryInterface::class),
             $c->get(SignupOrderLogger::class),
+            $c->get(EventDispatcherInterface::class),
         );
     }),
 

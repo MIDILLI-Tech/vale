@@ -14,6 +14,7 @@ use ValeApp\Domain\Membership\Repository\PlanRepositoryInterface;
 use ValeApp\Domain\Newsletter\Entity\Subscriber;
 use ValeApp\Domain\Newsletter\Repository\CampaignRepositoryInterface;
 use ValeApp\Domain\Newsletter\Repository\SubscriberRepositoryInterface;
+use ValeApp\Domain\Shared\Event\EventDispatcherInterface;
 use ValeApp\Domain\Shared\Exception\DomainException;
 use ValeApp\Infrastructure\Persistence\DbalSettingsRepository;
 use ValeApp\Infrastructure\Session\SessionManager;
@@ -33,6 +34,7 @@ final class NewsletterFrontController
         private readonly Translator $translator,
         private readonly DbalSettingsRepository $settings,
         private readonly PlanRepositoryInterface $plans,
+        private readonly EventDispatcherInterface $events,
     ) {
     }
 
@@ -107,6 +109,9 @@ final class NewsletterFrontController
         }
 
         $this->subscribers->save($subscriber);
+        if ($existing === null) {
+            $this->events->doAction('subscriber.created', $subscriber);
+        }
 
         // Send double opt-in confirmation email
         $confirmUrl = $this->getBaseUrl() . '/newsletter/confirm/' . $subscriber->getToken();

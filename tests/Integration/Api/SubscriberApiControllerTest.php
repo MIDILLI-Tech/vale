@@ -8,28 +8,25 @@ use PHPUnit\Framework\TestCase;
 use Slim\Psr7\Factory\RequestFactory;
 use Slim\Psr7\Factory\ResponseFactory;
 use ValeApp\App\Controllers\Api\SubscriberApiController;
-use ValeApp\Application\Webhook\OutboundWebhookService;
 use ValeApp\Domain\Newsletter\Entity\Subscriber;
 use ValeApp\Domain\Newsletter\Repository\SubscriberRepositoryInterface;
-use ValeApp\Domain\Shared\Repository\WebhookRepositoryInterface;
+use ValeApp\Infrastructure\Event\EventDispatcher;
 
 final class SubscriberApiControllerTest extends TestCase
 {
     private $subscribers;
-    private $webhooks;
+    private EventDispatcher $events;
     private $controller;
 
     protected function setUp(): void
     {
         $this->subscribers = $this->createStub(SubscriberRepositoryInterface::class);
 
-        $webhookRepo = $this->createStub(WebhookRepositoryInterface::class);
-        $webhookRepo->method('findActive')->willReturn([]);
-        $this->webhooks = new OutboundWebhookService($webhookRepo);
+        $this->events = new EventDispatcher();
 
         $this->controller = new SubscriberApiController(
             $this->subscribers,
-            $this->webhooks,
+            $this->events,
         );
     }
 
@@ -105,6 +102,11 @@ final class SubscriberApiControllerTest extends TestCase
             return $s;
         });
 
+        $created = [];
+        $this->events->addAction('subscriber.created', static function (Subscriber $s) use (&$created): void {
+            $created[] = [$s->getId(), $s->getStatus()];
+        });
+
         $request = (new RequestFactory())->createRequest('POST', '/api/v1/subscribers')
             ->withParsedBody(['email' => 'pending@example.com']);
         $response = $this->controller->store($request, (new ResponseFactory())->createResponse());
@@ -112,6 +114,7 @@ final class SubscriberApiControllerTest extends TestCase
         self::assertSame(201, $response->getStatusCode());
         $body = json_decode((string) $response->getBody(), true);
         self::assertSame('pending', $body['data']['status']);
+        self::assertSame([[2, 'pending']], $created);
     }
 
     public function testIndexReturnsList(): void

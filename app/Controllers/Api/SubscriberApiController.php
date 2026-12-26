@@ -6,9 +6,9 @@ namespace ValeApp\App\Controllers\Api;
 
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
-use ValeApp\Application\Webhook\OutboundWebhookService;
 use ValeApp\Domain\Newsletter\Entity\Subscriber;
 use ValeApp\Domain\Newsletter\Repository\SubscriberRepositoryInterface;
+use ValeApp\Domain\Shared\Event\EventDispatcherInterface;
 use ValeApp\Domain\Shared\ValueObject\Pagination;
 
 final class SubscriberApiController
@@ -17,7 +17,7 @@ final class SubscriberApiController
 
     public function __construct(
         private readonly SubscriberRepositoryInterface $subscribers,
-        private readonly OutboundWebhookService $webhooks,
+        private readonly EventDispatcherInterface $events,
     ) {
     }
 
@@ -96,14 +96,7 @@ final class SubscriberApiController
 
         $this->subscribers->save($subscriber);
 
-        $this->webhooks->dispatch('subscriber.created', [
-            'subscriber_id'     => $subscriber->getId(),
-            'subscriber_email'  => $subscriber->getEmail(),
-            'subscriber_name'   => $subscriber->getName(),
-            'subscriber_status' => $subscriber->getStatus(),
-            'subscriber_tier'   => $subscriber->getTier(),
-            'subscriber_tags'   => $subscriber->getTags(),
-        ]);
+        $this->events->doAction('subscriber.created', $subscriber);
 
         return $this->json($response->withStatus(201), [
             'data' => $this->serializeOne($subscriber),

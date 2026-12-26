@@ -867,6 +867,9 @@ final class FormFrontController
         }
 
         $this->subscribers->save($subscriber);
+        if ($existing === null) {
+            $this->events->doAction('subscriber.created', $subscriber);
+        }
         $this->enrollTagAutomations($subscriber, $added);
 
         // Double opt-in confirmation email (non-fatal: subscriber row is already saved)

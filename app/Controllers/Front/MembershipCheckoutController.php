@@ -16,6 +16,7 @@ use ValeApp\Domain\Membership\Entity\MembershipPlan;
 use ValeApp\Domain\Membership\Repository\PlanRepositoryInterface;
 use ValeApp\Domain\Newsletter\Entity\Subscriber;
 use ValeApp\Domain\Newsletter\Repository\SubscriberRepositoryInterface;
+use ValeApp\Domain\Shared\Event\EventDispatcherInterface;
 use ValeApp\Domain\Shop\Entity\Coupon;
 use ValeApp\Domain\Shop\Entity\Order;
 use ValeApp\Domain\Shop\Repository\CouponRepositoryInterface;
@@ -50,6 +51,7 @@ final class MembershipCheckoutController
         private readonly ?CouponValidator $couponValidator = null,
         private readonly ?OrderRepositoryInterface $orders = null,
         private readonly ?SignupOrderLogger $signupLogger = null,
+        private readonly ?EventDispatcherInterface $events = null,
     ) {
     }
 
@@ -115,6 +117,7 @@ final class MembershipCheckoutController
                     $subscriber->setSubscribedAt(new \DateTimeImmutable());
                     $subscriber->confirm();
                     $this->subscribers->save($subscriber);
+                    $this->events?->doAction('subscriber.created', $subscriber);
                 }
             } else {
                 $this->session->flash('error', __('User not found.'));

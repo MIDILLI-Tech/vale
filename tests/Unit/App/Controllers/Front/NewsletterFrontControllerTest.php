@@ -17,6 +17,7 @@ use ValeApp\Domain\Newsletter\Entity\Subscriber;
 use ValeApp\Domain\Newsletter\Repository\AutomationRepositoryInterface;
 use ValeApp\Domain\Newsletter\Repository\CampaignRepositoryInterface;
 use ValeApp\Domain\Newsletter\Repository\SubscriberRepositoryInterface;
+use ValeApp\Domain\Shared\Event\EventDispatcherInterface;
 use ValeApp\Domain\Shop\Repository\OrderRepositoryInterface;
 use ValeApp\Infrastructure\Persistence\DbalSettingsRepository;
 use ValeApp\Infrastructure\Session\SessionManager;
@@ -83,7 +84,8 @@ final class NewsletterFrontControllerTest extends TestCase
             $this->automationService,
             $this->translator,
             $this->settings,
-            $this->createStub(PlanRepositoryInterface::class)
+            $this->createStub(PlanRepositoryInterface::class),
+            $this->createStub(EventDispatcherInterface::class),
         );
     }
 

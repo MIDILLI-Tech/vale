@@ -8,6 +8,7 @@ use ValeApp\Application\Mail\MailService;
 use ValeApp\Application\Webhook\OutboundWebhookService;
 use ValeApp\Application\Webhook\WebhookPayloadBuilder;
 use ValeApp\Domain\Content\Entity\Post;
+use ValeApp\Domain\Newsletter\Entity\Subscriber;
 use ValeApp\Domain\Shared\Event\EventDispatcherInterface;
 use ValeApp\Domain\Shared\Repository\SettingsRepositoryInterface;
 use ValeApp\Domain\Shop\Entity\Order;
@@ -403,5 +404,16 @@ return static function (Container $container): void {
 
     $events->addAction('user.registered', static function (User $user) use ($webhookSvc, $buildUserPayload): void {
         $webhookSvc->dispatch('user.registered', $buildUserPayload($user));
+    });
+
+    $events->addAction('subscriber.created', static function (Subscriber $subscriber) use ($webhookSvc): void {
+        $webhookSvc->dispatch('subscriber.created', [
+            'subscriber_id'     => $subscriber->getId(),
+            'subscriber_email'  => $subscriber->getEmail(),
+            'subscriber_name'   => $subscriber->getName(),
+            'subscriber_status' => $subscriber->getStatus(),
+            'subscriber_tier'   => $subscriber->getTier(),
+            'subscriber_tags'   => $subscriber->getTags(),
+        ]);
     });
 };

@@ -51,7 +51,7 @@ Two distinct flows. **Always ask which direction first.**
 | `product.created` / `product.updated` / `product.deleted` | `product_id, product_name, product_slug, product_sku, product_status, product_price, product_sale_price, product_stock, product_min_age, product_batch_number, product_warranty_months, product_warranty_months_resolved` + `variations[]` (`id, sku, attributes, price, sale_price, stock_quantity, stock_status, batch_number, warranty_months`) on created/updated; deleted carries only `{id, sku, slug}`. One delivery per product (3 products = 3 requests). No image URLs in the payload. |
 | `user.registered` | `user_id, user_name, user_email, roles` |
 | `form.submitted` | `{form_id, form_name, form_slug, submission_id, fields, ip_address, user_agent, submitted_at}` |
-| `subscriber.created` | `subscriber_id, subscriber_email, subscriber_name, subscriber_status, subscriber_tier, subscriber_tags` (fired by `POST /api/v1/subscribers`) |
+| `subscriber.created` | `subscriber_id, subscriber_email, subscriber_name, subscriber_status, subscriber_tier, subscriber_tags` (fired once per new address: newsletter signup, forms, account registration, admin, membership checkout and API; not for CSV imports. Addresses without a confirmed opt-in arrive as `pending`) |
 
 ### Receiver skeleton (PHP, standalone)
 

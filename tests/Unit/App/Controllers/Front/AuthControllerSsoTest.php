@@ -49,7 +49,8 @@ final class AuthControllerSsoTest extends TestCase
         return new RegisterUseCase(
             $this->createStub(UserRepositoryInterface::class),
             $this->createStub(SubscriberRepositoryInterface::class),
-            new PasswordHasher(PASSWORD_BCRYPT, 4)
+            new PasswordHasher(PASSWORD_BCRYPT, 4),
+            $this->createStub(EventDispatcherInterface::class),
         );
     }
 

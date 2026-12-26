@@ -6,6 +6,7 @@ namespace ValeApp\Application\Auth;
 
 use ValeApp\Domain\Newsletter\Entity\Subscriber;
 use ValeApp\Domain\Newsletter\Repository\SubscriberRepositoryInterface;
+use ValeApp\Domain\Shared\Event\EventDispatcherInterface;
 use ValeApp\Domain\Shared\Exception\ValidationException;
 use ValeApp\Domain\Shared\ValueObject\Email;
 use ValeApp\Domain\User\Entity\User;
@@ -21,6 +22,7 @@ final class RegisterUseCase
         private readonly UserRepositoryInterface $users,
         private readonly SubscriberRepositoryInterface $subscribers,
         private readonly PasswordHasher $hasher,
+        private readonly EventDispatcherInterface $events,
         private readonly int $minPasswordLength = 8,
     ) {
     }
@@ -94,6 +96,7 @@ final class RegisterUseCase
             $sub->setTier('free');
             $sub->setSubscribedAt(new \DateTimeImmutable());
             $this->subscribers->save($sub);
+            $this->events->doAction('subscriber.created', $sub);
         }
 
         return $user;
