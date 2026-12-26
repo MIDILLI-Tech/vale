@@ -2326,8 +2326,7 @@ final class OrderController
         $currency = (string) $order->getCurrency();
 
         return match ($paymentMethod) {
-            'paypal' => $this->paypalGateway?->refundCapture($txId, $refundAmount, $currency, $note)
-                ?? throw new \RuntimeException('PayPal gateway is not configured.'),
+            'paypal' => $this->refundPayPal($order, $txId, $refundAmount, $currency, $note),
             'stripe' => str_starts_with($txId, 'sub_')
                 ? ($this->stripeGateway?->refundBySubscription($txId, $refundAmount, $currency, $note)
                     ?? throw new \RuntimeException('Stripe gateway is not configured.'))
@@ -2341,6 +2340,32 @@ final class OrderController
                 ?? throw new \RuntimeException('Checkout.com gateway is not configured.'),
             default => throw new \RuntimeException('Unsupported payment method for automatic refund.'),
         };
+    }
+
+    /** @return array{status:string,refund_id:string} */
+    private function refundPayPal(Order $order, string $txId, float $amount, string $currency, string $note): array
+    {
+        $gateway     = $this->paypalGateway ?? throw new \RuntimeException('PayPal gateway is not configured.');
+        $agreementId = (string) ($order->getSubscriptionId() ?? '');
+
+        // One-time memberships are paid with a normal capture.
+        if ($order->getOrderType() !== 'subscription' || $agreementId === '' || str_starts_with($agreementId, 'LIFETIME-')) {
+            if (str_starts_with($txId, 'LIFETIME-')) {
+                $txId = (string) ($gateway->getOrderStatus(substr($txId, 9))['transaction_id'] ?? '');
+            }
+
+            return $gateway->refundCapture($txId, $amount, $currency, $note);
+        }
+
+        return $gateway->refundAgreementPayment(
+            $txId,
+            $agreementId,
+            (float) $order->getTotal(),
+            $order->getPaidAt(),
+            $amount,
+            $currency,
+            $note,
+        );
     }
 
     /** POST /admin/orders/{id}/downloads/{dlId}/revoke */

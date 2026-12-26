@@ -136,4 +136,58 @@ final class GatewayPaymentFactsTest extends TestCase
 
         self::assertStringContainsString('payment_intent=pi_1&', $body);
     }
+
+    /** @param array<string, mixed> $routes */
+    private function refundAgreement(string $reference, array $routes): array
+    {
+        $gateway = new PayPalGateway('id', 'secret', true, '', '', 'WH', $this->http($routes));
+
+        return $gateway->refundAgreementPayment($reference, 'I-1', 9.99, new \DateTimeImmutable('2026-12-01 10:00:00'), 9.99, 'EUR', 'note');
+    }
+
+    public function testAPayPalRenewalRefundTargetsItsOwnSale(): void
+    {
+        $refund = $this->refundAgreement('charge:4CF18861HF410323U', [
+            'POST /v1/payments/sale/4CF18861HF410323U/refund' => ['id' => 'RF-1', 'state' => 'completed'],
+        ]);
+
+        self::assertSame(['status' => 'completed', 'refund_id' => 'RF-1'], $refund);
+        self::assertNotContains('GET /v1/payments/billing-agreements/I-1/transactions', $this->calls);
+    }
+
+    #[\PHPUnit\Framework\Attributes\TestWith(['signup:I-1'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['charge:WH-2WR32451HC0233532-67976317FL4543714'])]
+    public function testAPayPalAgreementRefundFindsTheMatchingSale(string $reference): void
+    {
+        $charge = static fn (string $id, string $status, string $value, string $time): array => [
+            'transaction_id' => $id,
+            'status'         => $status,
+            'amount'         => ['value' => $value, 'currency' => 'EUR'],
+            'time_stamp'     => $time,
+        ];
+        $refund = $this->refundAgreement($reference, [
+            'GET /v1/payments/billing-agreements/I-1/transactions' => ['agreement_transaction_list' => [
+                $charge('I-1', 'Created', '0.00', '2026-12-01T10:00:00Z'),
+                $charge('SALEOTHER', 'Completed', '4.99', '2026-12-01T10:00:00Z'),
+                $charge('SALELATER', 'Completed', '9.99', '2026-12-03T10:00:00Z'),
+                $charge('SALERIGHT', 'Completed', '9.99', '2026-12-01T10:00:30Z'),
+            ]],
+            'POST /v1/payments/sale/SALERIGHT/refund' => ['id' => 'RF-2', 'state' => 'pending'],
+        ]);
+
+        self::assertSame(['status' => 'pending', 'refund_id' => 'RF-2'], $refund);
+    }
+
+    public function testAPayPalAgreementRefundStopsWithoutAMatchingSale(): void
+    {
+        try {
+            $this->refundAgreement('signup:I-1', [
+                'GET /v1/payments/billing-agreements/I-1/transactions' => ['agreement_transaction_list' => []],
+            ]);
+            self::fail('The refund must not succeed.');
+        } catch (\RuntimeException $e) {
+            self::assertStringContainsString('No matching PayPal payment', $e->getMessage());
+        }
+        self::assertSame([], array_filter($this->calls, static fn (string $call): bool => str_contains($call, '/refund')));
+    }
 }

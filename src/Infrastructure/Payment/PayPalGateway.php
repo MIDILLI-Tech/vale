@@ -293,6 +293,128 @@ final class PayPalGateway implements PaymentGatewayInterface
     }
 
     /**
+     * Refund one charge of a billing agreement.
+     *
+     * Agreement charges are "sales", which the capture endpoint does not know.
+     * Renewal orders store the sale id ("charge:<sale>"); signup orders only
+     * know the agreement, so their charge is looked up by amount and time.
+     *
+     * @return array{status:string,refund_id:string}
+     */
+    public function refundAgreementPayment(
+        string $reference,
+        string $agreementId,
+        float $orderTotal,
+        ?\DateTimeImmutable $paidAt,
+        float $amount,
+        string $currency,
+        string $note = '',
+    ): array {
+        if ($amount <= 0.0) {
+            throw new \RuntimeException('PayPal refund amount must be greater than zero.');
+        }
+
+        $token  = $this->getAccessToken();
+        $saleId = str_starts_with($reference, 'charge:') ? substr($reference, 7) : '';
+        // Older renewal orders may hold a webhook event id (WH-…) instead.
+        if (preg_match('/^[A-Z0-9]{17}$/', $saleId) !== 1) {
+            $saleId = $this->findAgreementSale($token, $agreementId, $orderTotal, $currency, $paidAt);
+        }
+
+        $payload = ['amount' => [
+            'total'    => self::formatAmount($amount, $currency),
+            'currency' => strtoupper($currency),
+        ]];
+        if ($note !== '') {
+            $payload['description'] = mb_substr($note, 0, 127);
+        }
+
+        $http = $this->send(
+            'POST',
+            $this->baseUrl . '/v1/payments/sale/' . rawurlencode($saleId) . '/refund',
+            [
+                'Content-Type: application/json',
+                'Accept: application/json',
+                'Authorization: Bearer ' . $token,
+                // A retry after a lost response must not refund twice.
+                'PayPal-Request-Id: refund-' . $saleId . '-' . $payload['amount']['total'],
+            ],
+            (string) json_encode($payload),
+            15,
+        );
+        if (!$http['ok']) {
+            throw new \RuntimeException('PayPal refund HTTP error: ' . $http['error']);
+        }
+
+        $result = json_decode($http['body'], true);
+        $state  = is_array($result) ? strtolower((string) ($result['state'] ?? '')) : '';
+        if ($http['status'] >= 400 || !in_array($state, ['completed', 'pending'], true)) {
+            $detail = is_array($result) ? (string) ($result['message'] ?? '') : '';
+            throw new \RuntimeException('PayPal refund failed: ' . ($detail !== '' ? $detail : 'HTTP ' . $http['status']));
+        }
+
+        return ['status' => $state, 'refund_id' => (string) ($result['id'] ?? '')];
+    }
+
+    /** The settled charge with the order's amount that lies closest to its payment date. */
+    private function findAgreementSale(
+        string $token,
+        string $agreementId,
+        float $total,
+        string $currency,
+        ?\DateTimeImmutable $paidAt,
+    ): string {
+        if ($agreementId === '' || $paidAt === null) {
+            throw new \RuntimeException('PayPal agreement or payment date is missing on this order.');
+        }
+
+        $http = $this->send(
+            'GET',
+            $this->baseUrl . '/v1/payments/billing-agreements/' . rawurlencode($agreementId) . '/transactions?' . http_build_query([
+                'start_date' => $paidAt->modify('-3 days')->format('Y-m-d'),
+                'end_date'   => $paidAt->modify('+4 days')->format('Y-m-d'),
+            ]),
+            [
+                'Content-Type: application/json',
+                'Accept: application/json',
+                'Authorization: Bearer ' . $token,
+            ],
+            '',
+            15,
+        );
+        $result = $http['ok'] && $http['status'] < 400 ? json_decode($http['body'], true) : null;
+        if (!is_array($result)) {
+            throw new \RuntimeException('PayPal agreement transactions could not be read.');
+        }
+
+        $expected = Money::toMinorUnits($total, $currency);
+        $saleId   = '';
+        $distance = PHP_INT_MAX;
+        foreach ((array) ($result['agreement_transaction_list'] ?? []) as $charge) {
+            $value = $charge['amount']['value'] ?? null;
+            $time  = strtotime((string) ($charge['time_stamp'] ?? ''));
+            if (!in_array(strtolower((string) ($charge['status'] ?? '')), ['completed', 'partially_refunded'], true)
+                || strtoupper((string) ($charge['amount']['currency'] ?? '')) !== strtoupper($currency)
+                || !is_numeric($value)
+                || Money::toMinorUnits((float) $value, $currency) !== $expected
+                || $time                                          === false
+            ) {
+                continue;
+            }
+            if (abs($time - $paidAt->getTimestamp()) < $distance) {
+                $distance = abs($time - $paidAt->getTimestamp());
+                $saleId   = (string) ($charge['transaction_id'] ?? '');
+            }
+        }
+
+        if ($saleId === '') {
+            throw new \RuntimeException('No matching PayPal payment was found for this order.');
+        }
+
+        return $saleId;
+    }
+
+    /**
      * Create a billing plan (subscription plan).
      *
      * @return array{id:string}
