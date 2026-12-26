@@ -13,6 +13,7 @@ use Symfony\Component\Console\Question\ConfirmationQuestion;
 use Symfony\Component\Console\Question\Question;
 use ValeApp\Infrastructure\Auth\PasswordHasher;
 use ValeApp\Infrastructure\Media\AvatarStorage;
+use ValeApp\Infrastructure\Persistence\UserContentTransfer;
 
 final class UserDeleteCommand extends Command
 {
@@ -31,6 +32,7 @@ final class UserDeleteCommand extends Command
             ->setDescription('Delete a user by email')
             ->addOption('email', null, InputOption::VALUE_OPTIONAL, 'User email address')
             ->addOption('force', null, InputOption::VALUE_NONE, 'Force delete without confirmation')
+            ->addOption('reassign-to', null, InputOption::VALUE_REQUIRED, 'Email of the user who takes over posts and media (with --force)')
             ->addOption('dry-run', null, InputOption::VALUE_NONE, 'Show what would happen without deleting anything');
     }
 
@@ -77,6 +79,27 @@ final class UserDeleteCommand extends Command
             }
         }
 
+        $heirId = null;
+        if ($force) {
+            $heirEmail = (string) $input->getOption('reassign-to');
+            if ($heirEmail !== '') {
+                $heirId = (int) $this->connection->fetchOne(
+                    'SELECT id FROM ' . VL_DB_PREFIX . 'users WHERE email = ? AND id <> ?',
+                    [$heirEmail, $user['id']],
+                );
+                if ($heirId === 0) {
+                    $output->writeln("<error>User with email '{$heirEmail}' cannot take over the content.</error>");
+                    return Command::FAILURE;
+                }
+            } else {
+                $owned = (new UserContentTransfer($this->connection))->countOwned((int) $user['id']);
+                if ($owned > 0) {
+                    $output->writeln("<error>The user owns {$owned} post(s) or media file(s). Name their new owner with --reassign-to=EMAIL.</error>");
+                    return Command::FAILURE;
+                }
+            }
+        }
+
         if ($dryRun) {
             $action = $force ? 'permanently deleted' : 'anonymized (soft-deleted)';
             $output->writeln(sprintf(
@@ -88,9 +111,21 @@ final class UserDeleteCommand extends Command
             return Command::SUCCESS;
         }
 
+        // Read it first: both branches below clear or remove the row.
+        $avatar = $this->connection->fetchOne(
+            'SELECT avatar FROM ' . VL_DB_PREFIX . 'users WHERE id = ?',
+            [$user['id']],
+        );
+
         if ($force) {
-            $this->connection->delete(VL_DB_PREFIX . 'user_roles', ['user_id' => $user['id']]);
-            $this->connection->delete(VL_DB_PREFIX . 'users', ['id' => $user['id']]);
+            $this->connection->transactional(function () use ($user, $heirId): void {
+                if ($heirId !== null) {
+                    (new UserContentTransfer($this->connection))->transfer((int) $user['id'], $heirId);
+                }
+                $this->connection->delete(VL_DB_PREFIX . 'user_roles', ['user_id' => $user['id']]);
+                $this->connection->delete(VL_DB_PREFIX . 'users', ['id' => $user['id']]);
+            });
+            $this->avatars?->delete($avatar === false ? null : (string) $avatar);
             $output->writeln("<info>User '{$user['name']}' permanently deleted.</info>");
         } else {
             $anonymizedEmail = 'deleted-' . $user['id'] . '-' . bin2hex(random_bytes(8)) . '@anonymized.invalid';
@@ -109,10 +144,6 @@ final class UserDeleteCommand extends Command
                 'updated_at'                    => date('Y-m-d H:i:s'),
             ], ['id' => $user['id']]);
 
-            $avatar = $this->connection->fetchOne(
-                'SELECT avatar FROM ' . VL_DB_PREFIX . 'users WHERE id = ?',
-                [$user['id']],
-            );
             $this->avatars?->delete($avatar === false ? null : (string) $avatar);
 
             $this->connection->update(VL_DB_PREFIX . 'orders', [

@@ -136,7 +136,7 @@
                             {{ actions.submit('user-minus', __('Anonymize'), 'warning') }}
                         </form>
                         <form method="POST" action="{{ url('/admin/users/' ~ u.id ~ '') }}" class="inline-flex"
-                              onsubmit="return confirm('{{ __('Delete user :name? Comments will be anonymized, orders preserved. This action cannot be undone.', {':name': u.name})|e('js') }}')">
+                              onsubmit="return confirm('{{ __('Delete user :name? Posts and media move to your account, comments will be anonymized, orders preserved. This action cannot be undone.', {':name': u.name})|e('js') }}')">
                             {{ csrf_field() }}
                             <input type="hidden" name="_METHOD" value="DELETE">
                             {{ actions.submit('trash', __('Delete'), 'danger') }}

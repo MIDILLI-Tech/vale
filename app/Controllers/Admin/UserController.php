@@ -26,6 +26,7 @@ use ValeApp\Infrastructure\Media\AvatarStorage;
 use ValeApp\Infrastructure\Payment\PayPalGateway;
 use ValeApp\Infrastructure\Payment\StripeGateway;
 use ValeApp\Infrastructure\Persistence\DbalSettingsRepository;
+use ValeApp\Infrastructure\Persistence\UserContentTransfer;
 use ValeApp\Infrastructure\Session\SessionManager;
 use ValeApp\Infrastructure\Translation\Translator;
 
@@ -487,7 +488,7 @@ final class UserController
 
         $this->deleteUser($user);
         $this->searchCache->bump('user_search');
-        $this->session->set('flash_success', $this->translator->get('User deleted. Comments anonymized, orders preserved.'));
+        $this->session->set('flash_success', $this->translator->get('User deleted. Posts and media were moved to your account, comments anonymized, orders preserved.'));
 
         return $response
             ->withHeader('Location', admin_url('/users'))
@@ -555,20 +556,27 @@ final class UserController
         $userId = (int) $user->getId();
 
         $this->cancelGatewaySubscription($userId);
+
+        $this->db->transactional(function () use ($userId): void {
+            (new UserContentTransfer($this->db))->transfer($userId, (int) $this->session->get('user_id'));
+
+            $this->db->update(VL_DB_PREFIX . 'comments', [
+                'author_name'  => 'Deleted User',
+                'author_ip'    => null,
+                'author_url'   => null,
+                'user_id'      => null,
+            ], ['user_id' => $userId]);
+
+            $this->db->update(VL_DB_PREFIX . 'orders', [
+                'user_id' => null,
+            ], ['user_id' => $userId]);
+
+            $this->users->delete($userId);
+        });
+
         $this->avatars->delete($user->getAvatar());
-
-        $this->db->update(VL_DB_PREFIX . 'comments', [
-            'author_name'  => 'Deleted User',
-            'author_ip'    => null,
-            'author_url'   => null,
-            'user_id'      => null,
-        ], ['user_id' => $userId]);
-
-        $this->db->update(VL_DB_PREFIX . 'orders', [
-            'user_id' => null,
-        ], ['user_id' => $userId]);
-
-        $this->users->delete($userId);
+        // Cached pages may still show the old author.
+        $this->pageCache->flush();
     }
 
     private function anonymizeUser(int $userId): void
