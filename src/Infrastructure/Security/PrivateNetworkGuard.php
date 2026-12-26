@@ -32,7 +32,7 @@ final class PrivateNetworkGuard
 
         $asIp = filter_var($host, FILTER_VALIDATE_IP);
         if ($asIp !== false) {
-            return !filter_var($asIp, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE);
+            return !self::isPublicIp($asIp);
         }
 
         if (
@@ -44,12 +44,74 @@ final class PrivateNetworkGuard
             return true;
         }
 
-        $resolved = gethostbyname($host);
-        if ($resolved === $host) {
+        $addresses = self::resolve($host);
+        if ($addresses === []) {
             // Resolution failed — block to be safe
             return true;
         }
-        return !filter_var($resolved, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE);
+
+        // The HTTP client may connect to any returned record, so one private
+        // address is enough to refuse the host.
+        foreach ($addresses as $address) {
+            if (!self::isPublicIp($address)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** @return list<string> Every IPv4 and IPv6 address the host resolves to */
+    private static function resolve(string $host): array
+    {
+        $addresses = gethostbynamel($host) ?: [];
+        if ($addresses === []) {
+            // Refused either way, so do not wait for a second DNS timeout.
+            return [];
+        }
+
+        foreach (@dns_get_record($host, DNS_AAAA) ?: [] as $record) {
+            if (isset($record['ipv6']) && is_string($record['ipv6'])) {
+                $addresses[] = $record['ipv6'];
+            }
+        }
+
+        return array_values($addresses);
+    }
+
+    /**
+     * filter_var() misses carrier-grade NAT, benchmarking and multicast space as
+     * well as IPv4 addresses embedded in IPv6 (mapped, NAT64, 6to4).
+     */
+    private static function isPublicIp(string $ip): bool
+    {
+        if (!filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
+            return false;
+        }
+
+        $bin = (string) inet_pton($ip);
+
+        if (strlen($bin) === 4) {
+            $long = (int) (unpack('N', $bin)[1] ?? 0);
+
+            return ($long & 0xFFC00000) !== 0x64400000 // 100.64.0.0/10
+                && ($long & 0xFFFFFF00) !== 0xC0000000 // 192.0.0.0/24
+                && ($long & 0xFFFE0000) !== 0xC6120000 // 198.18.0.0/15
+                && $long < 0xE0000000;                 // 224.0.0.0/4 and above
+        }
+
+        if (str_starts_with($bin, "\xff")) {
+            return false; // multicast
+        }
+
+        $embedded = match (true) {
+            str_starts_with($bin, str_repeat("\0", 10) . "\xff\xff")          => substr($bin, 12),
+            str_starts_with($bin, "\x00\x64\xff\x9b" . str_repeat("\0", 8))   => substr($bin, 12),
+            str_starts_with($bin, "\x20\x02")                                 => substr($bin, 2, 4),
+            default                                                           => null,
+        };
+
+        return $embedded === null || self::isPublicIp((string) inet_ntop($embedded));
     }
 
     private static function isTrustedHost(string $host): bool

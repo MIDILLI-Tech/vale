@@ -88,6 +88,18 @@ final class ClientIpTest extends TestCase
         self::assertSame('198.51.100.20', vl_client_ip($request2));
     }
 
+    public function testClientIpIgnoresForgedLeadingForwardedEntry(): void
+    {
+        $_ENV['TRUSTED_PROXIES'] = '10.0.0.0/8';
+
+        // The client sent "1.2.3.4" itself, the proxy appended the real peer.
+        $request = $this->createStubRequest('10.0.0.1', [
+            'X-Forwarded-For' => '1.2.3.4, 198.51.100.20, 10.0.0.9',
+        ]);
+
+        self::assertSame('198.51.100.20', vl_client_ip($request));
+    }
+
     public function testClientIpFallbackWhenNoHeadersPresent(): void
     {
         $_ENV['TRUSTED_PROXIES'] = '*';

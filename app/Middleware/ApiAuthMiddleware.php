@@ -30,7 +30,7 @@ final class ApiAuthMiddleware implements MiddlewareInterface
     public function process(ServerRequestInterface $request, RequestHandlerInterface $handler): ResponseInterface
     {
         $header = $request->getHeaderLine('Authorization');
-        if (!str_starts_with($header, 'Bearer ')) {
+        if (strncasecmp($header, 'Bearer ', 7) !== 0) {
             return $this->unauthorized('Bearer token required.');
         }
 
@@ -45,7 +45,7 @@ final class ApiAuthMiddleware implements MiddlewareInterface
         // instead of keeping a working token until it is deleted by hand.
         $row = $this->db->fetchAssociative(
             'SELECT t.id, t.user_id, t.abilities FROM ' . self::TABLE . ' t'
-            . ' INNER JOIN ' . VL_DB_PREFIX . 'users u ON u.id = t.user_id AND u.is_active = 1'
+            . ' INNER JOIN ' . VL_DB_PREFIX . 'users u ON u.id = t.user_id AND u.is_active = TRUE'
             . ' WHERE t.token = ? AND (t.expires_at IS NULL OR t.expires_at > ?)',
             [$hashed, date('Y-m-d H:i:s')],
         );

@@ -119,15 +119,18 @@ return function (App $app): void {
     $app->group('', function (RouteCollectorProxy $group) use ($c, $shopPrefix, $cartPrefix, $checkoutPrefix) {
         $group->get($shopPrefix, [ShopController::class, 'index'])->setName('shop.index');
         $group->get($shopPrefix . '/{slug}', [ShopController::class, 'show'])->setName('shop.product');
-        $group->post($shopPrefix . '/{slug}/vote', [ShopController::class, 'vote'])->setName('shop.vote');
+        $group->post($shopPrefix . '/{slug}/vote', [ShopController::class, 'vote'])->setName('shop.vote')
+            ->add($c->get('rate_limit.shop'));
         $group->get($cartPrefix, [ShopController::class, 'cart'])->setName('shop.cart');
         $group->get($cartPrefix . '/json', [ShopController::class, 'getCartJson'])->setName('shop.cart.json');
         $group->post($cartPrefix . '/add', [ShopController::class, 'addToCart'])->setName('shop.cart.add');
         $group->post($cartPrefix . '/update', [ShopController::class, 'updateCart'])->setName('shop.cart.update');
         $group->post($cartPrefix . '/remove', [ShopController::class, 'removeFromCart'])->setName('shop.cart.remove');
         $group->get($checkoutPrefix, [CheckoutController::class, 'index'])->setName('checkout');
-        $group->post($checkoutPrefix, [CheckoutController::class, 'process']);
-        $group->post($checkoutPrefix . '/apply-coupon', [CheckoutController::class, 'applyCoupon']);
+        $group->post($checkoutPrefix, [CheckoutController::class, 'process'])
+            ->add($c->get('rate_limit.shop'));
+        $group->post($checkoutPrefix . '/apply-coupon', [CheckoutController::class, 'applyCoupon'])
+            ->add($c->get('rate_limit.shop'));
         $group->post($checkoutPrefix . '/quote', [CheckoutController::class, 'quote']);
         $group->get($checkoutPrefix . '/payment', [CheckoutController::class, 'payment'])->setName('checkout.payment');
         $group->get($checkoutPrefix . '/success', [CheckoutController::class, 'success'])->setName('checkout.success');
@@ -226,7 +229,8 @@ return function (App $app): void {
         $group->get($membershipPrefix . $checkoutPrefix . '/{id:[0-9]+}', [MembershipCheckoutController::class, 'checkout'])->setName('membership.checkout');
         $group->post($membershipPrefix . $checkoutPrefix . '/subscribe', [MembershipCheckoutController::class, 'createSubscription'])->setName('membership.subscribe');
         $group->post($membershipPrefix . $checkoutPrefix . '/stripe-session', [MembershipCheckoutController::class, 'stripeCheckoutSession'])->setName('membership.stripe.session');
-        $group->post($membershipPrefix . $checkoutPrefix . '/apply-coupon', [MembershipCheckoutController::class, 'applyCoupon'])->setName('membership.apply_coupon');
+        $group->post($membershipPrefix . $checkoutPrefix . '/apply-coupon', [MembershipCheckoutController::class, 'applyCoupon'])->setName('membership.apply_coupon')
+            ->add($c->get('rate_limit.shop'));
         $group->post($membershipPrefix . '/change-plan', [MembershipCheckoutController::class, 'changePlan'])->setName('membership.change_plan');
         $group->post($membershipPrefix . '/change-plan/cancel', [MembershipCheckoutController::class, 'cancelPlanChange'])->setName('membership.cancel_plan_change');
     })->add(function (ServerRequestInterface $req, RequestHandlerInterface $handler) use ($app): ResponseInterface {
@@ -245,7 +249,8 @@ return function (App $app): void {
     // Public cancellation button for contracts with ongoing obligations (§312k BGB).
     // The controller 404s unless the operator enabled it and subscriptions are on.
     $app->get('/cancel-contract', [CancellationController::class, 'show'])->setName('cancellation.show');
-    $app->post('/cancel-contract', [CancellationController::class, 'submit'])->setName('cancellation.submit');
+    $app->post('/cancel-contract', [CancellationController::class, 'submit'])->setName('cancellation.submit')
+        ->add($c->get('rate_limit.shop'));
 
     // Account routes (dynamic prefix from routing_account_prefix setting)
     $accountPrefix = $c->get(DbalSettingsRepository::class)->get('routing_account_prefix', '/account');

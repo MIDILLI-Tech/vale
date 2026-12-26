@@ -45,6 +45,16 @@ final class PrivateNetworkGuardTest extends TestCase
         self::assertFalse(PrivateNetworkGuard::isPrivateHost('https://8.8.8.8/hook'));
     }
 
+    public function testReservedRangesMissedByFilterVarAreBlocked(): void
+    {
+        foreach (['100.64.0.1', '192.0.0.8', '198.18.0.1', '224.0.0.1', '[::1]', '[::ffff:127.0.0.1]', '[64:ff9b::a00:1]', '[2002:7f00:1::]', '[ff02::1]'] as $host) {
+            self::assertTrue(PrivateNetworkGuard::isPrivateHost('http://' . $host . '/hook'), $host);
+        }
+
+        self::assertFalse(PrivateNetworkGuard::isPrivateHost('https://100.128.0.1/hook'));
+        self::assertFalse(PrivateNetworkGuard::isPrivateHost('https://[2606:4700:4700::1111]/hook'));
+    }
+
     public function testTrustedHostBypassesPrivateBlock(): void
     {
         $this->setTrustedHosts('hooks.example.test');

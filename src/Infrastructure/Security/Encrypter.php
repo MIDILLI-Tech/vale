@@ -25,20 +25,17 @@ class Encrypter
      */
     public function __construct(string $appKey)
     {
-        if (strlen($appKey) === 64) {
-            // Standard 64-char hex (32 bytes)
-            $this->key = hex2bin($appKey);
-        } elseif (strlen($appKey) === 32) {
-            // Backward compat: 32-char hex (16 bytes) -> extend to 32 bytes by repeating
-            $decoded   = hex2bin($appKey);
-            $this->key = $decoded . $decoded;
-        } else {
+        if (strlen($appKey) !== 64 && strlen($appKey) !== 32) {
             throw new \InvalidArgumentException('APP_KEY must be 64 or 32 hex characters');
         }
 
-        if ($this->key === false) {
+        if (!ctype_xdigit($appKey)) {
             throw new \InvalidArgumentException('APP_KEY must be valid hexadecimal');
         }
+
+        // Backward compat: 32-char hex (16 bytes) -> extend to 32 bytes by repeating
+        $decoded   = (string) hex2bin($appKey);
+        $this->key = strlen($decoded) === 32 ? $decoded : $decoded . $decoded;
     }
 
     /**
@@ -49,7 +46,7 @@ class Encrypter
      */
     public function encrypt(string $plaintext): string
     {
-        if (empty($plaintext)) {
+        if ($plaintext === '') {
             return '';
         }
 
@@ -81,7 +78,7 @@ class Encrypter
      */
     public function decrypt(string $encrypted): string
     {
-        if (empty($encrypted)) {
+        if ($encrypted === '') {
             return '';
         }
 

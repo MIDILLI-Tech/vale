@@ -23,7 +23,7 @@ final class TwoFactorService
     }
 
     /**
-     * Verify a TOTP code (±15 s leeway) and return the consumed timeslice
+     * Verify a TOTP code (one period of leeway each way) and return the consumed timeslice
      * for replay protection, or null when the code is invalid. Callers must
      * reject codes whose timeslice is not strictly newer than the last
      * consumed one.
@@ -36,11 +36,12 @@ final class TwoFactorService
 
         $totp   = TOTP::createFromSecret($secret);
         $period = max(1, $totp->getPeriod());
+        $slice  = intdiv(time(), $period);
 
-        for ($offset = -$period; $offset <= $period; $offset++) {
-            $ts = time() + $offset;
-            if (hash_equals($totp->at($ts), $code)) {
-                return intdiv($ts, $period);
+        // The code only changes once per period, so three slices cover the leeway.
+        foreach ([$slice, $slice - 1, $slice + 1] as $candidate) {
+            if (hash_equals($totp->at($candidate * $period), $code)) {
+                return $candidate;
             }
         }
 

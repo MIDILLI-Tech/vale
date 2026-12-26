@@ -56,6 +56,17 @@ final class RolePermissionGuardTest extends TestCase
         /** @var App $app */
         $app       = require dirname(__DIR__, 3) . '/bootstrap/app.php';
         $this->app = $app;
+
+        // Sessions of users without a database row are ended, so the actor must exist.
+        $db = $app->getContainer()->get(DbalConnection::class);
+        if ($db->fetchOne('SELECT id FROM ' . VL_DB_PREFIX . 'users WHERE id = 99') === false) {
+            $db->insert(VL_DB_PREFIX . 'users', [
+                'id'       => 99,
+                'email'    => 'editor@example.com',
+                'password' => 'unused',
+                'name'     => 'Editor',
+            ]);
+        }
     }
 
     /** @param string[] $permissions */
@@ -224,7 +235,7 @@ final class RolePermissionGuardTest extends TestCase
     {
         $id = $this->seedGuardPost('post', 99, 'guard-clone-ok');
 
-        $this->loginAsEditor(['posts.list']);
+        $this->loginAsEditor(['posts.list', 'posts.create']);
         $request = (new RequestFactory())->createRequest('POST', '/admin/posts/' . $id . '/clone')
             ->withHeader('X-CSRF-Token', 'guard-test-csrf-token');
 
@@ -253,5 +264,40 @@ final class RolePermissionGuardTest extends TestCase
         $response = $this->app->handle($request);
         self::assertSame(302, $response->getStatusCode());
         self::assertStringContainsString('/admin/pages/', $response->getHeaderLine('Location'));
+    }
+
+    public function testThePageScreenCannotReachPosts(): void
+    {
+        $id = $this->seedGuardPost('post', 1, 'guard-post-via-pages');
+
+        $this->loginAsEditor(['pages.edit', 'pages.delete']);
+        foreach (['GET' => '/edit', 'PUT' => '', 'DELETE' => ''] as $method => $suffix) {
+            $request = (new RequestFactory())->createRequest($method, '/admin/pages/' . $id . $suffix)
+                ->withHeader('X-CSRF-Token', 'guard-test-csrf-token');
+            self::assertSame(404, $this->app->handle($request)->getStatusCode(), $method);
+        }
+
+        self::assertSame('published', $this->guardPostStatus($id));
+    }
+
+    public function testBulkDraftSkipsOtherAuthorsPosts(): void
+    {
+        $foreign = $this->seedGuardPost('post', 1, 'guard-bulk-foreign');
+        $own     = $this->seedGuardPost('post', 99, 'guard-bulk-own');
+
+        $this->loginAsEditor(['posts.list', 'posts.edit']);
+        $request = (new RequestFactory())->createRequest('POST', '/admin/bulk/posts')
+            ->withHeader('X-CSRF-Token', 'guard-test-csrf-token')
+            ->withParsedBody(['action' => 'draft', 'ids' => [$foreign, $own]]);
+        self::assertSame(302, $this->app->handle($request)->getStatusCode());
+
+        self::assertSame('published', $this->guardPostStatus($foreign));
+        self::assertSame('draft', $this->guardPostStatus($own));
+    }
+
+    private function guardPostStatus(int $id): mixed
+    {
+        return $this->app->getContainer()->get(DbalConnection::class)
+            ->fetchOne('SELECT status FROM ' . VL_DB_PREFIX . 'posts WHERE id = ?', [$id]);
     }
 }

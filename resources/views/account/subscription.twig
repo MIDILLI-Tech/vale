@@ -81,7 +81,7 @@
 
         {% if not is_cancelling %}
         <div class="mt-6">
-            <form method="POST" action="{{ url(routing_account_prefix ~ '/subscription/cancel') }}" onsubmit="return confirm('{{ __('Are you sure you want to cancel your subscription?') }}')">
+            <form method="POST" action="{{ url(routing_account_prefix ~ '/subscription/cancel') }}" onsubmit="return confirm('{{ __('Are you sure you want to cancel your subscription?')|e('js') }}')">
                 {{ csrf_field() }}
                 <button type="submit"
                         class="account-danger-button rounded-lg px-4 py-2 text-sm font-medium transition-colors">

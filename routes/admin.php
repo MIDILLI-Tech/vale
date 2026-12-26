@@ -57,10 +57,34 @@ return function (App $app): void {
         $container       = $app->getContainer();
         $session         = $container->get(SessionManager::class);
         $contentTypeRepo = $container->get(ContentTypeRepositoryInterface::class);
-        $cptListPerms    = array_merge(
-            ['posts.list'],
-            array_map(fn ($ct) => "cpt.{$ct->getSlug()}.list", $contentTypeRepo->findAll()),
-        );
+        $cptSlugs        = array_map(static fn ($ct): string => (string) $ct->getSlug(), $contentTypeRepo->findAll());
+
+        // The base permissions plus the matching per-content-type ones; the
+        // controllers narrow the check down to the type of the actual record.
+        $contentPerms = static function (array $base, string ...$cptActions) use ($cptSlugs): array {
+            foreach ($cptActions as $action) {
+                foreach ($cptSlugs as $slug) {
+                    $base[] = "cpt.{$slug}.{$action}";
+                }
+            }
+
+            return $base;
+        };
+
+        $cptListPerms       = $contentPerms(['posts.list'], 'list');
+        $contentCreatePerms = $contentPerms(['posts.create'], 'create');
+        $contentEditPerms   = $contentPerms(['posts.edit', 'posts.edit_others'], 'edit');
+        $contentDeletePerms = $contentPerms(['posts.delete'], 'delete');
+
+        // One bulk endpoint serves several actions, so the permission depends
+        // on the submitted action rather than on the route.
+        $bulkGuard = fn (array $deletePerms, array $otherPerms): callable
+            => function ($request, $handler) use ($session, $deletePerms, $otherPerms) {
+                $action   = ((array) $request->getParsedBody())['action'] ?? '';
+                $required = $action === 'delete' ? $deletePerms : $otherPerms;
+
+                return (new PermissionMiddleware($session, $required))->process($request, $handler);
+            };
 
         // ── Dashboard (accessible to any panel role) ──────────────────
         $group->get('', [DashboardController::class, 'index'])->setName('admin.dashboard');
@@ -98,10 +122,13 @@ return function (App $app): void {
         })->add(new PermissionMiddleware($session, ['roles.manage']));
 
         // ── Bulk actions ─────────────────────────────────────────────
-        $group->group('', function (RouteCollectorProxy $g): void {
-            $g->post('/bulk/posts', [PostController::class, 'bulkAction']);
-            $g->post('/bulk/comments', [CommentController::class, 'bulkAction']);
-        })->add(new PermissionMiddleware($session, $cptListPerms));
+        $group->post('/bulk/posts', [PostController::class, 'bulkAction'])
+            ->add($bulkGuard(
+                [...$contentDeletePerms, 'pages.delete'],
+                [...$contentEditPerms, ...$contentPerms([], 'publish'), 'pages.edit'],
+            ));
+        $group->post('/bulk/comments', [CommentController::class, 'bulkAction'])
+            ->add($bulkGuard($contentDeletePerms, $contentEditPerms));
 
         $group->group('', function (RouteCollectorProxy $g): void {
             $g->post('/bulk/forms', [FormController::class, 'bulkAction']);
@@ -116,29 +143,94 @@ return function (App $app): void {
             $g->post('/bulk/users', [UserController::class, 'bulkAction']);
         })->add(new PermissionMiddleware($session, ['users.list']));
 
-        $group->group('', function (RouteCollectorProxy $g): void {
-            $g->post('/bulk/products', [ProductController::class, 'bulkAction']);
-        })->add(new PermissionMiddleware($session, ['products.list']));
+        $group->post('/bulk/products', [ProductController::class, 'bulkAction'])
+            ->add($bulkGuard(['products.delete'], ['products.edit']));
 
         $group->group('', function (RouteCollectorProxy $g): void {
             $g->post('/bulk/media', [MediaController::class, 'bulkAction']);
         })->add(new PermissionMiddleware($session, ['media.delete']));
 
-        // ── Content: Posts (posts.list required) ──────────────────────
+        // ── Content: Posts, taxonomies & comments (read-only) ─────────
         $group->group('', function (RouteCollectorProxy $g): void {
             $g->get('/posts', [PostController::class, 'index'])->setName('admin.posts');
-            $g->get('/posts/create', [PostController::class, 'create'])->setName('admin.posts.create');
-            $g->post('/posts', [PostController::class, 'store']);
-            $g->get('/posts/{id}/edit', [PostController::class, 'edit'])->setName('admin.posts.edit');
-            $g->put('/posts/{id}', [PostController::class, 'update']);
-            $g->delete('/posts/{id}', [PostController::class, 'destroy']);
-            $g->post('/posts/{id}/clone', [PostController::class, 'clone']);
-            $g->post('/posts/preview', [PostController::class, 'preview'])->setName('admin.posts.preview');
             $g->get('/posts/list-json', [PostController::class, 'listJson']);
             $g->get('/posts/{id:[0-9]+}/json', [PostController::class, 'getPostJson']);
 
+            $g->get('/categories', [CategoryController::class, 'index'])->setName('admin.categories');
+            $g->get('/categories/list-json', [CategoryController::class, 'listJson']);
+            $g->get('/categories/{id:[0-9]+}/json', [CategoryController::class, 'getCategoryJson']);
+            $g->get('/categories/{id}/posts', [CategoryController::class, 'postsJson']);
+
+            $g->get('/tags', [TagController::class, 'index'])->setName('admin.tags');
+            $g->get('/tags/list-json', [TagController::class, 'listJson']);
+            $g->get('/tags/{id:[0-9]+}/json', [TagController::class, 'getTagJson']);
+            $g->get('/tags/{id}/posts', [TagController::class, 'postsJson']);
+
+            $g->get('/comments', [CommentController::class, 'index'])->setName('admin.comments');
+
+            // Read-only form lookup for the block editor (embed picker)
+            $g->get('/forms/list-json', [FormController::class, 'formsJson']);
+            $g->get('/forms/{id:[0-9]+}/json', [FormController::class, 'formsJsonSingle'])->setName('admin.forms.json_single');
+            // Read-only subscriber tag lookup for the block editor (tag pills)
+            $g->get('/newsletter/subscriber-tags/list-json', [NewsletterController::class, 'subscriberTagsJson']);
+        })->add(new PermissionMiddleware($session, $cptListPerms));
+
+        // ── Content: create ───────────────────────────────────────────
+        $group->group('', function (RouteCollectorProxy $g): void {
+            $g->get('/posts/create', [PostController::class, 'create'])->setName('admin.posts.create');
+            $g->post('/posts', [PostController::class, 'store']);
+            $g->post('/posts/{id}/clone', [PostController::class, 'clone']);
+
+            $g->get('/categories/create', [CategoryController::class, 'create'])->setName('admin.categories.create');
+            $g->post('/categories', [CategoryController::class, 'store']);
+
+            $g->get('/tags/create', [TagController::class, 'create'])->setName('admin.tags.create');
+            $g->post('/tags', [TagController::class, 'store']);
+        })->add(new PermissionMiddleware($session, $contentCreatePerms));
+
+        // Preview renders the unsaved form, which both create and edit submit
+        $group->group('', function (RouteCollectorProxy $g): void {
+            $g->post('/posts/preview', [PostController::class, 'preview'])->setName('admin.posts.preview');
+        })->add(new PermissionMiddleware($session, [...$contentCreatePerms, ...$contentEditPerms]));
+
+        // ── Content: edit ─────────────────────────────────────────────
+        $group->group('', function (RouteCollectorProxy $g): void {
+            $g->get('/posts/{id}/edit', [PostController::class, 'edit'])->setName('admin.posts.edit');
+            $g->put('/posts/{id}', [PostController::class, 'update']);
+            $g->get('/posts/{id}/revisions/json', [PostController::class, 'revisionsJson']);
+            $g->get('/posts/{id}/revisions/{revId}', [PostController::class, 'revisionDetail']);
+            $g->get('/posts/{id}/revisions/{revId}/diff/{type:current|previous|revision}', [
+                PostController::class, 'revisionDiff',
+            ]);
+            $g->post('/posts/{id}/revisions/{revId}/restore', [PostController::class, 'restoreRevision']);
+
+            $g->get('/categories/{id}/edit', [CategoryController::class, 'edit'])->setName('admin.categories.edit');
+            $g->put('/categories/{id}', [CategoryController::class, 'update']);
+
+            $g->get('/tags/{id}/edit', [TagController::class, 'edit'])->setName('admin.tags.edit');
+            $g->put('/tags/{id}', [TagController::class, 'update']);
+
+            $g->get('/comments/{id}/edit', [CommentController::class, 'edit']);
+            $g->post('/comments/{id}', [CommentController::class, 'update']);
+            $g->post('/comments/{id}/moderate', [CommentController::class, 'moderate']);
+        })->add(new PermissionMiddleware($session, $contentEditPerms));
+
+        // ── Content: delete ───────────────────────────────────────────
+        $group->group('', function (RouteCollectorProxy $g): void {
+            $g->delete('/posts/{id}', [PostController::class, 'destroy']);
+            $g->post('/posts/{id}/revisions/{revId}/delete', [PostController::class, 'deleteRevision']);
+            $g->delete('/categories/{id}', [CategoryController::class, 'destroy']);
+            $g->delete('/tags/{id}', [TagController::class, 'destroy']);
+            $g->delete('/comments/{id}', [CommentController::class, 'destroy']);
+        })->add(new PermissionMiddleware($session, $contentDeletePerms));
+
+        // ── Content types (site structure, same gate as the settings) ─
+        $group->group('', function (RouteCollectorProxy $g): void {
             $g->get('/content-types', [ContentTypeController::class, 'index'])
                 ->setName('admin.content-types');
+        })->add(new PermissionMiddleware($session, ['settings.view']));
+
+        $group->group('', function (RouteCollectorProxy $g): void {
             $g->get('/content-types/new', [ContentTypeController::class, 'create'])
                 ->setName('admin.content-types.new');
             $g->post('/content-types', [ContentTypeController::class, 'store']);
@@ -148,47 +240,7 @@ return function (App $app): void {
             $g->delete('/content-types/{id}', [ContentTypeController::class, 'destroy']);
             $g->post('/content-types/{id}/clone', [ContentTypeController::class, 'clone']);
             $g->post('/content-types/{id}/toggle-active', [ContentTypeController::class, 'toggleActive']);
-
-            $g->get('/posts/{id}/revisions/json', [PostController::class, 'revisionsJson']);
-            $g->get('/posts/{id}/revisions/{revId}', [PostController::class, 'revisionDetail']);
-            $g->get('/posts/{id}/revisions/{revId}/diff/{type:current|previous|revision}', [
-                PostController::class, 'revisionDiff',
-            ]);
-            $g->post('/posts/{id}/revisions/{revId}/restore', [PostController::class, 'restoreRevision']);
-            $g->post('/posts/{id}/revisions/{revId}/delete', [PostController::class, 'deleteRevision']);
-
-            $g->get('/categories', [CategoryController::class, 'index'])->setName('admin.categories');
-            $g->get('/categories/list-json', [CategoryController::class, 'listJson']);
-            $g->get('/categories/create', [CategoryController::class, 'create'])->setName('admin.categories.create');
-            $g->post('/categories', [CategoryController::class, 'store']);
-            $g->get('/categories/{id}/edit', [CategoryController::class, 'edit'])->setName('admin.categories.edit');
-            $g->get('/categories/{id:[0-9]+}/json', [CategoryController::class, 'getCategoryJson']);
-            $g->put('/categories/{id}', [CategoryController::class, 'update']);
-            $g->delete('/categories/{id}', [CategoryController::class, 'destroy']);
-            $g->get('/categories/{id}/posts', [CategoryController::class, 'postsJson']);
-
-            $g->get('/tags', [TagController::class, 'index'])->setName('admin.tags');
-            $g->get('/tags/list-json', [TagController::class, 'listJson']);
-            $g->get('/tags/create', [TagController::class, 'create'])->setName('admin.tags.create');
-            $g->post('/tags', [TagController::class, 'store']);
-            $g->get('/tags/{id}/edit', [TagController::class, 'edit'])->setName('admin.tags.edit');
-            $g->get('/tags/{id:[0-9]+}/json', [TagController::class, 'getTagJson']);
-            $g->put('/tags/{id}', [TagController::class, 'update']);
-            $g->delete('/tags/{id}', [TagController::class, 'destroy']);
-            $g->get('/tags/{id}/posts', [TagController::class, 'postsJson']);
-
-            $g->get('/comments', [CommentController::class, 'index'])->setName('admin.comments');
-            $g->get('/comments/{id}/edit', [CommentController::class, 'edit']);
-            $g->post('/comments/{id}', [CommentController::class, 'update']);
-            $g->post('/comments/{id}/moderate', [CommentController::class, 'moderate']);
-            $g->delete('/comments/{id}', [CommentController::class, 'destroy']);
-
-            // Read-only form lookup for the block editor (embed picker)
-            $g->get('/forms/list-json', [FormController::class, 'formsJson']);
-            $g->get('/forms/{id:[0-9]+}/json', [FormController::class, 'formsJsonSingle'])->setName('admin.forms.json_single');
-            // Read-only subscriber tag lookup for the block editor (tag pills)
-            $g->get('/newsletter/subscriber-tags/list-json', [NewsletterController::class, 'subscriberTagsJson']);
-        })->add(new PermissionMiddleware($session, $cptListPerms));
+        })->add(new PermissionMiddleware($session, ['settings.edit']));
 
         // ── Newsletter (newsletter.manage required) ─────────────
         $group->group('', function (RouteCollectorProxy $g): void {
@@ -261,9 +313,12 @@ return function (App $app): void {
         $group->group('', function (RouteCollectorProxy $g): void {
             $g->get('/pages/create', [PageController::class, 'create'])->setName('admin.pages.create');
             $g->post('/pages', [PageController::class, 'store']);
-            $g->post('/pages/preview', [PageController::class, 'preview'])->setName('admin.pages.preview');
             $g->post('/pages/{id}/clone', [PostController::class, 'clone']);
         })->add(new PermissionMiddleware($session, ['pages.create']));
+
+        $group->group('', function (RouteCollectorProxy $g): void {
+            $g->post('/pages/preview', [PageController::class, 'preview'])->setName('admin.pages.preview');
+        })->add(new PermissionMiddleware($session, ['pages.create', 'pages.edit']));
 
         $group->group('', function (RouteCollectorProxy $g): void {
             $g->get('/pages/{id}/edit', [PageController::class, 'edit'])->setName('admin.pages.edit');
@@ -319,11 +374,14 @@ return function (App $app): void {
         $group->group('', function (RouteCollectorProxy $g): void {
             $g->get('/products/create', [ProductController::class, 'create'])->setName('admin.products.create');
             $g->post('/products', [ProductController::class, 'store']);
-            $g->post('/products/{id}/preview-draft', [ProductController::class, 'previewDraft']);
             $g->get('/product-categories/create', [ProductCategoryController::class, 'create'])
                 ->setName('admin.product-categories.create');
             $g->post('/product-categories', [ProductCategoryController::class, 'store']);
         })->add(new PermissionMiddleware($session, ['products.create']));
+
+        $group->group('', function (RouteCollectorProxy $g): void {
+            $g->post('/products/{id}/preview-draft', [ProductController::class, 'previewDraft']);
+        })->add(new PermissionMiddleware($session, ['products.create', 'products.edit']));
 
         $group->group('', function (RouteCollectorProxy $g): void {
             $g->get('/products/{id}/edit', [ProductController::class, 'edit'])->setName('admin.products.edit');
@@ -404,12 +462,21 @@ return function (App $app): void {
         $group->group('', function (RouteCollectorProxy $g): void {
             $g->get('/membership/plans', [MembershipController::class, 'index'])->setName('admin.membership.plans');
             $g->get('/membership/plans/list-json', [MembershipController::class, 'listJson']);
+        })->add(new PermissionMiddleware($session, ['products.list']));
+
+        $group->group('', function (RouteCollectorProxy $g): void {
             $g->get('/membership/plans/create', [MembershipController::class, 'create'])->setName('admin.membership.plans.create');
             $g->post('/membership/plans', [MembershipController::class, 'store']);
+        })->add(new PermissionMiddleware($session, ['products.create']));
+
+        $group->group('', function (RouteCollectorProxy $g): void {
             $g->get('/membership/plans/{id}/edit', [MembershipController::class, 'edit'])->setName('admin.membership.plans.edit');
             $g->put('/membership/plans/{id}', [MembershipController::class, 'update']);
+        })->add(new PermissionMiddleware($session, ['products.edit']));
+
+        $group->group('', function (RouteCollectorProxy $g): void {
             $g->delete('/membership/plans/{id}', [MembershipController::class, 'destroy']);
-        })->add(new PermissionMiddleware($session, ['products.list']));
+        })->add(new PermissionMiddleware($session, ['products.delete']));
 
         // ── GMC: Taxonomy browse (products.list required) ─────────────
         $group->group('', function (RouteCollectorProxy $g): void {
@@ -419,15 +486,12 @@ return function (App $app): void {
         // ── Settings & System: read-only views (settings.view required) ──
         $group->group('', function (RouteCollectorProxy $g): void {
             $g->get('/settings', [SettingsController::class, 'index'])->setName('admin.settings');
-            $g->post('/settings/export-data', [SettingsController::class, 'exportData']);
-            $g->post('/settings/export-site-data', [SettingsController::class, 'exportSiteData']);
 
             $g->get('/mail', function () {
                 return (new Response(302))->withHeader('Location', admin_url('/settings?tab=mail'));
             })->setName('admin.mail');
             $g->get('/mail/template/{template}', [MailController::class, 'getTemplate'])
                 ->setName('admin.mail.template.get');
-            $g->get('/mail/logs', [MailController::class, 'logs'])->setName('admin.mail.logs');
             $g->get('/mail/preview/{template}', [MailController::class, 'preview'])->setName('admin.mail.preview');
 
             $g->get('/payment', [PaymentController::class, 'wizard'])->setName('admin.payment');
@@ -455,6 +519,9 @@ return function (App $app): void {
         // ── Settings & System: mutations (settings.edit required) ─────
         $group->group('', function (RouteCollectorProxy $g): void {
             $g->put('/settings', [SettingsController::class, 'update']);
+            // Exports hand out customer records and, on request, stored secrets
+            $g->post('/settings/export-data', [SettingsController::class, 'exportData']);
+            $g->post('/settings/export-site-data', [SettingsController::class, 'exportSiteData']);
             $g->post('/settings/run-retention', [SettingsController::class, 'runRetention'])
                 ->setName('admin.settings.run-retention');
             $g->post('/settings/legal-footer', [LegalFooterMenuController::class, 'apply'])
@@ -466,6 +533,8 @@ return function (App $app): void {
             $g->post('/settings/import-products', [SettingsController::class, 'importProducts']);
 
             $g->put('/mail', [MailController::class, 'save']);
+            // Logged bodies contain live password-reset and verification links
+            $g->get('/mail/logs', [MailController::class, 'logs'])->setName('admin.mail.logs');
             $g->post('/mail/test', [MailController::class, 'test'])->setName('admin.mail.test');
             $g->post('/mail/template/save', [MailController::class, 'saveTemplate'])
                 ->setName('admin.mail.template.save');
@@ -562,17 +631,20 @@ return function (App $app): void {
             $g->post('/plugins/delete', [PluginController::class, 'delete'])->setName('admin.plugins.delete');
         })->add(new PermissionMiddleware($session, ['system.plugins']));
 
-        // ── Menus (settings.view required) ────────────────────────────
+        // ── Menus (settings.view to read, settings.edit to change) ────
         $group->group('', function (RouteCollectorProxy $g): void {
             $g->get('/menus', [MenuController::class, 'index'])->setName('admin.menus');
             $g->get('/menus/content-items', [MenuController::class, 'contentItems'])
                 ->setName('admin.menus.content-items');
-            $g->post('/menus', [MenuController::class, 'store']);
             $g->get('/menus/{id}/json', [MenuController::class, 'getMenuJson'])->setName('admin.menus.json');
+        })->add(new PermissionMiddleware($session, ['settings.view']));
+
+        $group->group('', function (RouteCollectorProxy $g): void {
+            $g->post('/menus', [MenuController::class, 'store']);
             $g->put('/menus/{id}', [MenuController::class, 'update']);
             $g->delete('/menus/{id}', [MenuController::class, 'destroy']);
             $g->post('/menus/{id}/clone', [MenuController::class, 'cloneMenu']);
-        })->add(new PermissionMiddleware($session, ['settings.view']));
+        })->add(new PermissionMiddleware($session, ['settings.edit']));
 
         // ── Nav / Quick-actions order (any panel user) ────────────────
         $group->post('/nav-order', [NavOrderController::class, 'saveNavOrder'])->setName('admin.nav-order');

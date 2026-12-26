@@ -73,7 +73,7 @@ final class RoleController
             ]);
         }
 
-        $slug = $this->makeSlug($body['name'] ?? '');
+        $slug = $this->uniqueSlug((string) $body['name']);
         $role = new Role($slug, trim($body['name']));
         $role->setDescription(!empty($body['description']) ? trim($body['description']) : null);
 
@@ -124,7 +124,7 @@ final class RoleController
         $previousPermissionIds = $role->getPermissionIds();
 
         if (!$role->isSystem()) {
-            $role->setSlug($this->makeSlug($body['name'] ?? ''));
+            $role->setSlug($this->uniqueSlug((string) $body['name'], (int) $role->getId()));
         }
         $role->setName(trim($body['name']));
         $role->setDescription(!empty($body['description']) ? trim($body['description']) : null);
@@ -194,7 +194,20 @@ final class RoleController
 
     private function makeSlug(string $name): string
     {
-        return strtolower(preg_replace('/[^a-z0-9]+/i', '-', trim($name)) ?? '');
+        return trim(strtolower(preg_replace('/[^a-z0-9]+/i', '-', trim($name)) ?? ''), '-');
+    }
+
+    /** Role slugs are unique; names such as "Admin" or non-Latin ones would collide. */
+    private function uniqueSlug(string $name, ?int $ignoreId = null): string
+    {
+        $base = $this->makeSlug($name) ?: 'role';
+        $slug = $base;
+
+        for ($i = 2; ($taken = $this->roles->findBySlug($slug)) !== null && (int) $taken->getId() !== $ignoreId; $i++) {
+            $slug = $base . '-' . $i;
+        }
+
+        return $slug;
     }
 
     /** @param int[] $previous @param int[] $current */

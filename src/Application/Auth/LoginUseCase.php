@@ -19,6 +19,10 @@ use ValeApp\Infrastructure\Session\SessionManager;
  */
 final class LoginUseCase
 {
+    /** Failed passwords per account and client before further guesses are refused. */
+    private const MAX_FAILURES   = 10;
+    private const FAILURE_WINDOW = 900;
+
     /** @var array{enabled: bool, lifetime: int} */
     private readonly array $rememberConfig;
 
@@ -43,10 +47,34 @@ final class LoginUseCase
      */
     public function execute(string $email, string $password, bool $remember = false, string $clientIp = '127.0.0.1'): array
     {
-        $user = $this->users->findByEmail(new Email($email));
+        $emailVo    = new Email($email);
+        $failureKey = $clientIp . '|' . $emailVo;
 
-        if ($user === null || !$this->hasher->verify($password, $user->getPassword())) {
+        // The per-IP limit is cleared by any successful login, so a valid account
+        // could be used to keep guessing another one. This counter is per target.
+        if ($this->limiter->blocked('login_fail', $failureKey, self::MAX_FAILURES, self::FAILURE_WINDOW)) {
+            throw ValidationException::withMessages(['email' => __('Too many attempts. Please try again later.')]);
+        }
+
+        $user = $this->users->findByEmail($emailVo);
+
+        // Spend the same time on unknown addresses, otherwise the response time
+        // tells an attacker which emails have an account.
+        $passwordOk = $this->hasher->verify($password, $user?->getPassword() ?? $this->hasher->dummyHash());
+
+        if ($user === null || !$passwordOk) {
+            $this->limiter->record('login_fail', $failureKey, self::FAILURE_WINDOW);
             throw ValidationException::withMessages(['email' => 'Invalid email or password.']);
+        }
+
+        $this->limiter->clear('login_fail', $failureKey);
+
+        // New registrations stay inactive until the address is confirmed. That is
+        // not a suspension, and the caller can offer a fresh link.
+        if (!$user->isActive() && $user->getEmailVerifiedAt() === null && $user->getVerificationToken() !== null) {
+            throw ValidationException::withMessages([
+                'unverified' => 'Please verify your email address before logging in. Check your inbox for the verification link.',
+            ]);
         }
 
         // Gate deactivated accounts before any branch — a suspended user must
@@ -57,11 +85,12 @@ final class LoginUseCase
 
         if ($user->isTwoFactorEnabled()) {
             return [
-                'id'                  => $user->getId(),
-                'name'                => $user->getName(),
-                'email'               => (string) $user->getEmail(),
-                'role'                => User::resolvePrimaryRole($user->getRoles()),
-                'two_factor_required' => true,
+                'id'                        => $user->getId(),
+                'name'                      => $user->getName(),
+                'email'                     => (string) $user->getEmail(),
+                'role'                      => User::resolvePrimaryRole($user->getRoles()),
+                'two_factor_required'       => true,
+                'two_factor_setup_required' => false,
             ];
         }
 

@@ -181,10 +181,25 @@ if (!function_exists('vl_client_ip')) {
             }
             $forwarded = $request->getHeaderLine('X-Forwarded-For');
             if ($forwarded !== '') {
-                $clientIp = trim(explode(',', $forwarded)[0]);
-                if (filter_var($clientIp, FILTER_VALIDATE_IP)) {
-                    return $clientIp;
+                // Proxies append the peer they saw, so only the right-hand side is
+                // trustworthy: walk back over our own proxies and stop at the first
+                // foreign address. Anything left of it can be forged by the client.
+                $config   = trim((string) env('TRUSTED_PROXIES', ''));
+                $trustAll = array_intersect(array_map('trim', explode(',', $config)), ['*', '0.0.0.0/0', '::/0']) !== [];
+                $hops     = array_reverse(array_map('trim', explode(',', $forwarded)));
+                $clientIp = $remoteAddr;
+
+                foreach ($hops as $hop) {
+                    if (!filter_var($hop, FILTER_VALIDATE_IP)) {
+                        break;
+                    }
+                    $clientIp = $hop;
+                    if ($trustAll || !vl_is_trusted_proxy($hop, $config)) {
+                        break;
+                    }
                 }
+
+                return $clientIp;
             }
         }
 

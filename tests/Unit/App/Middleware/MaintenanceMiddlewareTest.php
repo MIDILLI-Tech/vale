@@ -14,6 +14,12 @@ use ValeApp\Infrastructure\Persistence\DbalSettingsRepository;
 
 final class MaintenanceMiddlewareTest extends TestCase
 {
+    protected function setUp(): void
+    {
+        // An admin session left behind by another test would bypass maintenance.
+        $_SESSION = [];
+    }
+
     private function middleware(string $maintenanceMode, ?Twig $twig = null): MaintenanceMiddleware
     {
         $settings = $this->createStub(DbalSettingsRepository::class);

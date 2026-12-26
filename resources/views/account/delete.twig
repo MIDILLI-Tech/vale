@@ -43,7 +43,7 @@
             </ul>
         </div>
 
-        <form method="POST" class="mt-6" onsubmit="return confirm('{{ __('This action cannot be undone. Are you absolutely sure?') }}')">
+        <form method="POST" class="mt-6" onsubmit="return confirm('{{ __('This action cannot be undone. Are you absolutely sure?')|e('js') }}')">
             {{ csrf_field() }}
             <div class="mb-4">
                 <label class="account-danger-text block text-sm font-medium">

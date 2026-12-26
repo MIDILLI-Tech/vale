@@ -45,12 +45,18 @@ final class ApiTokenController
         $abilities  = trim((string) ($body['abilities'] ?? '*'));
         $expiresAt  = null;
         if (!empty($body['expires_at'])) {
-            $expiresAt = date('Y-m-d H:i:s', strtotime($body['expires_at']));
+            // An unreadable date must not silently become a token without expiry.
+            $timestamp = is_string($body['expires_at']) ? strtotime($body['expires_at']) : false;
+            if ($timestamp === false) {
+                $this->session->set('flash_error', $this->translator->get('Invalid date.'));
+                return $response->withHeader('Location', admin_url('/settings?tab=advanced&subtab=api-tokens'))->withStatus(302);
+            }
+            $expiresAt = date('Y-m-d H:i:s', $timestamp);
         }
 
         $this->db->insert(self::TABLE, [
             'user_id'    => $userId,
-            'name'       => htmlspecialchars($name, ENT_QUOTES, 'UTF-8'),
+            'name'       => $name,
             'token'      => $hashed,
             'abilities'  => $abilities,
             'expires_at' => $expiresAt,

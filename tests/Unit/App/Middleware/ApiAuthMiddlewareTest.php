@@ -123,7 +123,7 @@ final class ApiAuthMiddlewareTest extends TestCase
 
     /**
      * A deactivated owner must not keep API access. The lookup joins users on
-     * is_active = 1, so the row disappears and the caller receives the same 401
+     * is_active = TRUE, so the row disappears and the caller receives the same 401
      * as an unknown token — the account state is never disclosed.
      */
     public function testDeactivatedOwnerIsRejectedWith401(): void
@@ -155,7 +155,7 @@ final class ApiAuthMiddlewareTest extends TestCase
         // The query itself must exclude owners whose account is switched off.
         self::assertStringContainsString('INNER JOIN ' . VL_DB_PREFIX . 'users', $capturedSql);
         self::assertStringContainsString('u.id = t.user_id', $capturedSql);
-        self::assertStringContainsString('u.is_active = 1', $capturedSql);
+        self::assertStringContainsString('u.is_active = TRUE', $capturedSql);
 
         // Still looked up by hash, never by the plaintext token.
         self::assertSame(hash('sha256', 'token-of-deactivated-user'), $capturedParams[0] ?? null);

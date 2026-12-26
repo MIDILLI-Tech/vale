@@ -8,6 +8,7 @@ use Doctrine\DBAL\Connection;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 use Slim\Views\Twig;
+use ValeApp\Application\Auth\PasswordPolicy;
 use ValeApp\Application\Mail\MailService;
 use ValeApp\Domain\Shared\ValueObject\Email;
 use ValeApp\Domain\User\Repository\UserRepositoryInterface;
@@ -38,7 +39,7 @@ final class ForgotPasswordController
     public function sendReset(Request $request, Response $response): Response
     {
         $body       = (array) $request->getParsedBody();
-        $email      = trim($body['email'] ?? '');
+        $email      = is_string($body['email'] ?? null) ? trim($body['email']) : '';
         $mailDriver = $this->settings->get('mail_driver', 'log');
 
         $respArgs = [
@@ -61,7 +62,8 @@ final class ForgotPasswordController
         $user = $this->users->findByEmail($emailVo);
 
         // Always show success (don't reveal whether email exists)
-        if ($user !== null) {
+        // and skip suspended or anonymized accounts, which cannot log in anyway.
+        if ($user !== null && ($user->isActive() || $user->getVerificationToken() !== null)) {
             // Invalidate any previously issued, unused reset tokens for this user.
             $this->db->executeStatement(
                 'DELETE FROM ' . VL_DB_PREFIX . 'password_resets WHERE user_id = ? AND used_at IS NULL',
@@ -137,12 +139,13 @@ final class ForgotPasswordController
         }
 
         $body     = (array) $request->getParsedBody();
-        $password = $body['password']         ?? '';
+        $password = is_string($body['password'] ?? null) ? $body['password'] : '';
         $confirm  = $body['password_confirm'] ?? '';
 
-        $errors = [];
-        if (strlen($password) < 8) {
-            $errors[] = 'Password must be at least 8 characters.';
+        $errors    = [];
+        $violation = PasswordPolicy::violation($password);
+        if ($violation !== null) {
+            $errors[] = $violation;
         }
         if ($password !== $confirm) {
             $errors[] = 'Passwords do not match.';
@@ -159,14 +162,23 @@ final class ForgotPasswordController
 
         $this->db->beginTransaction();
         try {
+            // Claim the token first: of two simultaneous requests only one may win.
+            $claimed = $this->db->executeStatement(
+                'UPDATE ' . VL_DB_PREFIX . 'password_resets SET used_at = ? WHERE id = ? AND used_at IS NULL',
+                [date('Y-m-d H:i:s'), $row['id']],
+            );
+            if ((int) $claimed !== 1) {
+                $this->db->rollBack();
+
+                return $this->twig->render($response->withStatus(404), 'auth/reset-password.twig', [
+                    'invalid' => true,
+                ]);
+            }
+
             $this->db->update(VL_DB_PREFIX . 'users', [
                 'password'   => $hashPassword,
                 'updated_at' => date('Y-m-d H:i:s'),
             ], ['id' => $row['user_id']]);
-
-            $this->db->update(VL_DB_PREFIX . 'password_resets', [
-                'used_at' => date('Y-m-d H:i:s'),
-            ], ['id' => $row['id']]);
 
             // Invalidate every other session for this user (incl. stolen cookies).
             $this->db->executeStatement(

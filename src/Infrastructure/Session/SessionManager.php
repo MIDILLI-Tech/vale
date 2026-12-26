@@ -26,6 +26,10 @@ class SessionManager
             return;
         }
 
+        // Refuse session IDs the server never issued (fixation) and IDs in URLs.
+        ini_set('session.use_strict_mode', '1');
+        ini_set('session.use_only_cookies', '1');
+
         // Prevent session file from being garbage collected too early
         ini_set('session.gc_maxlifetime', (string) max($this->config['lifetime'] * 60, 30 * 24 * 3600));
 
@@ -40,6 +44,7 @@ class SessionManager
         session_name('vl_session');
         session_start();
         $this->started = true;
+        $this->expireIdleSession();
 
         // Remember-me: extend cookie on every request
         if (!empty($_SESSION['_remember_me'])) {
@@ -57,6 +62,26 @@ class SessionManager
                 ],
             );
         }
+    }
+
+    /**
+     * Session files outlive the cookie (remember-me needs that), so the
+     * configured lifetime has to be enforced here: otherwise a copied session
+     * ID keeps working for weeks after the browser dropped its cookie.
+     */
+    private function expireIdleSession(): void
+    {
+        $minutes = !empty($_SESSION['_remember_me'])
+            ? (int) ($_SESSION['_remember_lifetime'] ?? (30 * 24 * 60))
+            : (int) ($this->config['lifetime'] ?? 0);
+        $lastSeen = $_SESSION['_last_activity'] ?? null;
+
+        if ($minutes > 0 && is_int($lastSeen) && time() - $lastSeen > $minutes * 60) {
+            session_unset();
+            session_regenerate_id(true);
+        }
+
+        $_SESSION['_last_activity'] = time();
     }
 
     public function get(string $key, mixed $default = null): mixed

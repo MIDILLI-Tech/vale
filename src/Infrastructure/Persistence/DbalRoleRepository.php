@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace ValeApp\Infrastructure\Persistence;
 
+use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\ParameterType;
 use ValeApp\Domain\Roles\Entity\Permission;
@@ -118,15 +119,35 @@ final class DbalRoleRepository implements RoleRepositoryInterface
 
     public function syncPermissions(int $roleId, array $permissionIds): void
     {
-        $this->db->delete(VL_DB_PREFIX . 'role_permissions', ['role_id' => $roleId]);
+        $current = $this->fetchPermissionIds($roleId);
+        $wanted  = array_values(array_unique(array_map('intval', $permissionIds)));
+        $removed = array_values(array_diff($current, $wanted));
+        $added   = array_diff($wanted, $current);
 
-        foreach ($permissionIds as $permId) {
-            $this->db->insert(VL_DB_PREFIX . 'role_permissions', [
-                'role_id'       => $roleId,
-                'permission_id' => (int) $permId,
-                'created_at'    => (new \DateTimeImmutable())->format('Y-m-d H:i:s'),
-            ]);
+        if ($removed === [] && $added === []) {
+            return;
         }
+
+        // Only the difference is written, and never half of it: an aborted
+        // delete-and-reinsert would leave the role without permissions.
+        $this->db->transactional(function () use ($roleId, $removed, $added): void {
+            if ($removed !== []) {
+                $this->db->executeStatement(
+                    'DELETE FROM ' . VL_DB_PREFIX . 'role_permissions WHERE role_id = ? AND permission_id IN (?)',
+                    [$roleId, $removed],
+                    [ParameterType::INTEGER, ArrayParameterType::INTEGER],
+                );
+            }
+
+            $now = (new \DateTimeImmutable())->format('Y-m-d H:i:s');
+            foreach ($added as $permId) {
+                $this->db->insert(VL_DB_PREFIX . 'role_permissions', [
+                    'role_id'       => $roleId,
+                    'permission_id' => $permId,
+                    'created_at'    => $now,
+                ]);
+            }
+        });
     }
 
     /** @return int[] */

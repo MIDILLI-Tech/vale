@@ -8,6 +8,7 @@ use Doctrine\DBAL\Connection;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 use Slim\Views\Twig;
+use ValeApp\Application\Auth\PasswordPolicy;
 use ValeApp\Domain\Shared\ValueObject\Email;
 use ValeApp\Infrastructure\Auth\PasswordHasher;
 use ValeApp\Infrastructure\Security\RateLimiter;
@@ -24,7 +25,7 @@ final class EmergencyResetController
 
     public function show(Request $request, Response $response, array $args): Response
     {
-        if (!$this->isTokenValid($args['token'] ?? '')) {
+        if (!$this->isTokenValid($args['token'] ?? '', $request)) {
             return $this->twig->render($response->withStatus(404), 'errors/404.twig');
         }
 
@@ -37,7 +38,7 @@ final class EmergencyResetController
     {
         $token = $args['token'] ?? '';
 
-        if (!$this->isTokenValid($token)) {
+        if (!$this->isTokenValid($token, $request)) {
             return $this->twig->render($response->withStatus(404), 'errors/404.twig');
         }
 
@@ -50,8 +51,8 @@ final class EmergencyResetController
         }
 
         $body     = (array) $request->getParsedBody();
-        $email    = trim($body['email'] ?? '');
-        $password = $body['password']         ?? '';
+        $email    = is_string($body['email'] ?? null) ? trim($body['email']) : '';
+        $password = is_string($body['password'] ?? null) ? $body['password'] : '';
         $confirm  = $body['password_confirm'] ?? '';
 
         $errors = [];
@@ -60,8 +61,9 @@ final class EmergencyResetController
             $errors[] = 'Email is required.';
         }
 
-        if (strlen($password) < 8) {
-            $errors[] = 'Password must be at least 8 characters.';
+        $violation = PasswordPolicy::violation($password);
+        if ($violation !== null) {
+            $errors[] = $violation;
         } elseif ($password !== $confirm) {
             $errors[] = 'Passwords do not match.';
         }
@@ -120,13 +122,24 @@ final class EmergencyResetController
         ]);
     }
 
-    private function isTokenValid(string $token): bool
+    /**
+     * This token resets any account including super admins, so wrong guesses are
+     * limited on every entry point, not only after a valid token.
+     */
+    private function isTokenValid(string $token, Request $request): bool
     {
-        $envToken = $_ENV['EMERGENCY_RESET_TOKEN'] ?? '';
-        if ($envToken === '') {
+        $envToken = (string) env('EMERGENCY_RESET_TOKEN', '');
+        $ip       = vl_client_ip($request);
+        if ($envToken === '' || $this->rateLimiter->blocked('emergency_token', $ip, 10, 900)) {
             return false;
         }
 
-        return hash_equals($envToken, $token);
+        if (hash_equals($envToken, $token)) {
+            return true;
+        }
+
+        $this->rateLimiter->record('emergency_token', $ip, 900);
+
+        return false;
     }
 }

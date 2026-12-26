@@ -78,14 +78,14 @@ trait CaptchaTrait
                 return 'Incorrect captcha answer. Please try again.';
             }
         } elseif ($type === 'hcaptcha') {
-            $token  = trim($body['h-captcha-response'] ?? '');
+            $token  = is_string($body['h-captcha-response'] ?? null) ? trim($body['h-captcha-response']) : '';
             $secret = (string) ($this->settings->get('hcaptcha_secret_key', '') ?? '');
             $res    = $this->verifyCaptchaToken(CaptchaUrls::fromFile()->verifyUrl('hcaptcha'), $secret, $token, $remoteIp);
             if (!$res['success']) {
                 return 'Captcha verification failed: ' . ($res['error'] ?? 'Unknown error.');
             }
         } elseif ($type === 'recaptcha') {
-            $token  = trim($body['g-recaptcha-response'] ?? '');
+            $token  = is_string($body['g-recaptcha-response'] ?? null) ? trim($body['g-recaptcha-response']) : '';
             $secret = (string) ($this->settings->get('recaptcha_secret_key', '') ?? '');
             $res    = $this->verifyCaptchaToken(CaptchaUrls::fromFile()->verifyUrl('recaptcha'), $secret, $token, $remoteIp);
             if (!$res['success']) {
@@ -96,7 +96,7 @@ trait CaptchaTrait
                 return "Captcha verification failed: Low score ({$res['score']}).";
             }
         } elseif ($type === 'turnstile') {
-            $token  = trim($body['cf-turnstile-response'] ?? '');
+            $token  = is_string($body['cf-turnstile-response'] ?? null) ? trim($body['cf-turnstile-response']) : '';
             $secret = (string) ($this->settings->get('turnstile_secret_key', '') ?? '');
             $res    = $this->verifyCaptchaToken(CaptchaUrls::fromFile()->verifyUrl('turnstile'), $secret, $token, $remoteIp);
             if (!$res['success']) {

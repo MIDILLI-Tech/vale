@@ -118,9 +118,19 @@ final class MaintenanceMiddleware implements MiddlewareInterface
     {
         $relativePath = $this->relativePath($request);
 
-        return str_starts_with($relativePath, '/admin')
-            || $relativePath === '/login'
-            || $relativePath === '/logout';
+        if ($relativePath === '/admin' || str_starts_with($relativePath, '/admin/') || $relativePath === '/logout') {
+            return true;
+        }
+
+        // Includes the second factor step and a customised login URL; without
+        // them an administrator could not sign in to end the maintenance.
+        $loginPrefix = '/' . trim((string) ($this->settings->get('routing_login_prefix', '/login') ?: '/login'), '/');
+
+        return in_array(
+            rtrim($relativePath, '/'),
+            ['/login', '/login/two-factor', $loginPrefix, $loginPrefix . '/two-factor'],
+            true,
+        );
     }
 
     private function isAdminUser(ServerRequestInterface $request): bool

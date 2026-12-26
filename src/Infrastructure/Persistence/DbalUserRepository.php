@@ -313,24 +313,32 @@ final class DbalUserRepository implements UserRepositoryInterface
             return;
         }
 
-        // Delete existing role assignments
-        $this->db->delete(VL_DB_PREFIX . 'user_roles', ['user_id' => $userId]);
+        // Most saves (login, profile, avatar) do not touch the roles at all.
+        $current = $this->fetchRoles($userId);
+        $wanted  = array_values(array_unique($roleSlugs));
+        sort($current);
+        sort($wanted);
+        if ($current === $wanted) {
+            return;
+        }
 
-        // Insert new role assignments
-        foreach ($roleSlugs as $slug) {
-            $roleId = $this->db->fetchOne(
-                'SELECT id FROM ' . VL_DB_PREFIX . 'roles' . ' WHERE slug = ?',
-                [$slug],
-                [ParameterType::STRING],
-            );
+        $roleIds = $this->db->fetchFirstColumn(
+            'SELECT id FROM ' . VL_DB_PREFIX . 'roles WHERE slug IN (?)',
+            [$wanted],
+            [ArrayParameterType::STRING],
+        );
 
-            if ($roleId !== false) {
+        $this->db->transactional(function () use ($userId, $roleIds): void {
+            $this->db->delete(VL_DB_PREFIX . 'user_roles', ['user_id' => $userId]);
+
+            $now = (new \DateTimeImmutable())->format('Y-m-d H:i:s');
+            foreach ($roleIds as $roleId) {
                 $this->db->insert(VL_DB_PREFIX . 'user_roles', [
                     'user_id'    => $userId,
                     'role_id'    => (int) $roleId,
-                    'created_at' => (new \DateTimeImmutable())->format('Y-m-d H:i:s'),
+                    'created_at' => $now,
                 ]);
             }
-        }
+        });
     }
 }

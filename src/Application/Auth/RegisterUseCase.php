@@ -32,20 +32,23 @@ final class RegisterUseCase
     {
         $errors = [];
 
-        if (empty(trim($data['name'] ?? ''))) {
+        foreach (['name', 'email'] as $field) {
+            $data[$field] = is_string($data[$field] ?? null) ? $data[$field] : '';
+        }
+
+        if (trim($data['name']) === '') {
             $errors['name'] = 'Name is required.';
         }
 
-        $emailStr = trim($data['email'] ?? '');
+        $emailStr = mb_strtolower(trim($data['email']));
         if ($emailStr === '' || !filter_var($emailStr, FILTER_VALIDATE_EMAIL)) {
             $errors['email'] = 'A valid email is required.';
         }
 
-        $password = $data['password'] ?? '';
-        if (strlen($password) < $this->minPasswordLength) {
-            $errors['password'] = "Password must be at least {$this->minPasswordLength} characters.";
-        } elseif (!preg_match('/^(?=.*\d)(?=.*[a-z])(?=.*[A-Z])(?=.*\W).{8,}$/', $password)) {
-            $errors['password'] = __('Password must include at least one uppercase letter, one lowercase letter, one number, and one special character.');
+        $password  = is_string($data['password'] ?? null) ? $data['password'] : '';
+        $violation = PasswordPolicy::violation($password, $this->minPasswordLength);
+        if ($violation !== null) {
+            $errors['password'] = $violation;
         }
 
         if ($password !== ($data['password_confirmation'] ?? '')) {

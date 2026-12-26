@@ -27,12 +27,13 @@ final class IpAnonymizer
         }
 
         if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6)) {
-            $parts        = explode(':', $ip);
-            $last         = count($parts) - 1;
-            $parts[$last] = '****';
-            return implode(':', $parts);
+            // The lower 64 bits identify the device and the /64 the household, so
+            // only the /48 prefix may survive masking.
+            $groups = str_split(bin2hex((string) inet_pton($ip)), 4);
+
+            return implode(':', array_slice($groups, 0, 3)) . ':****';
         }
 
-        return $ip;
+        return null;
     }
 }

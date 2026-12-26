@@ -8,6 +8,7 @@ use Doctrine\DBAL\Connection;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 use Slim\Views\Twig;
+use ValeApp\Application\Auth\PasswordPolicy;
 use ValeApp\Application\Auth\RegisterUseCase;
 use ValeApp\Application\Auth\TwoFactorService;
 use ValeApp\Application\Mail\MailService;
@@ -124,6 +125,11 @@ final class UserController
     public function store(Request $request, Response $response): Response
     {
         $body = (array) $request->getParsedBody();
+        $role = is_string($body['role'] ?? null) && $body['role'] !== '' ? $body['role'] : 'subscriber';
+
+        if (!$this->mayAssignRole($role, (string) $request->getAttribute('user_role'))) {
+            return $this->denyPrivileged($response);
+        }
 
         try {
             $newUser = $this->registerUseCase->execute([
@@ -131,7 +137,7 @@ final class UserController
                 'email'                 => $body['email']                 ?? '',
                 'password'              => $body['password']              ?? '',
                 'password_confirmation' => $body['password_confirmation'] ?? '',
-                'role'                  => $body['role']                  ?? 'subscriber',
+                'role'                  => $role,
             ]);
 
             $newUser->setEmailVerifiedAt(new \DateTimeImmutable());
@@ -206,17 +212,34 @@ final class UserController
                 ->withStatus(302);
         }
 
+        // Same for admin accounts: a role that merely holds users.edit could
+        // otherwise set an admin's password and take the account over.
+        if ($user->hasRole('admin') && !$this->mayAssignRole('admin', (string) $currentRole)) {
+            return $this->denyPrivileged($response);
+        }
+
         $body   = (array) $request->getParsedBody();
         $errors = [];
 
-        $name = trim($body['name'] ?? '');
+        $name = is_string($body['name'] ?? null) ? trim($body['name']) : '';
         if ($name === '') {
             $errors['name'] = [$this->translator->get('Name is required.')];
         }
 
-        $email = trim($body['email'] ?? '');
+        $email = is_string($body['email'] ?? null) ? trim($body['email']) : '';
         if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
             $errors['email'] = [$this->translator->get('A valid email is required.')];
+        } else {
+            $owner = $this->users->findByEmail(new Email($email));
+            if ($owner !== null && $owner->getId() !== $user->getId()) {
+                $errors['email'] = [$this->translator->get('This email is already in use.')];
+            }
+        }
+
+        $newPassword = is_string($body['password'] ?? null) ? $body['password'] : '';
+        $violation   = $newPassword !== '' ? PasswordPolicy::violation($newPassword) : null;
+        if ($violation !== null) {
+            $errors['password'] = [$violation];
         }
 
         if (!empty($errors)) {
@@ -263,7 +286,9 @@ final class UserController
         $user->setName($name);
         $user->setEmail(new Email($email));
         $wasActive = $user->isActive();
-        $user->setIsActive(!empty($body['is_active']));
+        // Nobody can lock themselves out by unticking their own account.
+        $isSelf = (int) $user->getId() === (int) $request->getAttribute('user_id');
+        $user->setIsActive($isSelf || !empty($body['is_active']));
         $user->setLocale($body['locale'] ?? 'en');
 
         $avatarChanged = false;
@@ -279,7 +304,7 @@ final class UserController
                     $maxKb      = AvatarStorage::maxKilobytes((int) $this->settings->get('avatar_max_kb', '1024'));
                     $avatarPath = $this->avatars->store($avatarFile, $maxKb * 1024);
                 } catch (\Throwable $e) {
-                    $this->session->set('flash_error', $e->getMessage());
+                    $this->session->set('flash_error', e($e->getMessage()));
 
                     return $response
                         ->withHeader('Location', admin_url('/users'))
@@ -292,15 +317,15 @@ final class UserController
             }
         }
 
-        if (!empty($body['password'])) {
-            $user->setPassword($this->hasher->hash($body['password']));
+        if ($newPassword !== '') {
+            $user->setPassword($this->hasher->hash($newPassword));
         }
 
         $previousRoles = $user->getRoles();
         $newRole       = $body['role'] ?? $previousRoles[0] ?? 'subscriber';
 
-        // Only super_admin can assign the super_admin role
-        if ($newRole === 'super_admin' && !$isSuperAdmin) {
+        // Only super_admin can assign the super_admin role, only admins the admin role
+        if (!is_string($newRole) || !$this->mayAssignRole($newRole, (string) $currentRole)) {
             $newRole = $previousRoles[0] ?? 'subscriber';
         }
 
@@ -309,7 +334,7 @@ final class UserController
         // Invalidate this user's sessions when credentials, permissions or access changed
         if (
             !in_array($newRole, $previousRoles, true)
-            || !empty($body['password'])
+            || $newPassword !== ''
             || (!$user->isActive() && $wasActive)
         ) {
             $user->incrementSessionVersion();
@@ -363,6 +388,19 @@ final class UserController
         $currentRole   = $this->session->get('user_role');
         $count         = 0;
 
+        // The route only asks for users.list, the actions need more than that.
+        $permission = match ($action) {
+            'delete', 'anonymize'    => 'users.delete',
+            'activate', 'deactivate' => 'users.edit',
+            default                  => null,
+        };
+        if (
+            $permission === null
+            || ($currentRole !== 'super_admin' && !in_array($permission, (array) $this->session->get('user_permissions', []), true))
+        ) {
+            return $this->denyPrivileged($response);
+        }
+
         foreach ($ids as $id) {
             $id   = (int) $id;
             if ($id === $currentUserId) {
@@ -378,9 +416,12 @@ final class UserController
             if ($user->hasRole('super_admin') && $currentRole !== 'super_admin') {
                 continue;
             }
+            if ($user->hasRole('admin') && !$this->mayAssignRole('admin', (string) $currentRole)) {
+                continue;
+            }
 
             if ($action === 'delete') {
-                $this->users->delete($id);
+                $this->deleteUser($user);
                 $count++;
             } elseif ($action === 'anonymize') {
                 $this->anonymizeUser($id);
@@ -389,7 +430,14 @@ final class UserController
                 $user->setIsActive($action === 'activate');
                 if ($action === 'deactivate') {
                     $user->incrementSessionVersion();
+                } elseif ($user->getEmailVerifiedAt() === null) {
+                    // Login refuses unverified addresses, so activating has to vouch for it
+                    // exactly like the edit form does.
+                    $user->setEmailVerifiedAt(new \DateTimeImmutable());
                 }
+                // An open link must not undo the decision later.
+                $user->setVerificationToken(null);
+                $user->setVerificationTokenExpiresAt(null);
                 $this->users->save($user);
                 $count++;
             }
@@ -433,20 +481,11 @@ final class UserController
                 ->withStatus(302);
         }
 
-        // Anonymize comments before hard-deleting user
-        $this->db->update(VL_DB_PREFIX . 'comments', [
-            'author_name'  => 'Deleted User',
-            'author_ip'    => null,
-            'author_url'   => null,
-            'user_id'      => null,
-        ], ['user_id' => $targetId]);
+        if ($user->hasRole('admin') && !$this->mayAssignRole('admin', (string) $currentRole)) {
+            return $this->denyPrivileged($response);
+        }
 
-        // Detach user from orders
-        $this->db->update(VL_DB_PREFIX . 'orders', [
-            'user_id' => null,
-        ], ['user_id' => $targetId]);
-
-        $this->users->delete($targetId);
+        $this->deleteUser($user);
         $this->searchCache->bump('user_search');
         $this->session->set('flash_success', $this->translator->get('User deleted. Comments anonymized, orders preserved.'));
 
@@ -482,11 +521,54 @@ final class UserController
             return $response->withHeader('Location', admin_url('/users'))->withStatus(302);
         }
 
+        if ($user->hasRole('admin') && !$this->mayAssignRole('admin', (string) $currentRole)) {
+            return $this->denyPrivileged($response);
+        }
+
         $this->anonymizeUser($targetId);
         $this->searchCache->bump('user_search');
 
         $this->session->set('flash_success', $this->translator->get('User anonymized. Email preserved for record continuity.'));
         return $response->withHeader('Location', admin_url('/users'))->withStatus(302);
+    }
+
+    /** super_admin is reserved for super admins, admin for admins and super admins. */
+    private function mayAssignRole(string $role, string $currentRole): bool
+    {
+        return match ($role) {
+            'super_admin' => $currentRole === 'super_admin',
+            'admin'       => in_array($currentRole, ['super_admin', 'admin'], true),
+            default       => true,
+        };
+    }
+
+    private function denyPrivileged(Response $response): Response
+    {
+        $this->session->set('flash_error', $this->translator->get('You do not have permission to access this resource.'));
+
+        return $response->withHeader('Location', admin_url('/users'))->withStatus(302);
+    }
+
+    /** Hard delete; comments and orders survive without the personal reference. */
+    private function deleteUser(User $user): void
+    {
+        $userId = (int) $user->getId();
+
+        $this->cancelGatewaySubscription($userId);
+        $this->avatars->delete($user->getAvatar());
+
+        $this->db->update(VL_DB_PREFIX . 'comments', [
+            'author_name'  => 'Deleted User',
+            'author_ip'    => null,
+            'author_url'   => null,
+            'user_id'      => null,
+        ], ['user_id' => $userId]);
+
+        $this->db->update(VL_DB_PREFIX . 'orders', [
+            'user_id' => null,
+        ], ['user_id' => $userId]);
+
+        $this->users->delete($userId);
     }
 
     private function anonymizeUser(int $userId): void
@@ -508,8 +590,17 @@ final class UserController
             'verification_token_expires_at' => null,
             'billing_address'               => null,
             'shipping_address'              => null,
+            'bio'                           => null,
+            'display_name'                  => null,
+            'sso_provider'                  => null,
+            'sso_provider_id'               => null,
+            'two_factor_enabled'            => 0,
+            'two_factor_secret'             => null,
+            'two_factor_recovery_codes'     => null,
             'updated_at'                    => (new \DateTimeImmutable())->format('Y-m-d H:i:s'),
         ], ['id' => $userId]);
+
+        $this->db->delete(VL_DB_PREFIX . 'password_resets', ['user_id' => $userId]);
 
         // Kill any active sessions for this user
         $this->db->executeStatement(
@@ -525,7 +616,22 @@ final class UserController
             'user_id'      => null,
         ], ['user_id' => $userId]);
 
-        // Cancel active subscriptions at gateway
+        $this->cancelGatewaySubscription($userId);
+
+        // Unsubscribe from newsletter
+        $this->db->update(VL_DB_PREFIX . 'newsletter_subscribers', [
+            'status' => 'unsubscribed',
+        ], ['user_id' => $userId]);
+
+        // Detach user from orders
+        $this->db->update(VL_DB_PREFIX . 'orders', [
+            'user_id' => null,
+        ], ['user_id' => $userId]);
+    }
+
+    /** Without this the gateway keeps charging a customer who no longer has an account. */
+    private function cancelGatewaySubscription(int $userId): void
+    {
         $sub = $this->db->fetchAssociative(
             'SELECT * FROM ' . VL_DB_PREFIX . 'user_subscriptions' . ' WHERE user_id = ? AND status IN (?, ?, ?) ORDER BY id DESC LIMIT 1',
             [$userId, 'active', 'trialing', 'cancelling'],
@@ -549,16 +655,6 @@ final class UserController
                 'updated_at' => (new \DateTimeImmutable())->format('Y-m-d H:i:s'),
             ], ['user_id' => $userId]);
         }
-
-        // Unsubscribe from newsletter
-        $this->db->update(VL_DB_PREFIX . 'newsletter_subscribers', [
-            'status' => 'unsubscribed',
-        ], ['user_id' => $userId]);
-
-        // Detach user from orders
-        $this->db->update(VL_DB_PREFIX . 'orders', [
-            'user_id' => null,
-        ], ['user_id' => $userId]);
     }
 
     /** @return array<array{id: int, slug: string, name: string}> */

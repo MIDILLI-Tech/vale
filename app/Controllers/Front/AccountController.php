@@ -9,6 +9,7 @@ use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 use Psr\Http\Message\UploadedFileInterface;
 use Slim\Views\Twig;
+use ValeApp\Application\Auth\PasswordPolicy;
 use ValeApp\Application\Auth\TwoFactorService;
 use ValeApp\Application\Mail\MailService;
 use ValeApp\Application\Membership\SubscriptionService;
@@ -56,9 +57,37 @@ final class AccountController
     ) {
     }
 
+    /**
+     * A hijacked session must not be able to guess the password or the second
+     * factor through the account forms, which have no login rate limit.
+     */
+    private function credentialGuessesExhausted(int $userId): bool
+    {
+        return $this->rateLimiter->blocked('account_credential', 'user-' . $userId, 10, 900);
+    }
+
+    private function passwordMatches(User $user, string $password): bool
+    {
+        if ($this->hasher->verify($password, $user->getPassword())) {
+            return true;
+        }
+
+        $this->rateLimiter->record('account_credential', 'user-' . $user->getId(), 900);
+
+        return false;
+    }
+
+    /** @param array<string, mixed> $input */
+    private function stringInput(array $input, string $key, string $default = ''): string
+    {
+        $value = $input[$key] ?? $default;
+
+        return is_string($value) ? $value : $default;
+    }
+
     private function accountPrefix(): string
     {
-        return '/' . ltrim($this->settings->get('routing_account_prefix', '/account'), '/') ?: '/account';
+        return '/' . (trim((string) $this->settings->get('routing_account_prefix', '/account'), '/') ?: 'account');
     }
 
     public function index(Request $request, Response $response): Response
@@ -155,7 +184,7 @@ final class AccountController
 
             $path = $this->avatars->store($file, $maxKb * 1024);
         } catch (\Throwable $e) {
-            $this->session->flash('error', $e->getMessage());
+            $this->session->flash('error', e($e->getMessage()));
             return $response->withHeader('Location', $this->accountPrefix() . '/profile')->withStatus(302);
         }
 
@@ -204,6 +233,11 @@ final class AccountController
             return $response->withHeader('Location', $this->accountPrefix() . '/profile')->withStatus(302);
         }
 
+        if (!$this->rateLimiter->attempt('verify-resend', 'user-' . $userId, 3, 3600)) {
+            $this->session->flash('error', __('Too many attempts. Please try again later.'));
+            return $response->withHeader('Location', $this->accountPrefix() . '/profile')->withStatus(302);
+        }
+
         $user->setVerificationToken(bin2hex(random_bytes(32)));
         $user->setVerificationTokenExpiresAt(new \DateTimeImmutable('+24 hours'));
         $this->users->save($user);
@@ -246,20 +280,26 @@ final class AccountController
         }
 
         $body   = (array) $request->getParsedBody();
-        $secret = $body['secret'] ?? '';
-        $code   = $body['code']   ?? '';
+        // Never take the secret from the form: only the one shown on the setup
+        // page is known to belong to this account.
+        $secret = (string) $user->getTwoFactorSecret();
+        $code   = trim($this->stringInput($body, 'code'));
 
         if ($user->isTwoFactorEnabled()) {
             $this->session->flash('info', __('Two-factor authentication is already enabled.'));
             return $response->withHeader('Location', $this->accountPrefix() . '/profile')->withStatus(302);
         }
 
-        $currentPassword = (string) ($body['current_password'] ?? '');
+        $currentPassword = $this->stringInput($body, 'current_password');
         if ($currentPassword === '') {
             $this->session->flash('error', __('Current password is required to enable two-factor authentication.'));
             return $response->withHeader('Location', site_url($this->accountPrefix() . '/two-factor/setup'))->withStatus(302);
         }
-        if (!$this->hasher->verify($currentPassword, $user->getPassword())) {
+        if ($this->credentialGuessesExhausted($userId)) {
+            $this->session->flash('error', __('Too many attempts. Please try again later.'));
+            return $response->withHeader('Location', site_url($this->accountPrefix() . '/two-factor/setup'))->withStatus(302);
+        }
+        if (!$this->passwordMatches($user, $currentPassword)) {
             $this->session->flash('error', __('Current password is incorrect.'));
             return $response->withHeader('Location', site_url($this->accountPrefix() . '/two-factor/setup'))->withStatus(302);
         }
@@ -308,13 +348,20 @@ final class AccountController
         }
 
         $body         = (array) $request->getParsedBody();
-        $code         = trim($body['code'] ?? '');
-        $recoveryCode = trim($body['recovery_code'] ?? '');
+        $code         = trim($this->stringInput($body, 'code'));
+        $recoveryCode = trim($this->stringInput($body, 'recovery_code'));
+
+        if ($this->credentialGuessesExhausted($userId)) {
+            $this->session->flash('error', __('Too many attempts. Please try again later.'));
+            return $response->withHeader('Location', $this->accountPrefix() . '/profile')->withStatus(302);
+        }
 
         $verified = false;
 
         if ($code !== '') {
-            $verified = $this->twoFactorService->verifyCode((string) $user->getTwoFactorSecret(), $code);
+            // A code that was already used to log in must not disable 2FA as well.
+            $slice    = $this->twoFactorService->verifyCodeSlice((string) $user->getTwoFactorSecret(), $code);
+            $verified = $slice !== null && $slice > ($user->getTotpLastSlice() ?? 0);
         } elseif ($recoveryCode !== '') {
             $recoveryCodes = $user->getTwoFactorRecoveryCodes();
             foreach ($recoveryCodes as $candidate) {
@@ -329,6 +376,7 @@ final class AccountController
         }
 
         if (!$verified) {
+            $this->rateLimiter->record('account_credential', 'user-' . $userId, 900);
             $this->session->flash('error', __('Invalid code. 2FA could not be disabled.'));
             return $response->withHeader('Location', $this->accountPrefix() . '/profile')->withStatus(302);
         }
@@ -404,12 +452,16 @@ final class AccountController
         }
 
         $body            = (array) $request->getParsedBody();
-        $currentPassword = (string) ($body['current_password'] ?? '');
+        $currentPassword = $this->stringInput($body, 'current_password');
         if ($currentPassword === '') {
             $this->session->flash('error', __('Current password is required to regenerate recovery codes.'));
             return $response->withHeader('Location', $this->accountPrefix() . '/profile')->withStatus(302);
         }
-        if (!$this->hasher->verify($currentPassword, $user->getPassword())) {
+        if ($this->credentialGuessesExhausted($userId)) {
+            $this->session->flash('error', __('Too many attempts. Please try again later.'));
+            return $response->withHeader('Location', $this->accountPrefix() . '/profile')->withStatus(302);
+        }
+        if (!$this->passwordMatches($user, $currentPassword)) {
             $this->session->flash('error', __('Current password is incorrect.'));
             return $response->withHeader('Location', $this->accountPrefix() . '/profile')->withStatus(302);
         }
@@ -427,11 +479,14 @@ final class AccountController
     private function updateProfile(Request $request, Response $response, User $user): Response
     {
         $body            = (array) $request->getParsedBody();
-        $name            = trim($body['name'] ?? '');
-        $email           = trim($body['email'] ?? '');
-        $currentPassword = $body['current_password'] ?? '';
-        $newPassword     = $body['new_password']     ?? '';
-        $locale          = trim($body['locale'] ?? $user->getLocale());
+        $name            = trim($this->stringInput($body, 'name'));
+        $email           = mb_strtolower(trim($this->stringInput($body, 'email')));
+        $currentPassword = $this->stringInput($body, 'current_password');
+        $newPassword     = $this->stringInput($body, 'new_password');
+        $locale          = trim($this->stringInput($body, 'locale', $user->getLocale()));
+        if (preg_match('/^[a-z]{2,3}([_-][a-z0-9]{2,8})*$/iD', $locale) !== 1) {
+            $locale = $user->getLocale();
+        }
 
         $errors = [];
 
@@ -441,15 +496,20 @@ final class AccountController
 
         if ($email === '') {
             $errors[] = 'Email is required.';
+        } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            $errors[] = 'Invalid email address.';
         }
 
-        if ($newPassword !== '') {
+        if ($currentPassword !== '' && $this->credentialGuessesExhausted((int) $user->getId())) {
+            $errors[] = __('Too many attempts. Please try again later.');
+        } elseif ($newPassword !== '') {
+            $violation = PasswordPolicy::violation($newPassword);
             if ($currentPassword === '') {
                 $errors[] = 'Current password is required to set a new password.';
-            } elseif (!$this->hasher->verify($currentPassword, $user->getPassword())) {
+            } elseif (!$this->passwordMatches($user, $currentPassword)) {
                 $errors[] = 'Current password is incorrect.';
-            } elseif (strlen($newPassword) < 6) {
-                $errors[] = 'New password must be at least 6 characters.';
+            } elseif ($violation !== null) {
+                $errors[] = $violation;
             }
         }
 
@@ -480,7 +540,7 @@ final class AccountController
 
             // Moving the account address is a credential-level action: a borrowed
             // session must not be able to point it at an attacker inbox silently.
-            if ($currentPassword === '' || !$this->hasher->verify($currentPassword, $user->getPassword())) {
+            if ($currentPassword === '' || !$this->passwordMatches($user, $currentPassword)) {
                 return $this->twig->render($response->withStatus(422), 'account/profile.twig', [
                     'user'   => $user,
                     'errors' => [$currentPassword === ''
@@ -491,10 +551,16 @@ final class AccountController
 
             $previousEmail = (string) $user->getEmail();
             $user->setEmail($emailVo);
-            $user->setEmailVerifiedAt(null);
-            $user->setVerificationToken(bin2hex(random_bytes(32)));
-            $user->setVerificationTokenExpiresAt(new \DateTimeImmutable('+24 hours'));
-            $emailChanged = true;
+            // Login refuses unverified addresses, so without a verification mail
+            // the owner would be locked out for good.
+            if ($this->settings->get('registration_verify_email', '1') === '1') {
+                $user->setEmailVerifiedAt(null);
+                $user->setVerificationToken(bin2hex(random_bytes(32)));
+                $user->setVerificationTokenExpiresAt(new \DateTimeImmutable('+24 hours'));
+                $emailChanged = true;
+            }
+            // Reset links already sent to the previous address must die with it.
+            $this->db->delete(VL_DB_PREFIX . 'password_resets', ['user_id' => $user->getId()]);
 
             // Tell the previous address, so a silent takeover is visible to its owner.
             if ($this->mailer !== null) {
@@ -557,6 +623,7 @@ final class AccountController
         }
 
         $this->session->set('user_name', $user->getName());
+        $this->session->set('user_email', (string) $user->getEmail());
         $this->session->set('user_locale', $user->getLocale());
 
         $this->session->flash('success', $emailChanged
@@ -596,16 +663,16 @@ final class AccountController
         $body = (array) $request->getParsedBody();
 
         $billing = [
-            'first_name' => trim($body['billing_first_name'] ?? $currentBilling['first_name'] ?? ''),
-            'last_name'  => trim($body['billing_last_name'] ?? $currentBilling['last_name'] ?? ''),
-            'company'    => trim($body['billing_company'] ?? $currentBilling['company'] ?? ''),
-            'address_1'  => trim($body['billing_address_1'] ?? $currentBilling['address_1'] ?? ''),
-            'address_2'  => trim($body['billing_address_2'] ?? $currentBilling['address_2'] ?? ''),
-            'city'       => trim($body['billing_city'] ?? $currentBilling['city'] ?? ''),
-            'state'      => trim($body['billing_state'] ?? $currentBilling['state'] ?? ''),
-            'postcode'   => trim($body['billing_postcode'] ?? $currentBilling['postcode'] ?? ''),
-            'country'    => trim($body['billing_country'] ?? $currentBilling['country'] ?? ''),
-            'phone'      => trim($body['billing_phone'] ?? $currentBilling['phone'] ?? ''),
+            'first_name' => trim($this->stringInput($body, 'billing_first_name', (string) ($currentBilling['first_name'] ?? ''))),
+            'last_name'  => trim($this->stringInput($body, 'billing_last_name', (string) ($currentBilling['last_name'] ?? ''))),
+            'company'    => trim($this->stringInput($body, 'billing_company', (string) ($currentBilling['company'] ?? ''))),
+            'address_1'  => trim($this->stringInput($body, 'billing_address_1', (string) ($currentBilling['address_1'] ?? ''))),
+            'address_2'  => trim($this->stringInput($body, 'billing_address_2', (string) ($currentBilling['address_2'] ?? ''))),
+            'city'       => trim($this->stringInput($body, 'billing_city', (string) ($currentBilling['city'] ?? ''))),
+            'state'      => trim($this->stringInput($body, 'billing_state', (string) ($currentBilling['state'] ?? ''))),
+            'postcode'   => trim($this->stringInput($body, 'billing_postcode', (string) ($currentBilling['postcode'] ?? ''))),
+            'country'    => trim($this->stringInput($body, 'billing_country', (string) ($currentBilling['country'] ?? ''))),
+            'phone'      => trim($this->stringInput($body, 'billing_phone', (string) ($currentBilling['phone'] ?? ''))),
         ];
 
         $sameAsBilling = isset($body['same_as_billing']);
@@ -613,16 +680,16 @@ final class AccountController
             $shipping = $billing;
         } else {
             $shipping = [
-                'first_name' => trim($body['shipping_first_name'] ?? $currentShipping['first_name'] ?? ''),
-                'last_name'  => trim($body['shipping_last_name'] ?? $currentShipping['last_name'] ?? ''),
-                'company'    => trim($body['shipping_company'] ?? $currentShipping['company'] ?? ''),
-                'address_1'  => trim($body['shipping_address_1'] ?? $currentShipping['address_1'] ?? ''),
-                'address_2'  => trim($body['shipping_address_2'] ?? $currentShipping['address_2'] ?? ''),
-                'city'       => trim($body['shipping_city'] ?? $currentShipping['city'] ?? ''),
-                'state'      => trim($body['shipping_state'] ?? $currentShipping['state'] ?? ''),
-                'postcode'   => trim($body['shipping_postcode'] ?? $currentShipping['postcode'] ?? ''),
-                'country'    => trim($body['shipping_country'] ?? $currentShipping['country'] ?? ''),
-                'phone'      => trim($body['shipping_phone'] ?? $currentShipping['phone'] ?? ''),
+                'first_name' => trim($this->stringInput($body, 'shipping_first_name', (string) ($currentShipping['first_name'] ?? ''))),
+                'last_name'  => trim($this->stringInput($body, 'shipping_last_name', (string) ($currentShipping['last_name'] ?? ''))),
+                'company'    => trim($this->stringInput($body, 'shipping_company', (string) ($currentShipping['company'] ?? ''))),
+                'address_1'  => trim($this->stringInput($body, 'shipping_address_1', (string) ($currentShipping['address_1'] ?? ''))),
+                'address_2'  => trim($this->stringInput($body, 'shipping_address_2', (string) ($currentShipping['address_2'] ?? ''))),
+                'city'       => trim($this->stringInput($body, 'shipping_city', (string) ($currentShipping['city'] ?? ''))),
+                'state'      => trim($this->stringInput($body, 'shipping_state', (string) ($currentShipping['state'] ?? ''))),
+                'postcode'   => trim($this->stringInput($body, 'shipping_postcode', (string) ($currentShipping['postcode'] ?? ''))),
+                'country'    => trim($this->stringInput($body, 'shipping_country', (string) ($currentShipping['country'] ?? ''))),
+                'phone'      => trim($this->stringInput($body, 'shipping_phone', (string) ($currentShipping['phone'] ?? ''))),
             ];
         }
 
@@ -810,12 +877,13 @@ final class AccountController
         $data = $this->gatherUserData($user);
 
         $filename = 'personal-data-' . date('Y-m-d') . '.json';
-        $payload  = json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
+        $payload  = json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);
 
         $response->getBody()->write($payload);
         return $response
             ->withHeader('Content-Type', 'application/json')
             ->withHeader('Content-Disposition', 'attachment; filename="' . $filename . '"')
+            ->withHeader('Cache-Control', 'no-store, private')
             ->withStatus(200);
     }
 
@@ -826,10 +894,15 @@ final class AccountController
 
         $data = [
             'profile' => [
-                'name'       => $user->getName(),
-                'email'      => $email,
-                'locale'     => $user->getLocale(),
-                'created_at' => $user->getCreatedAt()?->format('Y-m-d H:i:s'),
+                'name'          => $user->getName(),
+                'display_name'  => $user->getDisplayName(),
+                'bio'           => $user->getBio(),
+                'avatar'        => $user->getAvatar(),
+                'email'         => $email,
+                'locale'        => $user->getLocale(),
+                'sso_provider'  => $user->getSsoProvider(),
+                'last_login_at' => $user->getLastLoginAt()?->format('Y-m-d H:i:s'),
+                'created_at'    => $user->getCreatedAt()?->format('Y-m-d H:i:s'),
             ],
             'addresses'    => [],
             'orders'       => [],
@@ -892,7 +965,7 @@ final class AccountController
 
         // Comments
         $commentRows = $this->db->fetchAllAssociative(
-            'SELECT body, entity_type, entity_id, status, created_at FROM ' . VL_DB_PREFIX . 'comments WHERE user_id = ? OR author_email = ?',
+            'SELECT body, entity_type, entity_id, status, created_at FROM ' . VL_DB_PREFIX . 'comments WHERE user_id = ? OR LOWER(author_email) = LOWER(?)',
             [$userId, $email]
         );
         foreach ($commentRows as $cr) {
@@ -910,6 +983,11 @@ final class AccountController
         );
         foreach ($formRows as $formRow) {
             $decoded = json_decode((string) ($formRow['data'] ?? ''), true);
+            // LIKE also finds "joann@…" for "ann@…" and treats "_" as a wildcard.
+            // Another person's submission must not end up in this export.
+            if (!$this->submissionBelongsTo($email, (string) ($formRow['submitter_email'] ?? ''), $decoded)) {
+                continue;
+            }
             if (is_array($decoded)) {
                 $formRow['data'] = $decoded;
             }
@@ -963,6 +1041,22 @@ final class AccountController
         return $data;
     }
 
+    private function submissionBelongsTo(string $email, string $submitterEmail, mixed $answers): bool
+    {
+        if (strcasecmp(trim($submitterEmail), $email) === 0) {
+            return true;
+        }
+
+        $found = false;
+        if (is_array($answers)) {
+            array_walk_recursive($answers, static function (mixed $value) use ($email, &$found): void {
+                $found = $found || (is_string($value) && strcasecmp(trim($value), $email) === 0);
+            });
+        }
+
+        return $found;
+    }
+
     private function deleteAccount(Request $request, Response $response, int $userId): Response
     {
         if ($this->settings->get('gdpr_account_deletion_enabled', '1') !== '1') {
@@ -971,7 +1065,7 @@ final class AccountController
         }
 
         $body    = (array) $request->getParsedBody();
-        $confirm = trim($body['confirm'] ?? '');
+        $confirm = trim($this->stringInput($body, 'confirm'));
 
         if ($confirm !== 'DELETE') {
             $this->session->flash('error', __('Please type DELETE to confirm account deletion.'));
@@ -1000,12 +1094,14 @@ final class AccountController
             if ($gateway === 'stripe' && $gatewaySubId !== '' && $this->stripe !== null) {
                 try {
                     $this->stripe->cancelSubscription($gatewaySubId);
-                } catch (\Throwable) {
+                } catch (\Throwable $e) {
+                    error_log('[Account] Stripe subscription ' . $gatewaySubId . ' not cancelled on account deletion: ' . $e->getMessage());
                 }
             } elseif ($gateway === 'paypal' && $gatewaySubId !== '' && $this->paypal !== null) {
                 try {
                     $this->paypal->cancelBillingAgreement($gatewaySubId);
-                } catch (\Throwable) {
+                } catch (\Throwable $e) {
+                    error_log('[Account] PayPal agreement ' . $gatewaySubId . ' not cancelled on account deletion: ' . $e->getMessage());
                 }
             }
             $this->db->update(VL_DB_PREFIX . 'user_subscriptions', [
@@ -1035,8 +1131,18 @@ final class AccountController
             'verification_token_expires_at' => null,
             'billing_address'               => null,
             'shipping_address'              => null,
+            // The provider link would let a deleted account log in again.
+            'bio'                           => null,
+            'display_name'                  => null,
+            'sso_provider'                  => null,
+            'sso_provider_id'               => null,
+            'two_factor_enabled'            => 0,
+            'two_factor_secret'             => null,
+            'two_factor_recovery_codes'     => null,
+            'session_version'               => $user->getSessionVersion() + 1,
             'updated_at'                    => (new \DateTimeImmutable())->format('Y-m-d H:i:s'),
         ], ['id' => $userId]);
+        $this->db->delete(VL_DB_PREFIX . 'password_resets', ['user_id' => $userId]);
 
         // Anonymize comments (GDPR) — keep email
         $this->db->update(VL_DB_PREFIX . 'comments', [

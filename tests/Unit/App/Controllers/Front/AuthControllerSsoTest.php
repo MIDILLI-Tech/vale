@@ -319,4 +319,122 @@ final class AuthControllerSsoTest extends TestCase
         $this->assertSame(302, $result->getStatusCode());
         $this->assertSame('/', $result->getHeaderLine('Location'));
     }
+
+    public function testDeactivatedUserCannotLogInThroughSso(): void
+    {
+        $user = $this->existingUser();
+        $user->setIsActive(false);
+        $state = $this->runCallback('google', $user, null);
+
+        self::assertArrayNotHasKey('user_id', $state['session']);
+        self::assertStringContainsString('/login', $state['location']);
+    }
+
+    public function testSsoStillRequiresTheSecondFactor(): void
+    {
+        $user = $this->existingUser();
+        $user->setTwoFactorEnabled(true);
+        $state = $this->runCallback('google', $user, null);
+
+        self::assertArrayNotHasKey('user_id', $state['session']);
+        self::assertSame(10, $state['session']['two_factor_user_id']);
+        self::assertStringContainsString('/login/two-factor', $state['location']);
+    }
+
+    public function testMicrosoftMailNeverLinksToAnExistingAccount(): void
+    {
+        $user  = $this->existingUser();
+        $state = $this->runCallback('microsoft', null, $user);
+
+        self::assertArrayNotHasKey('user_id', $state['session']);
+        self::assertNull($user->getSsoProviderId());
+    }
+
+    public function testLinkingDiscardsThePasswordOfAnUnconfirmedRegistration(): void
+    {
+        $user = $this->existingUser();
+        $user->setEmailVerifiedAt(null);
+        $user->setIsActive(false);
+        $user->setVerificationToken('squatter');
+        $state = $this->runCallback('google', null, $user);
+
+        self::assertSame(10, $state['session']['user_id']);
+        self::assertNotSame('password_hash', $user->getPassword());
+        self::assertNull($user->getVerificationToken());
+    }
+
+    public function testStateIssuedForAnotherProviderIsRefused(): void
+    {
+        $state = $this->runCallback('google', $this->existingUser(), null, ['sso_provider' => 'github']);
+
+        self::assertArrayNotHasKey('user_id', $state['session']);
+    }
+
+    public function testRedirectCannotLeaveTheSiteThroughControlCharacters(): void
+    {
+        foreach (["/\t/evil.example", '//evil.example', '/\\evil.example', 'https://evil.example'] as $target) {
+            $state = $this->runCallback('google', $this->existingUser(), null, ['redirect_after_login' => $target]);
+            self::assertSame('/', $state['location'], $target);
+        }
+
+        $state = $this->runCallback('google', $this->existingUser(), null, ['redirect_after_login' => '/shop?page=2']);
+        self::assertSame('/shop?page=2', $state['location']);
+    }
+
+    private function existingUser(): User
+    {
+        $user = new User(new Email('existing@example.com'), 'password_hash', 'Existing User');
+        $user->setId(10);
+        $user->setEmailVerifiedAt(new \DateTimeImmutable('2026-01-01'));
+
+        return $user;
+    }
+
+    /**
+     * @param array<string, mixed> $sessionData
+     * @return array{session: array<string, mixed>, location: string}
+     */
+    private function runCallback(string $provider, ?User $linked, ?User $sameEmail, array $sessionData = []): array
+    {
+        $data    = $sessionData + ['sso_state' => 'test_state', 'sso_provider' => $provider];
+        $session = $this->createStub(SessionManager::class);
+        $session->method('get')->willReturnCallback(static function (string $key, mixed $default = null) use (&$data): mixed {
+            return $data[$key] ?? $default;
+        });
+        $session->method('has')->willReturnCallback(static function (string $key) use (&$data): bool {
+            return isset($data[$key]);
+        });
+        $session->method('set')->willReturnCallback(static function (string $key, mixed $value) use (&$data): void {
+            $data[$key] = $value;
+        });
+        $session->method('remove')->willReturnCallback(static function (string $key) use (&$data): void {
+            unset($data[$key]);
+        });
+
+        $settings = $this->createStub(DbalSettingsRepository::class);
+        $settings->method('get')->willReturnCallback(
+            static fn (string $key, ?string $default = ''): ?string => str_contains($key, '_client_') ? 'configured' : $default,
+        );
+
+        $users = $this->createStub(UserRepositoryInterface::class);
+        $users->method('findBySsoProvider')->willReturn($linked);
+        $users->method('findByEmail')->willReturn($sameEmail);
+
+        $controller = $this->createSsoController($session, $settings, $users, [
+            'sub'            => 'provider_123',
+            'id'             => 'provider_123',
+            'email'          => 'existing@example.com',
+            'mail'           => 'existing@example.com',
+            'name'           => 'Existing User',
+            'email_verified' => true,
+        ]);
+
+        $request = (new ServerRequestFactory())
+            ->createServerRequest('GET', '/auth/sso/callback/' . $provider)
+            ->withQueryParams(['state' => 'test_state', 'code' => 'valid_code']);
+
+        $response = $controller->ssoCallback($request, new Response(), ['provider' => $provider]);
+
+        return ['session' => $data, 'location' => $response->getHeaderLine('Location')];
+    }
 }

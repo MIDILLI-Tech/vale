@@ -72,7 +72,8 @@ final class TwoFactorForcedMiddleware implements MiddlewareInterface
             str_starts_with($path, '/assets/')  ||
             str_starts_with($path, '/uploads/') ||
             str_starts_with($path, '/themes/')  ||
-            $cleanPath === '/logout'
+            $cleanPath === '/logout'            ||
+            $cleanPath === '/' . ltrim((string) $this->settings->get('routing_logout_prefix', '/logout'), '/')
         ) {
             return $handler->handle($request);
         }
