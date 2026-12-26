@@ -83,6 +83,7 @@ abstract class BaseEntity
 - `fromRow()` static factory method constructs entity from DB row
 - Use `DateTimeImmutable` for timestamps
 - Domain logic inside entity (e.g. `isPublished()`, `publish()`, `trash()`)
+- `posts`, `revisions` and `media` cascade on their owner: call `UserContentTransfer::transfer()` before deleting a user row
 - Static "lazy container accessor" pattern set in bootstrap to break circular deps
 
 ### 2.2 Value Objects (`src/Domain/Shared/ValueObject/`)
@@ -113,6 +114,7 @@ interface EventDispatcherInterface
 
 - **Actions** — fire-and-forget (e.g. `post.published`, `user.registered`)
 - **Filters** — transform a value through a callback chain
+- Code that creates a `Subscriber` fires `subscriber.created` once after saving (CSV import excepted); `bootstrap/events.php` turns it into the webhook
 
 
 ---
@@ -300,13 +302,11 @@ Key bindings: `DbalConnection`, `Twig`, `EventDispatcherInterface`, `MailInterfa
 ### Available Test Directory:
 ```
 tests/
-├── Admin/           # Admin controller tests
-├── Api/             # API controller tests
-├── App/Controllers/Front/  # Front controller tests
-├── App/Middleware/   # Middleware tests
-├── Application/     # Use case tests (Auth, Content, Newsletter)
-├── Domain/          # Domain tests (Entity, ValueObject)
-└── Infrastructure/  # Infrastructure tests (Cache, Security, Theme, Translation)
+├── Domain/          # Domain tests (Content, Media, Shared, User)
+├── Feature/         # Feature tests
+├── Integration/     # Tests against a migrated SQLite database (Admin, Api, Form, Front, Persistence, Shop)
+├── Support/         # Shared test helpers
+└── Unit/            # Unit tests (Api, App, Application, Domain, Infrastructure, Theme)
 ```
 
 ### Running Tests:
@@ -392,12 +392,13 @@ label = tjs('Page :current of :total', {':current': page, ':total': total});
 
 **Adding new translatable strings for the editor:**
 
-1. Add the English text to `window.VL_I18N` in `resources/views/admin/layout.twig`:
+1. Add the English text to `resources/views/admin/layout.twig`. Strings that any admin screen uses go into `window.VL_I18N = {…}`; editor-only strings go into the second block, `Object.assign(window.VL_I18N, {…})`, which is sent only to screens with an editor:
    ```twig
    "Your New String": "{{ __('Your New String')|e('js') }}",
    ```
-2. Use `tjs('Your New String')` in `resources/js/editor.js`.
+2. Use `tjs('Your New String')` in `resources/js/editor/`.
 3. Add the translation to `resources/lang/*.json` files.
+4. Run `php scripts/check-editor-i18n.php` to find missing keys.
 
 **Important:** Strings used with `tjs()` MUST be added to `window.VL_I18N` in the admin layout first, otherwise they fall back to the untranslated key.
 
@@ -916,9 +917,13 @@ php vale migrate:urls        # Migrate/update site URLs
 ```bash
 npm run build                # Build all assets (CSS, JS, fonts)
 npm run build:css            # Build Tailwind CSS only
+npm run build:fonts-css      # Build the font stylesheet
 npm run build:js             # Bundle app.js
+npm run build:app-vendor     # Bundle the front-end libraries
 npm run build:admin          # Bundle admin.js
+npm run build:admin-vendor   # Bundle the admin libraries
 npm run build:editor         # Bundle editor.js
+npm run build:twig-editor    # Bundle the Twig code editor
 npm run build:charts         # Bundle charts.js
 npm run build:fonts          # Copy self-hosted fonts
 npm run watch                # Watch CSS + JS for live development
@@ -980,7 +985,7 @@ php vale plugin:migrate --rollback [--all] <slug> [--dry-run]
 ```bash
 php vale user:create         # Create new user (active + email-verified)
 php vale user:reset-password # Reset user password
-php vale user:delete         # Delete user
+php vale user:delete         # Anonymize user; --force deletes the row (--reassign-to=EMAIL if they own posts/media)
 php vale user:activate       # Activate/deactivate user
 php vale user:set-role       # Assign role to user
 php vale role:list           # List all roles (slugs, user/permission counts)
@@ -1060,32 +1065,12 @@ Reusable, self-contained agent workflows live in `.agents/skills/<name>/SKILL.md
 | `vale-translations` | Translation extraction/sync/prune workflow + `__()` / `tjs()` usage rules |
 | `vale-docs` | Route docs content to Admin vs Developer guide (audience-first questions, sibling-code verification, tone conventions) |
 | `vale-integrate` | External system integration via REST API / Webhooks (code generator + Admin configuration) |
+| `vale-editor-block` | New TipTap block for the editor (node, settings dialog, converter, CSS, toolbar/slash menu, translations) |
+| `vale-settings-add` | New field, section or feature toggle on the admin Settings page, including feature gating |
 
 ---
 
 ## 24. Skill Maintenance Rule (IMPORTANT)
-
-Reusable, self-contained agent workflows live in `.agents/skills/<name>/SKILL.md` (one folder per skill, English content). Each skill follows the same shape: frontmatter (`name`, `description`) → context map → **mandatory interactive phase** (ask clarifying questions before writing code) → generation steps with skeleton templates → verification + checklist.
-
-### Available Skills
-
-| Skill | Purpose |
-|---|---|
-| `vale-env-check` | Goal-driven environment readiness check (PHP/extensions/composer/npm/.env/vendor/assets/DB/migrations) with fix commands |
-| `vale-payment-gateway` | Full 9-point payment gateway integration (interface class → DI → admin panel → checkout → webhook route) |
-| `vale-theme` | Theme scaffolding (`theme.json`, templates/, color variables, menus, page-templates) |
-| `vale-page-template` | Page / post / CPT / shop templates from a design or pasted HTML, delivered through the admin theme editor or a child-theme ZIP |
-| `vale-api-endpoint` | New REST `/api/v1` resource (controller + routes + abilities + tests) |
-| `vale-cli-command` | New `php vale <cmd>` Symfony Console command: `app/Commands/` skeleton, `vale` loader registration, optional DI, `--dry-run`, dummy-data test with rollback, cli.md docs |
-| `vale-webhook` | Consume Vale's outbound webhooks (signature-verified receiver) or add a new outbound event |
-| `vale-shortcode` | New `[tag]` shortcode in `ShortcodeProcessor` (regex conventions incl. `&quot;` decoding) |
-| `vale-mail-driver` | New mail transport adapter implementing `MailInterface` + factory registration |
-| `vale-migration` | Phinx migration skeleton with MySQL/PostgreSQL/SQLite compatibility rules |
-| `vale-plugin` | Site-specific drop-in extension in `content/plugins` / `content/mu-plugins` (manifest, `register()`, routes, DI, hooks, Twig namespace, CLI) |
-| `vale-translations` | Translation extraction/sync/prune workflow + `__()` / `tjs()` usage rules |
-| `vale-docs` | Route docs content to Admin vs Developer guide (audience-first questions, sibling-code verification, tone conventions) |
-
-### Skill Maintenance Rule (IMPORTANT)
 
 **When a change alters any pattern covered by a skill, update the matching `SKILL.md` in the same change set.**
 
@@ -1094,7 +1079,6 @@ Concretely — if a commit touches any of the following, review and update the l
 | Change area | Skills to review |
 |---|---|
 | `PaymentGatewayInterface`, checkout flow, gateway registration points | `vale-payment-gateway` |
-| `routes/api.php` patterns, API response envelope, ability middleware | `vale-api-endpoint` |
 | Theme resolution paths, `theme.json` schema, color variable system | `vale-theme` |
 | `OutboundWebhookService`, webhook payload/signature scheme, event catalog | `vale-webhook`, `vale-integrate` |
 | `routes/api.php` patterns, API response envelope, ability middleware | `vale-api-endpoint`, `vale-integrate` |
@@ -1102,6 +1086,7 @@ Concretely — if a commit touches any of the following, review and update the l
 | `MailInterface`, mail factory match arms, mail settings keys | `vale-mail-driver` |
 | Phinx config, cross-DB SQL rules, migration conventions | `vale-migration` |
 | Translation tooling commands, lang file structure, `VL_I18N`/`tjs()` flow | `vale-translations` |
+| `resources/js/editor/`, the `VL_I18N` blocks in the admin layout | `vale-editor-block`, `vale-translations` |
 | Admin/developer docs content (new feature docs, rewrites, outdated pages) | `vale-docs` |
 | Build prerequisites, required extensions, CLI commands | `vale-env-check` |
 | `.env.example` keys, `scripts/environment-generator.html` env var list | `vale-env-check` |
