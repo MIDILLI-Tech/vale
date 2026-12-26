@@ -6,6 +6,7 @@ namespace ValeApp\App\Controllers\Front;
 
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
+use ValeApp\Infrastructure\ExchangeRate\ExchangeRateService;
 use ValeApp\Infrastructure\Persistence\DbalSettingsRepository;
 use ValeApp\Infrastructure\Session\SessionManager;
 
@@ -20,13 +21,14 @@ final class CurrencyController
     public function __construct(
         private readonly SessionManager $session,
         private readonly DbalSettingsRepository $settings,
+        private readonly ExchangeRateService $exchangeRates,
     ) {
     }
 
     public function set(Request $request, Response $response): Response
     {
         $body     = (array) $request->getParsedBody();
-        $code     = strtoupper(trim($body['currency'] ?? ''));
+        $code     = is_string($body['currency'] ?? null) ? strtoupper(trim($body['currency'])) : '';
         $referer  = $request->getHeaderLine('Referer') ?: '/';
 
         if ($code !== '' && in_array($code, $this->knownCurrencies(), true)) {
@@ -37,7 +39,8 @@ final class CurrencyController
             $passesAllowed = $code === $default || in_array($code, $allowed, true);
             $passesBlocked = !in_array($code, $blocked, true);
 
-            if ($passesAllowed && $passesBlocked) {
+            // Without a rate, prices would be converted 1:1 (100 EUR -> 100 JPY).
+            if ($passesAllowed && $passesBlocked && $this->exchangeRates->hasRate($default, $code)) {
                 // Switching back to the store default -> clear session override
                 if ($code === $default) {
                     $this->session->remove('selected_currency');

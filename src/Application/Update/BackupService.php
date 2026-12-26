@@ -142,7 +142,8 @@ final class BackupService
             return '';
         }
 
-        if (!mkdir($backupDir, 0755, true) && !is_dir($backupDir)) {
+        // The dump holds every customer record and .env: owner-only access.
+        if (!mkdir($backupDir, 0700, true) && !is_dir($backupDir)) {
             throw new \RuntimeException("Cannot create backup directory: {$backupDir}");
         }
 
@@ -370,8 +371,9 @@ final class BackupService
             ];
         }
 
-        // Sort newest first (directory names start with date, so reverse alpha works)
-        usort($result, fn ($a, $b) => strcmp($b['name'], $a['name']));
+        // Newest first by date: names start with the version, and "0.9.0" sorts
+        // after "0.10.0", which would prune the backup that was just created.
+        usort($result, static fn (array $a, array $b): int => [$b['date'], $b['name']] <=> [$a['date'], $a['name']]);
 
         return $result;
     }
@@ -420,7 +422,16 @@ final class BackupService
                 if (!is_dir($dir)) {
                     mkdir($dir, 0755, true);
                 }
-                copy($file->getPathname(), $target);
+                if (!@copy($file->getPathname(), $target)) {
+                    if ($copyAll) {
+                        throw new \RuntimeException("Cannot restore file: {$rel}");
+                    }
+                    // Session files may vanish while the backup runs.
+                    if (is_file($file->getPathname())) {
+                        $this->logger->warning("[Backup] File could not be copied: {$rel}");
+                    }
+                    continue;
+                }
                 $count++;
             }
         }
@@ -506,7 +517,7 @@ final class BackupService
             }
 
             // Table data
-            $rows = $this->pdo()->query("SELECT * FROM {$ident}")?->fetchAll(\PDO::FETCH_ASSOC) ?? [];
+            $rows = $this->pdo()->query("SELECT * FROM {$ident}", \PDO::FETCH_ASSOC) ?: [];
             foreach ($rows as $row) {
                 $cols   = implode(', ', array_map(fn ($c) => $this->quoteIdent((string) $c), array_keys($row)));
                 $values = implode(', ', array_map(function ($v) {
@@ -537,11 +548,14 @@ final class BackupService
     /**
      * Splits a SQL dump into individual executable statements, respecting
      * string literals ('...'), PostgreSQL dollar quotes ($tag$...$tag$), escaped quotes, and comments.
+     * A backslash escapes a quote in MySQL only; elsewhere it is plain text.
      *
      * @return list<string>
      */
     private function splitSqlStatements(string $sql): array
     {
+        $backslashEscapes = !in_array($this->driver(), ['sqlite', 'pgsql'], true);
+
         $statements = [];
         $len        = strlen($sql);
         $current    = '';
@@ -573,7 +587,7 @@ final class BackupService
             if ($inString) {
                 $current .= $ch;
                 if ($ch === $stringChar) {
-                    if ($i > 0 && $sql[$i - 1] === '\\') {
+                    if ($backslashEscapes && $i > 0 && $sql[$i - 1] === '\\') {
                         $slashCount = 0;
                         for ($j = $i - 1; $j >= 0 && $sql[$j] === '\\'; $j--) {
                             $slashCount++;
@@ -678,8 +692,9 @@ final class BackupService
                     }
                     $this->pdo()->exec($stmt);
                 }
-                $this->pdo()->exec('PRAGMA foreign_keys = ON');
                 $this->pdo()->commit();
+                // Ignored by SQLite while a transaction is open.
+                $this->pdo()->exec('PRAGMA foreign_keys = ON');
             } catch (\Throwable $e) {
                 if ($this->pdo()->inTransaction()) {
                     $this->pdo()->rollBack();
@@ -700,7 +715,8 @@ final class BackupService
             }
         }
 
-        $this->pdo()->beginTransaction();
+        // No transaction: the first CREATE TABLE would commit it implicitly and
+        // the final commit() would report a complete restore as failed.
         try {
             foreach ($statements as $stmt) {
                 if ($stmt === '' || str_starts_with($stmt, '--')) {
@@ -712,11 +728,7 @@ final class BackupService
             if ($isMysql) {
                 $this->pdo()->exec('SET FOREIGN_KEY_CHECKS = 1');
             }
-            $this->pdo()->commit();
         } catch (\Throwable $e) {
-            if ($this->pdo()->inTransaction()) {
-                $this->pdo()->rollBack();
-            }
             if ($isMysql) {
                 $this->pdo()->exec('SET FOREIGN_KEY_CHECKS = 1');
             }
@@ -879,7 +891,7 @@ final class BackupService
         $toRemove = array_slice($backups, self::MAX_BACKUPS);
         foreach ($toRemove as $b) {
             $this->logger->info("[Backup] Pruning old backup: {$b['dir']}");
-            $this->rmdirRecursive($b['dir']);
+            $this->deleteBackup($b['dir']);
         }
     }
 

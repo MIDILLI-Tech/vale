@@ -360,7 +360,11 @@ final class ShortcodeProcessor
             '/\[carousel(?:[^\]]*)\]/iu',
             '/<p>\s*\[product(?:[^\]]*)\]\s*<\/p>/iu',
             '/\[product(?:[^\]]*)\]/iu',
+            '/\[link_button_group(?:[^\]]*)\].*?\[\/link_button_group\]/isu',
             '/\[link_button(?:[^\]]*)\].*?\[\/link_button\]/isu',
+            '/\[hero(?:\s[^\]]*)?\].*?\[\/hero\]/isu',
+            '/\[redirect(?:\s[^\]]*)?\]/iu',
+            '/\[embed\].*?\[\/embed\]/isu',
             '/\[card_group(?:[^\]]*)\][\s\S]*?\[\/card_group\]/iu',
             '/\[card_item(?:[^\]]*)\].*?\[\/card_item\]/isu',
             '/<!--spacer\s+size=\d+\s+unit=\w+-->/iu',
@@ -1159,7 +1163,7 @@ final class ShortcodeProcessor
         // forms on one page include it once each and only the first run wires
         // listeners, the rest just re-scan.
         $html .= '<script defer src="'
-            . htmlspecialchars($this->basePath . '/assets/js/form-conditions.js', ENT_QUOTES, 'UTF-8')
+            . htmlspecialchars($this->basePath . '/assets/js/form-conditions.js' . $this->fileVersion('assets/js/form-conditions.js'), ENT_QUOTES, 'UTF-8')
             . '"></script>';
 
         return $html;
@@ -3277,5 +3281,13 @@ final class ShortcodeProcessor
         return $context === 'cta'
             ? '0 25px 50px -12px rgba(0,0,0,.25)'
             : '0 20px 40px -12px rgba(0,0,0,.25)';
+    }
+
+    /** Cache-busting suffix, same scheme as asset() in the templates. */
+    private function fileVersion(string $publicPath): string
+    {
+        $modified = @filemtime(public_path($publicPath));
+
+        return $modified !== false ? '?v=' . $modified : '';
     }
 }

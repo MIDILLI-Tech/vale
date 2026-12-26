@@ -143,7 +143,7 @@ final class OutboundWebhookService
                     'event'     => $event,
                     'timestamp' => (new \DateTimeImmutable())->format(\DateTimeInterface::ATOM),
                     'data'      => $payload,
-                ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '{}';
+                ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE) ?: '{}';
             }
         }
 
@@ -185,7 +185,7 @@ final class OutboundWebhookService
                     'event'     => $event,
                     'timestamp' => (new \DateTimeImmutable())->format(\DateTimeInterface::ATOM),
                     'data'      => $payload,
-                ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+                ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
                 if ($encoded === false) {
                     error_log('[Outbound Webhook] JSON encode failed for event: ' . $event);
                     return ['ok' => false, 'status' => 0, 'ms' => 0, 'error' => 'JSON encode failed', 'body' => null];
@@ -228,7 +228,9 @@ final class OutboundWebhookService
 
         $webhook->recordDelivery($status, $result['ms']);
         try {
-            $this->webhooks->save($webhook);
+            // The request may take seconds: writing the whole entity back would
+            // undo an edit or deactivation made in the meantime.
+            $this->webhooks->recordDelivery($webhook);
         } catch (\Throwable $e) {
             error_log('[Outbound Webhook] Failed to persist delivery status: ' . $e->getMessage());
         }
@@ -257,7 +259,8 @@ final class OutboundWebhookService
      * - bool         → `true` / `false`
      * - array        → JSON-encoded (so `{{tags}}` and `{{items}}` produce valid JSON
      *                  when embedded inside a Body Template string)
-     * - scalar       → `(string) $value`
+     * - scalar       → `(string) $value`, JSON-escaped: the body is always sent as
+     *                  JSON, and a quote in a visitor's name must not end the string
      *
      * Exposed static so the substitution can be unit-tested without an HTTP target.
      *
@@ -279,7 +282,11 @@ final class OutboundWebhookService
             if (is_bool($value)) {
                 return $value ? 'true' : 'false';
             }
-            return (string) $value;
+            $encoded = json_encode(
+                (string) $value,
+                JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE,
+            );
+            return substr((string) $encoded, 1, -1);
         }, $template) ?? $template;
     }
 

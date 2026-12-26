@@ -161,6 +161,8 @@ final class CronCommand extends Command
             $output->writeln('  Update checked           : no (not due yet)');
         }
 
+        $exitCode = Command::SUCCESS;
+
         // ── Optional: clear data cache ────────────────────────────────
         if ($cleanCache) {
             $output->writeln('  <comment>--clean-cache enabled: clearing data cache…</comment>');
@@ -169,6 +171,7 @@ final class CronCommand extends Command
                 $output->writeln(sprintf('  Data cache cleared: %d files removed', $cleared));
             } catch (\Throwable $e) {
                 $output->writeln('<error>Data cache cleanup failed: ' . $e->getMessage() . '</error>');
+                $exitCode = Command::FAILURE;
             }
         }
 
@@ -181,11 +184,12 @@ final class CronCommand extends Command
                 $output->writeln(sprintf('  Revisions pruned  : %d deleted', $deleted));
             } catch (\Throwable $e) {
                 $output->writeln('<error>Revision pruning failed: ' . $e->getMessage() . '</error>');
+                $exitCode = Command::FAILURE;
             }
         }
 
         $output->writeln('<info>Done.</info>');
 
-        return Command::SUCCESS;
+        return $exitCode;
     }
 }

@@ -26,9 +26,11 @@ class RedirectMiddleware implements MiddlewareInterface
 
     public function process(ServerRequestInterface $request, RequestHandlerInterface $handler): ResponseInterface
     {
+        $notFound = null;
         try {
             $response = $handler->handle($request);
         } catch (HttpNotFoundException $e) {
+            $notFound = $e;
             $response = new Response(404);
         }
 
@@ -81,7 +83,7 @@ class RedirectMiddleware implements MiddlewareInterface
 
                 foreach ($prefixTypes as $type) {
                     $globalPrefixKey = 'routing_' . $type . '_prefix';
-                    $globalPrefix    = $this->settings->get($globalPrefixKey, ($type === 'page' ? '' : '/' . $type));
+                    $globalPrefix    = $this->settings->get($globalPrefixKey, RoutingPrefixTypes::DEFAULT_PREFIXES[$type]);
                     $globalPrefix    = '/' . ltrim((string) $globalPrefix, '/');
 
                     foreach ($supported as $lang) {
@@ -124,6 +126,12 @@ class RedirectMiddleware implements MiddlewareInterface
 
                 return $redirectResponse->withHeader('Location', $targetUrl);
             }
+        }
+
+        // No redirect applies: let the error handler render the 404 page
+        // instead of answering with an empty body.
+        if ($notFound !== null) {
+            throw $notFound;
         }
 
         return $response;

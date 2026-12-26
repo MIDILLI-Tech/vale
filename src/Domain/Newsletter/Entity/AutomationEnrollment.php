@@ -100,8 +100,15 @@ final class AutomationEnrollment
         $this->nextSendAt = (new \DateTimeImmutable())->modify('+' . $nextStep->getDelayMinutes() . ' minutes');
     }
 
-    public function complete(): void
+    /**
+     * @param int|null $nextStep Index after the step that was just sent; opens
+     *                           and clicks are credited to the step before it.
+     */
+    public function complete(?int $nextStep = null): void
     {
+        if ($nextStep !== null) {
+            $this->nextStep = $nextStep;
+        }
         $this->status      = 'completed';
         $this->nextSendAt  = null;
         $this->completedAt = new \DateTimeImmutable();

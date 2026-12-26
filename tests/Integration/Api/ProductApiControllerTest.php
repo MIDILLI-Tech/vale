@@ -194,6 +194,7 @@ final class ProductApiControllerTest extends TestCase
     public function testShowReturnsProduct(): void
     {
         $product = new Product('Test', new Slug('test'));
+        $product->setStatus('published');
         $product->setId(123);
         $this->productRepo->method('findBySlug')->willReturn($product);
         $this->productRepo->method('findGalleryImageIds')->willReturn([]);
@@ -221,6 +222,7 @@ final class ProductApiControllerTest extends TestCase
     public function testShowByIdReturnsProduct(): void
     {
         $product = new Product('Test', new Slug('test'));
+        $product->setStatus('published');
         $product->setId(123);
         $this->productRepo->method('findById')->willReturn($product);
         $this->productRepo->method('findGalleryImageIds')->willReturn([]);
@@ -429,6 +431,7 @@ final class ProductApiControllerTest extends TestCase
     public function testShowByIdReturnsVariationComplianceFields(): void
     {
         $product = new Product('Test', new Slug('test'));
+        $product->setStatus('published');
         $product->setId(123);
         $this->productRepo->method('findById')->willReturn($product);
         $this->productRepo->method('findGalleryImageIds')->willReturn([]);

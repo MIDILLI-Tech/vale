@@ -13,6 +13,7 @@ use Psr\SimpleCache\CacheInterface;
 use ValeApp\Domain\Analytics\Entity\Pageview;
 use ValeApp\Domain\Analytics\Repository\PageviewRepositoryInterface as PageviewRepo;
 use ValeApp\Domain\Content\Entity\ContentType;
+use ValeApp\Domain\Content\RoutingPrefixTypes;
 use ValeApp\Infrastructure\Analytics\GeoIpResolver;
 use ValeApp\Infrastructure\Analytics\UserAgentParser;
 use ValeApp\Infrastructure\Persistence\DbalSettingsRepository;
@@ -47,7 +48,9 @@ final class PageviewMiddleware implements MiddlewareInterface
                 $this->track($request, $response);
             } elseif ($this->shouldCountView($request)) {
                 $visitorId = $this->buildVisitorId($request);
-                $this->incrementContentCounter($request->getUri()->getPath(), $visitorId);
+                if ($response->getStatusCode() === 200) {
+                    $this->incrementContentCounter($request->getUri()->getPath(), $visitorId);
+                }
             }
         } catch (\Throwable) {
         }
@@ -79,10 +82,14 @@ final class PageviewMiddleware implements MiddlewareInterface
         $uri    = $request->getUri();
         $path   = $uri->getPath();
 
+        [$route] = $this->internalPath($path);
         foreach ($this->getExcludedPrefixes() as $prefix) {
-            if (str_starts_with($path, $prefix)) {
+            if (str_starts_with($path, $prefix) || str_starts_with($route, $prefix)) {
                 return false;
             }
+        }
+        if ($this->isSecretPath($path)) {
+            return false;
         }
 
         $excludePaths = $this->settings->get('analytics_exclude_paths', '') ?? '';
@@ -109,14 +116,13 @@ final class PageviewMiddleware implements MiddlewareInterface
             $sessionUser = $_SESSION['user_id'] ?? null;
             if ($sessionUser !== null) {
                 try {
-                    $row = $this->db->fetchOne(
+                    $roles = $this->db->fetchFirstColumn(
                         'SELECT r.slug FROM ' . VL_DB_PREFIX . 'user_roles ur'
                         . ' JOIN ' . VL_DB_PREFIX . 'roles r ON r.id = ur.role_id'
-                        . ' WHERE ur.user_id = ? LIMIT 1',
+                        . ' WHERE ur.user_id = ?',
                         [$sessionUser],
                     );
-                    $role = is_array($row) ? ($row['slug'] ?? null) : null;
-                    if ($role === 'admin' || $role === 'super_admin') {
+                    if (array_intersect($roles, ['admin', 'super_admin']) !== []) {
                         return false;
                     }
                 } catch (\Throwable) {
@@ -141,12 +147,90 @@ final class PageviewMiddleware implements MiddlewareInterface
         return $this->excludedPrefixes = array_values(array_filter(array_map('strval', $prefixes)));
     }
 
+    /**
+     * The visitor-facing path without the APP_URL subdirectory and the
+     * /{locale} segment, plus that locale ('' when there is none).
+     *
+     * @return array{0: string, 1: string}
+     */
+    private function internalPath(string $path): array
+    {
+        $base = __app_base_path();
+        if ($base !== '' && ($path === $base || str_starts_with($path, $base . '/'))) {
+            $path = substr($path, strlen($base));
+        }
+
+        $locale = '';
+        if ($this->settings->get('multi_language_content', '0') === '1') {
+            $segments  = explode('/', ltrim($path, '/'), 2);
+            $first     = strtolower($segments[0]);
+            $languages = array_map(
+                static fn (string $code): string => strtolower(trim($code)),
+                explode(',', (string) $this->settings->get('content_languages', '')),
+            );
+            if ($first !== '' && in_array($first, $languages, true)) {
+                $locale = $first;
+                $path   = '/' . ($segments[1] ?? '');
+            }
+        }
+
+        return [$path === '' ? '/' : $path, $locale];
+    }
+
+    /**
+     * Paths that carry a credential as a segment (password reset, payment
+     * link, newsletter token). Whoever may read the statistics must not be
+     * able to replay them.
+     */
+    private function isSecretPath(string $path): bool
+    {
+        [$route, $locale] = $this->internalPath($path);
+
+        $prefixes = ['/pay', '/newsletter', '/auth/sso', '/downloads'];
+        foreach (['reset_password', 'verify_email'] as $type) {
+            $prefixes[] = $this->routePrefix($type, $locale);
+            $prefixes[] = $this->routePrefix($type, '');
+        }
+
+        foreach ($prefixes as $prefix) {
+            if (str_starts_with($route, $prefix . '/')) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** Public prefix of a routing type in the given language, e.g. "/blog". */
+    private function routePrefix(string $type, string $locale): string
+    {
+        $key       = RoutingPrefixTypes::settingKey($type);
+        $localized = $locale !== '' ? trim((string) $this->settings->get($key . '_' . $locale, ''), '/') : '';
+        if ($localized !== '') {
+            return '/' . $localized;
+        }
+
+        $default = RoutingPrefixTypes::DEFAULT_PREFIXES[$type];
+
+        return '/' . trim((string) $this->settings->get($key, $default), '/');
+    }
+
+    /** Masks the values of query parameters that act as credentials. */
+    private function redactUrl(string $url): string
+    {
+        return (string) preg_replace(
+            '/([?&](?:[a-z0-9]+[_-])*(?:token|key|code|state|secret|signature|sig|password|email)=)[^&#]+/i',
+            '$1***',
+            $url,
+        );
+    }
+
     private function track(ServerRequestInterface $request, ResponseInterface $response): void
     {
         $uri     = $request->getUri();
         $path    = $uri->getPath();
         $query   = $uri->getQuery();
-        $pageUrl = $path . ($query !== '' ? '?' . $query : '');
+        $pageUrl = $this->redactUrl($path . ($query !== '' ? '?' . $query : ''));
 
         [$utmSource, $utmMedium, $utmCampaign, $utmTerm, $utmContent] = $this->extractUtm($request);
 
@@ -166,6 +250,9 @@ final class PageviewMiddleware implements MiddlewareInterface
             if ($parsed !== false && !empty($parsed['host'])) {
                 $siteHost       = $uri->getHost();
                 $referrerDomain = $parsed['host'] !== $siteHost ? $parsed['host'] : 'direct';
+                if ($parsed['host'] === $siteHost && $this->isSecretPath($parsed['path'] ?? '/')) {
+                    $referrer = null;
+                }
             }
         }
         if ($referrerDomain === null) {
@@ -207,7 +294,7 @@ final class PageviewMiddleware implements MiddlewareInterface
             $pageUrl,
             $visitorId,
             $pageTitle,
-            $referrer,
+            $referrer !== null ? $this->redactUrl($referrer) : null,
             $referrerDomain,
             $geo['country'] ?? null,
             $geo['city']    ?? null,
@@ -225,7 +312,10 @@ final class PageviewMiddleware implements MiddlewareInterface
 
         $this->pageviews->save($pageview);
 
-        $this->incrementContentCounter($path, $visitorId);
+        // Misses and redirects have no content whose counter could move.
+        if ($statusCode === 200) {
+            $this->incrementContentCounter($path, $visitorId);
+        }
     }
 
     /**
@@ -279,15 +369,22 @@ final class PageviewMiddleware implements MiddlewareInterface
     {
         $p = VL_DB_PREFIX;
 
+        [$path, $locale] = $this->internalPath($path);
+
+        // Every counted URL is {prefix}/{slug}; the home page and top-level
+        // pages need no lookup at all.
+        if (!str_contains(trim($path, '/'), '/')) {
+            return;
+        }
+
         // Blog posts
-        $rawBlog    = (string) $this->settings->get('routing_blog_prefix', '/blog');
-        $blogPrefix = '/' . ltrim($rawBlog, '/') . '/';
+        $blogPrefix = $this->routePrefix('blog', $locale) . '/';
         if (str_starts_with($path, $blogPrefix)) {
             $slug = strtok(substr($path, strlen($blogPrefix)), '/');
             if ($slug !== false && $slug !== '' && $this->markViewed($visitorId, $slug)) {
                 $this->db->executeStatement(
                     "UPDATE {$p}posts SET view_count = view_count + 1"
-                    . " WHERE slug = ? AND status = 'published'",
+                    . " WHERE slug = ? AND status = 'published' AND content_type = 'post'",
                     [$slug],
                 );
             }
@@ -295,8 +392,7 @@ final class PageviewMiddleware implements MiddlewareInterface
         }
 
         // Shop products
-        $rawShop    = (string) $this->settings->get('routing_shop_prefix', '/shop');
-        $shopPrefix = '/' . ltrim($rawShop, '/') . '/';
+        $shopPrefix = $this->routePrefix('shop', $locale) . '/';
         if (str_starts_with($path, $shopPrefix)) {
             $slug = strtok(substr($path, strlen($shopPrefix)), '/');
             if ($slug !== false && $slug !== '' && $this->markViewed($visitorId, $slug)) {

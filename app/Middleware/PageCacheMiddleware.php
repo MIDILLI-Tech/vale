@@ -10,6 +10,7 @@ use Psr\Http\Server\MiddlewareInterface;
 use Psr\Http\Server\RequestHandlerInterface;
 use Slim\Psr7\Response;
 use ValeApp\Application\Consent\ConsentService;
+use ValeApp\Domain\Content\RoutingPrefixTypes;
 use ValeApp\Infrastructure\Cache\PageCache;
 use ValeApp\Infrastructure\Persistence\DbalSettingsRepository;
 use ValeApp\Infrastructure\Translation\Translator;
@@ -23,6 +24,12 @@ use ValeApp\Infrastructure\Translation\Translator;
  */
 final class PageCacheMiddleware implements MiddlewareInterface
 {
+    /** Stands in for the per-session CSRF token inside stored pages. */
+    private const CSRF_PLACEHOLDER = '%%VL_PAGE_CACHE_CSRF%%';
+
+    /** Session key CsrfManager keeps its token under. */
+    private const CSRF_SESSION_KEY = '_csrf_tokens';
+
     /** @var list<string>|null */
     private ?array $exclusionPatterns = null;
 
@@ -49,12 +56,18 @@ final class PageCacheMiddleware implements MiddlewareInterface
         // Never serve or store cached pages for authenticated visitors:
         // personalized output (user identity, cart badge) must not leak
         // into responses shared with other visitors of the same role.
-        if ($this->hasAuthenticatedUser()) {
+        if ($this->hasAuthenticatedUser() || $this->hasPersonalizedSession()) {
             return $this->markSkip($handler->handle($request));
         }
 
         // Skip cache for dynamic, prefix-configurable areas
-        if ($this->isExcludedPath(parse_url($url, PHP_URL_PATH) ?? '/')) {
+        if ($this->isExcludedPath($this->pathWithoutBase($request->getUri()->getPath()))) {
+            return $this->markSkip($handler->handle($request));
+        }
+
+        // Free-text searches are practically unique: storing each term would only
+        // let visitors fill the disk with pages nobody requests again.
+        if (isset($request->getQueryParams()['search'])) {
             return $this->markSkip($handler->handle($request));
         }
 
@@ -69,9 +82,9 @@ final class PageCacheMiddleware implements MiddlewareInterface
 
         // Include the resolved locale in the cache key so that pages cached
         // under one locale (e.g. / -> en) are not served for another (e.g. /tr/).
-        if ($locale !== '') {
-            $url .= '?_locale=' . $locale;
-        }
+        // It travels next to the URL, never inside its query string, so a visitor
+        // cannot forge another locale's entry with ?_locale=...
+        $variant = 'guest|locale=' . (is_string($locale) ? $locale : '');
 
         // Consent-gated markup differs per visitor, so the key carries the
         // consent variant (policy version + decision + accepted categories).
@@ -83,13 +96,15 @@ final class PageCacheMiddleware implements MiddlewareInterface
             // A GPC visitor receives a different page (no marketing), so the
             // signal belongs in the cache key too.
             $gpc     = $this->globalPrivacyControl();
-            $variant = $this->consent->cacheVariant(is_string($rawConsent) ? $rawConsent : null, $gpc);
-            $url .= (str_contains($url, '?') ? '&' : '?')
-                . '_consent=' . substr(hash('sha256', $variant), 0, 12);
+            $consent = $this->consent->cacheVariant(is_string($rawConsent) ? $rawConsent : null, $gpc);
+            $variant .= '|consent=' . $consent;
         }
 
         // Try to serve from cache
-        $cached = $this->cache->get($url, 'guest');
+        $cached = $this->cache->get($url, $variant);
+        if ($cached !== null) {
+            $cached = $this->injectCsrfToken($cached);
+        }
         if ($cached !== null) {
             $response = new Response(200);
             $response->getBody()->write($cached);
@@ -105,8 +120,8 @@ final class PageCacheMiddleware implements MiddlewareInterface
         // Cache successful HTML responses (skip if page has dynamic shortcodes)
         if ($response->getStatusCode() === 200 && $this->isHtmlResponse($response)) {
             $body = (string) $response->getBody();
-            if ($body !== '' && !str_contains($body, 'vl-embedded-form') && !str_contains($body, 'vl-newsletter-form')) {
-                $this->cache->put($url, $body, 'guest');
+            if ($this->isShareable($body)) {
+                $this->cache->put($url, $this->maskCsrfToken($body), $variant);
             }
         }
 
@@ -116,6 +131,77 @@ final class PageCacheMiddleware implements MiddlewareInterface
     private function hasAuthenticatedUser(): bool
     {
         return session_status() === PHP_SESSION_ACTIVE && !empty($_SESSION['user_id']);
+    }
+
+    /**
+     * Guests carry state that is rendered into the page as well: the cart
+     * badge, the selected currency (every price) and a theme preview.
+     */
+    private function hasPersonalizedSession(): bool
+    {
+        if (session_status() !== PHP_SESSION_ACTIVE) {
+            return false;
+        }
+
+        return !empty($_SESSION['cart'])
+            || !empty($_SESSION['selected_currency'])
+            || !empty($_SESSION['preview_theme']);
+    }
+
+    /**
+     * Embedded forms and the math captcha keep their expected answer in the
+     * session of the visitor they were rendered for.
+     */
+    private function isShareable(string $body): bool
+    {
+        return $body !== ''
+            && !str_contains($body, 'vl-embedded-form')
+            && !str_contains($body, 'vl-newsletter-form')
+            && !str_contains($body, 'name="captcha_answer"');
+    }
+
+    /** Never store the first visitor's CSRF token in a page everybody receives. */
+    private function maskCsrfToken(string $body): string
+    {
+        $token = $_SESSION[self::CSRF_SESSION_KEY] ?? null;
+
+        return is_string($token) && $token !== ''
+            ? str_replace($token, self::CSRF_PLACEHOLDER, $body)
+            : $body;
+    }
+
+    /**
+     * Give the visitor a token of their own session, or null when the page
+     * needs one and no session is available (the page is then rendered).
+     */
+    private function injectCsrfToken(string $html): ?string
+    {
+        if (!str_contains($html, self::CSRF_PLACEHOLDER)) {
+            return $html;
+        }
+
+        if (session_status() !== PHP_SESSION_ACTIVE) {
+            return null;
+        }
+
+        $token = $_SESSION[self::CSRF_SESSION_KEY] ?? null;
+        if (!is_string($token) || $token === '') {
+            $token                            = bin2hex(random_bytes(32));
+            $_SESSION[self::CSRF_SESSION_KEY] = $token;
+        }
+
+        return str_replace(self::CSRF_PLACEHOLDER, $token, $html);
+    }
+
+    /** Patterns are root-relative; on a '/vale' install the URI is not. */
+    private function pathWithoutBase(string $path): string
+    {
+        $base = __app_base_path();
+        if ($base !== '' && ($path === $base || str_starts_with($path, $base . '/'))) {
+            $path = substr($path, strlen($base));
+        }
+
+        return $path === '' ? '/' : $path;
     }
 
     private function markSkip(ResponseInterface $response): ResponseInterface
@@ -155,6 +241,11 @@ final class PageCacheMiddleware implements MiddlewareInterface
             // and must never be stored as a shared page.
             '/consent',
             '/consent/*',
+            // Token links change state on GET: a stored "unsubscribed" page
+            // would answer the next click without unsubscribing anybody.
+            '/newsletter/*',
+            '/downloads/*',
+            '/auth/*',
         ];
 
         try {
@@ -169,7 +260,7 @@ final class PageCacheMiddleware implements MiddlewareInterface
             }
 
             foreach ($prefixTypes as $type) {
-                $default   = '/' . $type;
+                $default   = RoutingPrefixTypes::DEFAULT_PREFIXES[$type];
                 $globalKey = 'routing_' . $type . '_prefix';
                 $keys      = [$globalKey];
 

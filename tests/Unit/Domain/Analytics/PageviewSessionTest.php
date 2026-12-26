@@ -25,6 +25,7 @@ final class PageviewSessionTest extends TestCase
         ];
 
         $db->method('fetchAllAssociative')->willReturn($rows);
+        $db->method('iterateAssociative')->willReturnCallback(static fn (): \ArrayIterator => new \ArrayIterator($rows));
 
         $repo    = new DbalPageviewRepository($db);
         $metrics = $repo->getSessionMetrics(7);
@@ -48,6 +49,7 @@ final class PageviewSessionTest extends TestCase
         ];
 
         $db->method('fetchAllAssociative')->willReturn($rows);
+        $db->method('iterateAssociative')->willReturnCallback(static fn (): \ArrayIterator => new \ArrayIterator($rows));
 
         $repo = new DbalPageviewRepository($db);
 
@@ -90,6 +92,7 @@ final class PageviewSessionTest extends TestCase
         ];
 
         $db->method('fetchAllAssociative')->willReturn($rows);
+        $db->method('iterateAssociative')->willReturnCallback(static fn (): \ArrayIterator => new \ArrayIterator($rows));
 
         $repo      = new DbalPageviewRepository($db);
         $durations = $repo->avgDurationByPath(7);

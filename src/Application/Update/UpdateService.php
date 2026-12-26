@@ -333,6 +333,7 @@ final class UpdateService
         }
 
         $backupDir = null;
+        $tmpDir    = null;
 
         try {
             // 3. Verify signature ──────────────────────────────────────
@@ -356,8 +357,11 @@ final class UpdateService
             if ($opened !== true) {
                 throw new \RuntimeException("Cannot open ZIP (error code {$opened}): {$zipPath}");
             }
-            $zip->extractTo($tmpDir);
+            $extracted = $zip->extractTo($tmpDir);
             $zip->close();
+            if (!$extracted) {
+                throw new \RuntimeException("Cannot extract ZIP: {$zipPath}");
+            }
             $result->extractedTo = $tmpDir;
 
             // 6. Find the actual root inside the ZIP ───────────────────
@@ -395,12 +399,19 @@ final class UpdateService
                 try {
                     $this->logger->info('[Update] Attempting automatic rollback…');
                     $this->backupService->rollback($backupDir);
+                    // Views and container were possibly compiled from the new files.
+                    $this->clearAllCaches();
                     $this->logger->info('[Update] Rollback completed');
                     $result->rolledBack = true;
                 } catch (\Throwable $rollbackEx) {
                     $this->logger->error('[Update] Rollback also failed: ' . $rollbackEx->getMessage());
                 }
             }
+
+            if ($tmpDir !== null) {
+                $this->rmdirRecursive($tmpDir);
+            }
+            @unlink($zipPath);
 
             // Deactivate maintenance mode before re-throwing
             if ($this->maintenanceMode !== null) {
@@ -465,6 +476,9 @@ final class UpdateService
     /**
      * Run pending Phinx migrations programmatically.
      * Returns the console output as a string.
+     *
+     * @throws \RuntimeException when a migration fails, so that the caller rolls
+     *                           back instead of running new code on an old schema.
      */
     public function runMigrations(): string
     {
@@ -476,12 +490,18 @@ final class UpdateService
                 '--configuration' => $this->rootDir . '/phinx.php',
                 '--environment'   => 'default',
             ]);
-            $output = new \Symfony\Component\Console\Output\BufferedOutput();
-            $app->run($input, $output);
-            return $output->fetch();
+            $output   = new \Symfony\Component\Console\Output\BufferedOutput();
+            $exitCode = $app->run($input, $output);
+            $log      = $output->fetch();
         } catch (\Throwable $e) {
-            return 'Migration error: ' . $e->getMessage();
+            throw new \RuntimeException('Migration error: ' . $e->getMessage(), 0, $e);
         }
+
+        if ($exitCode !== 0) {
+            throw new \RuntimeException('Migration error: ' . trim($log));
+        }
+
+        return $log;
     }
 
     // ── Private helpers ────────────────────────────────────────────────────
@@ -583,7 +603,9 @@ final class UpdateService
                 if (!is_dir($dir)) {
                     mkdir($dir, 0755, true);
                 }
-                copy($file->getPathname(), $target);
+                if (!copy($file->getPathname(), $target)) {
+                    throw new \RuntimeException("Cannot write file: {$rel}");
+                }
                 $count++;
             }
         }

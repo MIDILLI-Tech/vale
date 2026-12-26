@@ -1959,7 +1959,7 @@
           "status": { "type": "string", "enum": ["pending", "active", "confirmed", "unsubscribed"] },
           "tier": { "type": ["string", "null"] },
           "tags": { "type": "array", "items": { "type": "string" } },
-          "token": { "type": ["string", "null"], "description": "Confirmation/unsubscribe token." },
+          "token": { "type": ["string", "null"], "description": "Confirmation/unsubscribe token; `null` unless the API token holds `write:subscribers`." },
           "source_form_id": { "type": ["integer", "null"] },
           "user_id": { "type": ["integer", "null"] },
           "subscribed_at": { "type": ["string", "null"], "format": "date-time" },

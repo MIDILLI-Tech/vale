@@ -16,6 +16,8 @@ use ValeApp\Infrastructure\Persistence\DbalSettingsRepository;
  */
 final class PHPMailerAdapter implements MailInterface
 {
+    use MailDeliveryTrait;
+
     private string $fromAddress;
     private string $fromName;
 
@@ -70,15 +72,18 @@ final class PHPMailerAdapter implements MailInterface
             $mailer->SMTPKeepAlive = true;
         }
 
+        $defaultFrom = $this->fromAddress;
+        $defaultName = $this->fromName;
+
         try {
-            foreach ($messages as $message) {
+            $this->sendEach($messages, static function (MailMessage $message) use ($mailer, $defaultFrom, $defaultName): void {
                 $mailer->clearAddresses();
                 $mailer->clearCustomHeaders();
                 $mailer->clearAttachments();
                 $mailer->clearReplyTos();
 
-                $from = $message->fromAddress ?? $this->fromAddress;
-                $name = $message->fromName    ?? $this->fromName;
+                $from = $message->fromAddress ?? $defaultFrom;
+                $name = $message->fromName    ?? $defaultName;
                 $mailer->setFrom($from, $name);
 
                 if ($message->replyTo !== null) {
@@ -95,16 +100,22 @@ final class PHPMailerAdapter implements MailInterface
                 $mailer->Subject = $message->subject;
                 $mailer->Body    = $message->htmlBody;
 
-                if ($message->textBody !== '') {
-                    $mailer->AltBody = $message->textBody;
-                }
+                // Always assigned: the mailer is reused, so a message without a
+                // text part would otherwise carry the previous recipient's text.
+                $mailer->AltBody = $message->textBody;
 
                 foreach ($message->attachments as $att) {
                     $mailer->addStringAttachment($att['content'], $att['name'], 'base64', $att['mime']);
                 }
 
-                $mailer->send();
-            }
+                try {
+                    $mailer->send();
+                } catch (\Throwable $e) {
+                    // Do not reuse a connection that is stuck mid-transaction.
+                    $mailer->smtpClose();
+                    throw $e;
+                }
+            });
         } finally {
             if ($mailer->SMTPKeepAlive) {
                 $mailer->smtpClose();

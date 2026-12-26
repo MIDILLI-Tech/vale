@@ -27,6 +27,15 @@ class DbalSettingsRepository implements SettingsRepositoryInterface
     private bool $loaded = false;
 
     /**
+     * Keys known to have no row. Most lookups are for settings that were never
+     * saved (localized prefixes, feature defaults) and would otherwise run one
+     * query per call.
+     *
+     * @var array<string, true>
+     */
+    private array $missing = [];
+
+    /**
          * Settings keys that should be encrypted in database.
          *
          * These are API secrets, webhook secrets, API keys, SMTP passwords, and other credentials
@@ -115,6 +124,10 @@ class DbalSettingsRepository implements SettingsRepositoryInterface
             return $this->cache[$key];
         }
 
+        if (isset($this->missing[$key])) {
+            return $default;
+        }
+
         // Key not in autoloaded set — fetch individually
         try {
             $val = $this->db->fetchOne(
@@ -123,10 +136,11 @@ class DbalSettingsRepository implements SettingsRepositoryInterface
                 [ParameterType::STRING],
             );
         } catch (\Exception) {
-            $val = false;
+            return $default;
         }
 
         if ($val === false) {
+            $this->missing[$key] = true;
             return $default;
         }
 
@@ -270,6 +284,7 @@ class DbalSettingsRepository implements SettingsRepositoryInterface
         }
 
         $this->cache[$key] = $value;
+        unset($this->missing[$key]);
     }
 
     /**

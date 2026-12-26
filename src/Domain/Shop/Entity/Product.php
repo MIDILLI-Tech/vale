@@ -619,7 +619,8 @@ class Product extends BaseEntity
     }
     public function isSaleActive(?\DateTimeImmutable $now = null): bool
     {
-        if ($this->salePrice === null) {
+        // 0 means "no sale" on every listing; it must not make the cart free.
+        if ($this->salePrice === null || $this->salePrice <= 0.0) {
             return false;
         }
         $now ??= new \DateTimeImmutable();

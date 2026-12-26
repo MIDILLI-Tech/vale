@@ -93,12 +93,15 @@ final class DbalFormRepository implements FormRepositoryInterface
 
     public function saveSubmission(FormSubmission $submission): FormSubmission
     {
-        $data = [
+        $userAgent = $submission->getUserAgent();
+        $data      = [
             'form_id'         => $submission->getFormId(),
-            'data'            => json_encode($submission->getData()),
+            // Invalid UTF-8 would turn the whole submission into an empty value.
+            'data'            => json_encode($submission->getData(), JSON_INVALID_UTF8_SUBSTITUTE),
             'submitter_email' => $this->normalizeSubmitterEmail($submission->getData()['email'] ?? null),
             'ip_address'      => $submission->getIpAddress(),
-            'user_agent'      => $submission->getUserAgent(),
+            // Client-controlled and longer than the column on some in-app browsers.
+            'user_agent'      => $userAgent !== null ? mb_substr(mb_scrub($userAgent, 'UTF-8'), 0, 500) : null,
             'is_read'         => $submission->isRead() ? 1 : 0,
             'created_at'      => (new \DateTimeImmutable())->format('Y-m-d H:i:s'),
         ];
@@ -126,7 +129,7 @@ final class DbalFormRepository implements FormRepositoryInterface
         if (!is_string($value)) {
             return null;
         }
-        $email = mb_strtolower(trim($value));
+        $email = mb_substr(mb_strtolower(trim($value)), 0, 255);
         return $email !== '' ? $email : null;
     }
 

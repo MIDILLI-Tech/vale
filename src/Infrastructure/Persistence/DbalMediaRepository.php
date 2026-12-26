@@ -234,9 +234,9 @@ final class DbalMediaRepository implements MediaRepositoryInterface
                 $parts  = [];
                 $params = [];
                 foreach ($paths as $sp) {
-                    $like = '%' . $sp . '%';
+                    $like = LikePattern::contains($sp);
                     foreach ($cols as $col) {
-                        $parts[]  = "LOWER($col) LIKE LOWER(?)";
+                        $parts[]  = "LOWER($col) LIKE LOWER(?)" . LikePattern::ESCAPE;
                         $params[] = $like;
                     }
                 }
@@ -245,7 +245,7 @@ final class DbalMediaRepository implements MediaRepositoryInterface
 
             foreach (
                 [
-                    [$prefix . 'posts', ['body']],
+                    [$prefix . 'posts', ['body', 'excerpt']],
                     [$prefix . 'products', ['description', 'short_description']],
                     [$prefix . 'newsletter_campaigns', ['body_html', 'body_html_b']],
                     [$prefix . 'automation_steps', ['body_html', 'body_html_b']],
@@ -259,6 +259,19 @@ final class DbalMediaRepository implements MediaRepositoryInterface
                     $sqlParams
                 );
                 if ($usedInContent > 0) {
+                    continue 2;
+                }
+            }
+
+            // Site logo, theme options and custom fields hold a media id or a
+            // URL, the latter possibly JSON-encoded with escaped slashes.
+            $rawPaths = [...$searchPaths, ...array_map(static fn (string $p): string => str_replace('/', '\\/', $p), $searchPaths)];
+            foreach (['post_meta' => 'meta_value', 'settings' => 'value'] as $table => $col) {
+                [$sqlCols, $sqlParams] = $buildMultiLike([$col], array_values(array_unique($rawPaths)));
+                if ((int) $this->db->fetchOne(
+                    "SELECT COUNT(*) FROM {$prefix}{$table} WHERE {$col} = ? OR {$sqlCols}",
+                    [(string) $id, ...$sqlParams],
+                ) > 0) {
                     continue 2;
                 }
             }
@@ -342,13 +355,13 @@ final class DbalMediaRepository implements MediaRepositoryInterface
         }
 
         if (!empty($filters['search'])) {
-            $clauses[] = '(LOWER(original_name) LIKE LOWER(?)'
-                . ' OR LOWER(title) LIKE LOWER(?)'
-                . ' OR LOWER(alt_text) LIKE LOWER(?)'
-                . ' OR LOWER(description) LIKE LOWER(?)'
-                . ' OR LOWER(alt_text_i18n) LIKE LOWER(?)'
-                . ' OR LOWER(description_i18n) LIKE LOWER(?))';
-            $term      = '%' . $filters['search'] . '%';
+            $clauses[] = '(LOWER(original_name) LIKE LOWER(?)' . LikePattern::ESCAPE
+                . ' OR LOWER(title) LIKE LOWER(?)' . LikePattern::ESCAPE
+                . ' OR LOWER(alt_text) LIKE LOWER(?)' . LikePattern::ESCAPE
+                . ' OR LOWER(description) LIKE LOWER(?)' . LikePattern::ESCAPE
+                . ' OR LOWER(alt_text_i18n) LIKE LOWER(?)' . LikePattern::ESCAPE
+                . ' OR LOWER(description_i18n) LIKE LOWER(?)' . LikePattern::ESCAPE . ')';
+            $term      = LikePattern::contains((string) $filters['search']);
             $params[]  = $term;
             $params[]  = $term;
             $params[]  = $term;

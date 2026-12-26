@@ -40,6 +40,7 @@ use ValeApp\App\Controllers\Api\HealthController;
 use ValeApp\App\Controllers\Api\OrderApiController;
 use ValeApp\App\Controllers\CronController;
 use ValeApp\App\Controllers\Front\AccountController;
+use ValeApp\App\Controllers\Front\AuthController;
 use ValeApp\App\Controllers\Front\CheckoutController;
 use ValeApp\App\Controllers\Front\ConsentController;
 use ValeApp\App\Controllers\Front\CurrencyController;
@@ -407,6 +408,12 @@ return [
         );
     }),
 
+    // Coupon codes, votes and order submissions: roomier than the form limit
+    // so shoppers can correct a mistake, tight enough to stop code guessing.
+    'rate_limit.shop' => factory(function ($c) {
+        return new RateLimitMiddleware($c->get(RateLimiter::class), 'shop', 15);
+    }),
+
     'rate_limit.api' => factory(function ($c) {
         $cfg = $c->get('config.auth');
         return new RateLimitMiddleware(
@@ -601,7 +608,6 @@ return [
         $env->addGlobal('giscus_mapping', $settings->get('giscus_mapping', 'pathname'));
         // Empty means "let the active theme decide" (core → light, dark themes → dark).
         $env->addGlobal('giscus_theme', $settings->get('giscus_theme', ''));
-        $env->addGlobal('facebook_app_id', $settings->get('facebook_app_id', ''));
         $env->addGlobal('multi_language_content', $settings->get('multi_language_content', '0'));
         $env->addGlobal('content_languages', $settings->get('content_languages', ''));
 
@@ -2195,6 +2201,8 @@ return [
         ->constructorParameter('pageCache', get(PageCache::class)),
     MenuController::class         => autowire()
         ->constructorParameter('pageCache', get(PageCache::class)),
+    AuthController::class         => autowire()
+        ->constructorParameter('rateLimiter', get(RateLimiter::class)),
     AccountController::class      => autowire()
         ->constructorParameter('orders', get(OrderRepositoryInterface::class))
         ->constructorParameter('orderLogs', get(OrderLogRepositoryInterface::class))

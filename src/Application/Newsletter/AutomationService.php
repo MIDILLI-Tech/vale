@@ -43,6 +43,11 @@ final class AutomationService
         $this->automations->recordClick($token);
     }
 
+    public function isUnknownTrackingToken(string $token): bool
+    {
+        return $this->automations->isUnknownTrackingToken($token);
+    }
+
     /**
      * Enroll a newly confirmed subscriber into all matching active sequences.
      */
@@ -159,9 +164,15 @@ final class AutomationService
     {
         $enrollments = $this->automations->findDueEnrollments($limit);
         $processed   = 0;
+        $stepsById   = [];
+        $sequences   = [];
 
         foreach ($enrollments as $enrollment) {
             $subscriber = $this->subscribers->findById($enrollment->getSubscriberId());
+            if ($subscriber !== null && $subscriber->getStatus() === 'pending') {
+                // Waiting for the double opt-in: keep the enrollment for later.
+                continue;
+            }
             if ($subscriber === null || !$subscriber->isActive()) {
                 // Subscriber gone or unsubscribed — cancel
                 $enrollment->cancel();
@@ -169,7 +180,8 @@ final class AutomationService
                 continue;
             }
 
-            $steps = $this->automations->findStepsBySequenceId($enrollment->getSequenceId());
+            $sequenceId = $enrollment->getSequenceId();
+            $steps      = $stepsById[$sequenceId] ??= $this->automations->findStepsBySequenceId($sequenceId);
             if (empty($steps)) {
                 $enrollment->complete();
                 $this->automations->updateEnrollment($enrollment);
@@ -186,7 +198,10 @@ final class AutomationService
 
             $step = $steps[$currentStepIndex];
 
-            $sequence      = $this->automations->findSequenceById($enrollment->getSequenceId());
+            if (!array_key_exists($sequenceId, $sequences)) {
+                $sequences[$sequenceId] = $this->automations->findSequenceById($sequenceId);
+            }
+            $sequence      = $sequences[$sequenceId];
             $openTracking  = $sequence?->hasOpenTracking()  ?? true;
             $clickTracking = $sequence?->hasClickTracking() ?? true;
 
@@ -281,6 +296,10 @@ final class AutomationService
                 }
             }
 
+            if ($this->automations->isEnrollmentClaimedElsewhere($enrollment, new \DateTimeImmutable('+1 hour'))) {
+                continue;
+            }
+
             // Decide variation
             $variation = 'A';
             if ($step->isAbTestEnabled()) {
@@ -326,20 +345,12 @@ final class AutomationService
                     'enrollment_id' => $enrollment->getId(),
                     'error'         => $e->getMessage(),
                 ]);
-                // Don't advance — retry next run
+                // Don't advance — the claim above already scheduled the retry
                 continue;
             }
 
-            // Increment counters
-            $field = ($variation === 'B') ? 'opens_count_b' : 'opens_count'; // Note: Automation doesn't typically have tracking tokens like campaigns yet, but we'll increment send count conceptually or actual open if we add tracking
-            // For now, let's just use the fields in the DB for "sent" count if we want, or wait for tracking implementation.
-            // Actually, the schema I made has opens_count and clicks_count.
-            // In processDue, we are SENDING. We should increment "sends" if we had that, but let's assume tracking will happen via recordOpen/Click later.
-            // Wait, the recordOpen/Click in CampaignRepository uses tracking tokens.
-            // Automation steps in this project don't seem to have tracking tokens in recipients table (because they use enrollments table).
-
             // Advance or complete
-            $this->advanceOrComplete($enrollment, $steps, $currentStepIndex);
+            $this->advanceOrComplete($enrollment, $steps, $currentStepIndex, true);
 
             $this->automations->updateEnrollment($enrollment);
             $processed++;
@@ -350,13 +361,17 @@ final class AutomationService
 
     // ── Private helpers ───────────────────────────────────────────
 
-    private function advanceOrComplete(AutomationEnrollment $enrollment, array $steps, int $currentStepIndex): void
-    {
+    private function advanceOrComplete(
+        AutomationEnrollment $enrollment,
+        array $steps,
+        int $currentStepIndex,
+        bool $sent = false,
+    ): void {
         $nextStepIndex = $currentStepIndex + 1;
         if (isset($steps[$nextStepIndex])) {
             $enrollment->advance($steps[$nextStepIndex]);
         } else {
-            $enrollment->complete();
+            $enrollment->complete($sent ? $nextStepIndex : null);
         }
     }
 
@@ -396,12 +411,16 @@ final class AutomationService
 
     private function personaliseSubject(string $subject, Subscriber $subscriber): string
     {
-        $name = $subscriber->getName() ?? 'Valued Customer';
-        return str_replace(
-            ['[email]', '[subscriber_name]'],
-            [$subscriber->getEmail(), $name],
+        return preg_replace_callback(
+            '/\[email\]|\[subscriber_name(?:\|([^\]]*))?\]/',
+            static function (array $m) use ($subscriber): string {
+                if ($m[0] === '[email]') {
+                    return $subscriber->getEmail();
+                }
+                return trim((string) $subscriber->getName()) ?: (trim($m[1] ?? '') ?: 'Valued Customer');
+            },
             $subject
-        );
+        ) ?? $subject;
     }
 
     private function wrapLinksForTracking(string $html, string $trackClickBase, string $unsubUrl): string
@@ -412,8 +431,7 @@ final class AutomationService
                 if (str_starts_with($m[1], $unsubUrl)) {
                     return $m[0];
                 }
-                $encoded = urlencode($m[1]);
-                return 'href="' . $trackClickBase . '?url=' . $encoded . '"';
+                return 'href="' . ClickSignature::trackedHref($trackClickBase, $m[1]) . '"';
             },
             $html
         ) ?? $html;

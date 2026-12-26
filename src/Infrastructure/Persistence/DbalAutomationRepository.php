@@ -152,11 +152,10 @@ final class DbalAutomationRepository implements AutomationRepositoryInterface
     {
         $now  = (new \DateTimeImmutable())->format('Y-m-d H:i:s');
         $rows = $this->db->fetchAllAssociative(
-            'SELECT e.* FROM ' . VL_DB_PREFIX . 'automation_enrollments' . ' e'
-            . ' WHERE e.status = ? AND e.next_send_at <= ?'
+            'SELECT e.* ' . self::dueEnrollmentsFrom()
             . ' ORDER BY e.next_send_at ASC LIMIT ?',
-            ['active', $now, $limit],
-            [ParameterType::STRING, ParameterType::STRING, ParameterType::INTEGER]
+            ['active', $now, 'pending', $limit],
+            [ParameterType::STRING, ParameterType::STRING, ParameterType::STRING, ParameterType::INTEGER]
         );
         return array_map(fn (array $r) => AutomationEnrollment::fromRow($r), $rows);
     }
@@ -165,10 +164,47 @@ final class DbalAutomationRepository implements AutomationRepositoryInterface
     {
         $now = (new \DateTimeImmutable())->format('Y-m-d H:i:s');
         return (int) $this->db->fetchOne(
-            'SELECT COUNT(*) FROM ' . VL_DB_PREFIX . 'automation_enrollments' . ' WHERE status = ? AND next_send_at <= ?',
-            ['active', $now],
-            [ParameterType::STRING, ParameterType::STRING]
+            'SELECT COUNT(*) ' . self::dueEnrollmentsFrom(),
+            ['active', $now, 'pending'],
+            [ParameterType::STRING, ParameterType::STRING, ParameterType::STRING]
         );
+    }
+
+    /**
+     * Paused sequences do not send, and enrollments of subscribers who have
+     * not confirmed yet wait for the double opt-in. Rows without a subscriber
+     * stay in the result so processDue() can cancel them.
+     */
+    private static function dueEnrollmentsFrom(): string
+    {
+        return 'FROM ' . VL_DB_PREFIX . 'automation_enrollments' . ' e'
+            . ' JOIN ' . VL_DB_PREFIX . 'automation_sequences q ON q.id = e.sequence_id AND q.status = \'active\''
+            . ' LEFT JOIN ' . VL_DB_PREFIX . 'newsletter_subscribers s ON s.id = e.subscriber_id'
+            . ' WHERE e.status = ? AND e.next_send_at <= ? AND (s.id IS NULL OR s.status <> ?)';
+    }
+
+    public function isEnrollmentClaimedElsewhere(AutomationEnrollment $enrollment, \DateTimeImmutable $retryAt): bool
+    {
+        return $this->db->executeStatement(
+            'UPDATE ' . VL_DB_PREFIX . 'automation_enrollments SET next_send_at = ?'
+            . ' WHERE id = ? AND status = ? AND next_send_at = ?',
+            [
+                $retryAt->format('Y-m-d H:i:s'),
+                $enrollment->getId(),
+                'active',
+                $enrollment->getNextSendAt()?->format('Y-m-d H:i:s'),
+            ],
+            [ParameterType::STRING, ParameterType::INTEGER, ParameterType::STRING, ParameterType::STRING],
+        ) === 0;
+    }
+
+    public function isUnknownTrackingToken(string $trackingToken): bool
+    {
+        return $this->db->fetchOne(
+            'SELECT 1 FROM ' . VL_DB_PREFIX . 'automation_enrollments WHERE tracking_token = ?',
+            [$trackingToken],
+            [ParameterType::STRING],
+        ) === false;
     }
 
     public function updateEnrollment(AutomationEnrollment $enrollment): void

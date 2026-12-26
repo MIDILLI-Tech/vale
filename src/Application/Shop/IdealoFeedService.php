@@ -131,7 +131,7 @@ final class IdealoFeedService
         }
 
         $varPrice       = !empty($variant['price']) ? (float) $variant['price'] : $product->getPrice();
-        $varSalePrice   = !empty($variant['sale_price']) ? (float) $variant['sale_price'] : null;
+        $varSalePrice   = VariationPrice::isOnSale($variant) ? (float) $variant['sale_price'] : null;
         $effectivePrice = $varSalePrice ?? $varPrice;
 
         $varImageUrl = '';

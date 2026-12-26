@@ -402,18 +402,21 @@ final class PostController
         }
         $role                 = $request->getAttribute('user_role', $this->session->get('user_role', 'subscriber'));
 
-        if (!in_array($contentType, ['post', 'page'], true)) {
-            if ($role !== 'super_admin') {
-                $permissions = $request->getAttribute('user_permissions', $this->session->get('user_permissions', []));
-                if (!in_array("cpt.{$contentType}.create", $permissions, true)) {
-                    return $response->withStatus(403);
-                }
+        if ($role !== 'super_admin') {
+            $permissions = $request->getAttribute('user_permissions', $this->session->get('user_permissions', []));
+            $required    = match ($contentType) {
+                'post'  => 'posts.create',
+                'page'  => 'pages.create',
+                default => "cpt.{$contentType}.create",
+            };
+            if (!in_array($required, $permissions, true)) {
+                return $response->withStatus(403);
             }
         }
 
         if (in_array($body['status'] ?? 'draft', ['published', 'scheduled', 'unlisted'], true) && $role !== 'super_admin') {
             $permissions = $request->getAttribute('user_permissions', $this->session->get('user_permissions', []));
-            if (!in_array('posts.publish', $permissions, true)) {
+            if (!in_array('posts.publish', $permissions, true) && !in_array("cpt.{$contentType}.publish", $permissions, true)) {
                 return $response->withStatus(403);
             }
         }
@@ -546,6 +549,51 @@ final class PostController
         return $tags;
     }
 
+    /** @param string[] $permissions */
+    private function mayPublishCustomType(Post $post, string $role, array $permissions): bool
+    {
+        $type = $post->getContentType();
+
+        return !in_array($type, ['post', 'page'], true)
+            && ($role === 'super_admin' || in_array("cpt.{$type}.publish", $permissions, true));
+    }
+
+    private function mayRestoreRevision(Request $request, Post $post): bool
+    {
+        return $this->mayActOn($request, $post, 'edit');
+    }
+
+    /**
+     * Whether the signed-in user may create, edit or delete this very record.
+     * The route guard only knows that some content permission is present.
+     *
+     * @param 'create'|'edit'|'delete' $action
+     */
+    private function mayActOn(Request $request, Post $post, string $action): bool
+    {
+        if ($request->getAttribute('user_role', $this->session->get('user_role', 'subscriber')) === 'super_admin') {
+            return true;
+        }
+
+        $permissions = (array) $request->getAttribute('user_permissions', $this->session->get('user_permissions', []));
+        $contentType = $post->getContentType();
+        $isOwn       = $post->getAuthorId() === (int) $this->session->get('user_id');
+
+        if ($contentType === 'page') {
+            return in_array("pages.{$action}", $permissions, true);
+        }
+        if ($contentType !== 'post') {
+            return $isOwn || in_array("cpt.{$contentType}.{$action}", $permissions, true);
+        }
+
+        $editsOthers = in_array('posts.edit_others', $permissions, true);
+        if ($action === 'edit' && $editsOthers) {
+            return true;
+        }
+
+        return in_array("posts.{$action}", $permissions, true) && ($isOwn || $editsOthers);
+    }
+
     public function edit(Request $request, Response $response, array $args): Response
     {
         $post = $this->posts->findById((int) $args['id']);
@@ -558,17 +606,8 @@ final class PostController
 
         $hasSeo = $type !== null && in_array('seo', $type->getSupports(), true);
 
-        $role = $request->getAttribute('user_role', $this->session->get('user_role', 'subscriber'));
-        if ($role !== 'super_admin') {
-            $permissions = $request->getAttribute('user_permissions', $this->session->get('user_permissions', []));
-            $ct          = $post->getContentType();
-            $ctp         = in_array($ct, ['post', 'page'], true) ? null : "cpt.{$ct}.edit";
-            if (
-                !in_array($ctp ?? 'posts.edit_others', $permissions, true)
-                && $post->getAuthorId() !== (int) $this->session->get('user_id')
-            ) {
-                return $response->withStatus(403);
-            }
+        if (!$this->mayActOn($request, $post, 'edit')) {
+            return $response->withStatus(403);
         }
 
         $originalId   = $post->getTranslationOf() ?: $post->getId();
@@ -627,16 +666,8 @@ final class PostController
         }
 
         $role = $request->getAttribute('user_role', $this->session->get('user_role', 'subscriber'));
-        if ($role !== 'super_admin') {
-            $permissions = $request->getAttribute('user_permissions', $this->session->get('user_permissions', []));
-            $ct          = $existing->getContentType();
-            $ctp         = in_array($ct, ['post', 'page'], true) ? null : "cpt.{$ct}.edit";
-            if (
-                !in_array($ctp ?? 'posts.edit_others', $permissions, true)
-                && $existing->getAuthorId() !== (int) $this->session->get('user_id')
-            ) {
-                return $response->withStatus(403);
-            }
+        if (!$this->mayActOn($request, $existing, 'edit')) {
+            return $response->withStatus(403);
         }
 
         $body                 = (array) $request->getParsedBody();
@@ -648,7 +679,7 @@ final class PostController
         $newStatus = $body['status']        ?? $oldStatus;
         if (in_array($newStatus, ['published', 'scheduled', 'unlisted'], true) && $newStatus !== $oldStatus && $role !== 'super_admin') {
             $permissions = $request->getAttribute('user_permissions', $this->session->get('user_permissions', []));
-            if (!in_array('posts.publish', $permissions, true)) {
+            if (!in_array('posts.publish', $permissions, true) && !$this->mayPublishCustomType($existing, $role, $permissions)) {
                 return $response->withStatus(403);
             }
         }
@@ -737,13 +768,7 @@ final class PostController
             }
 
             if ($action === 'delete') {
-                $ct  = $post->getContentType();
-                $ctp = in_array($ct, ['post', 'page'], true) ? null : "cpt.{$ct}.delete";
-                if (
-                    $role !== 'super_admin'
-                    && !in_array($ctp ?? 'posts.edit_others', $permissions, true)
-                    && $post->getAuthorId() !== (int) $this->session->get('user_id')
-                ) {
+                if (!$this->mayActOn($request, $post, 'delete')) {
                     continue;
                 }
                 $this->deleteContentAliases($post);
@@ -751,9 +776,12 @@ final class PostController
                 $this->events->doAction('post.deleted', $post);
                 $count++;
             } elseif (in_array($action, ['publish', 'draft', 'unlisted', 'archive'], true)) {
+                if (!$this->mayActOn($request, $post, 'edit') && !$this->mayPublishCustomType($post, $role, $permissions)) {
+                    continue;
+                }
                 if (in_array($action, ['publish', 'unlisted', 'archive'], true) && $role !== 'super_admin') {
                     $publishPerm = $post->getContentType() === 'page' ? 'pages.publish' : 'posts.publish';
-                    if (!in_array($publishPerm, $permissions, true)) {
+                    if (!in_array($publishPerm, $permissions, true) && !$this->mayPublishCustomType($post, $role, $permissions)) {
                         continue;
                     }
                 }
@@ -849,17 +877,8 @@ final class PostController
         }
         $contentType = $post->getContentType();
 
-        $role = $request->getAttribute('user_role', $this->session->get('user_role', 'subscriber'));
-        if ($role !== 'super_admin') {
-            $permissions = $request->getAttribute('user_permissions', $this->session->get('user_permissions', []));
-            $ct          = $post->getContentType();
-            $ctp         = in_array($ct, ['post', 'page'], true) ? null : "cpt.{$ct}.delete";
-            if (
-                !in_array($ctp ?? 'posts.edit_others', $permissions, true)
-                && $post->getAuthorId() !== (int) $this->session->get('user_id')
-            ) {
-                return $response->withStatus(403);
-            }
+        if (!$this->mayActOn($request, $post, 'delete')) {
+            return $response->withStatus(403);
         }
 
         $this->deleteContentAliases($post);
@@ -877,17 +896,8 @@ final class PostController
             return $response->withStatus(404);
         }
 
-        $role = $request->getAttribute('user_role', $this->session->get('user_role', 'subscriber'));
-        if ($role !== 'super_admin') {
-            $permissions = $request->getAttribute('user_permissions', $this->session->get('user_permissions', []));
-            $ct          = $source->getContentType();
-            $ctp         = in_array($ct, ['post', 'page'], true) ? null : "cpt.{$ct}.edit";
-            if (
-                !in_array($ctp ?? 'posts.edit_others', $permissions, true)
-                && $source->getAuthorId() !== (int) $this->session->get('user_id')
-            ) {
-                return $response->withStatus(403);
-            }
+        if (!$this->mayActOn($request, $source, 'create')) {
+            return $response->withStatus(403);
         }
 
         $userId = (int) $this->session->get('user_id');

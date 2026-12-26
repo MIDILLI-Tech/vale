@@ -198,7 +198,8 @@ final class MediaScanService
             // Missing original-format size variants.
             if ($thumbSizes !== []) {
                 try {
-                    $thumbs = $this->imageProcessor->generateThumbnails($original, $dirAbs, $baseName, $thumbSizes);
+                    $missing = $this->missingSizes($thumbSizes, $thumbnails, '', $uploadDir);
+                    $thumbs  = $this->imageProcessor->generateThumbnails($original, $dirAbs, $baseName, $missing);
                     foreach ($thumbs as $sizeName => $thumbFile) {
                         $rel = $prefix . $thumbFile;
                         if (($thumbnails[$sizeName] ?? null) !== $rel && is_file($dirAbs . '/' . $thumbFile)) {
@@ -215,7 +216,8 @@ final class MediaScanService
                     if (is_file($webpFull)) {
                         try {
                             $webpBase   = basename((string) $thumbnails['webp']);
-                            $webpThumbs = $this->imageProcessor->generateThumbnails($webpFull, $dirAbs, $webpBase, $thumbSizes);
+                            $missing    = $this->missingSizes($thumbSizes, $thumbnails, 'webp_', $uploadDir);
+                            $webpThumbs = $this->imageProcessor->generateThumbnails($webpFull, $dirAbs, $webpBase, $missing);
                             foreach ($webpThumbs as $sizeName => $thumbFile) {
                                 $key = 'webp_' . $sizeName;
                                 $rel = $prefix . $thumbFile;
@@ -242,6 +244,27 @@ final class MediaScanService
         }
 
         return $updated;
+    }
+
+    /**
+     * Sizes without a recorded rendition on disk; finished ones are not
+     * decoded and encoded again on every run.
+     *
+     * @param array<string, array{width: int, height: int}> $sizes
+     * @param array<string, mixed>                          $thumbnails
+     * @return array<string, array{width: int, height: int}>
+     */
+    private function missingSizes(array $sizes, array $thumbnails, string $keyPrefix, string $uploadDir): array
+    {
+        return array_filter(
+            $sizes,
+            static function (string $name) use ($thumbnails, $keyPrefix, $uploadDir): bool {
+                $rel = $thumbnails[$keyPrefix . $name] ?? null;
+
+                return !is_string($rel) || $rel === '' || !is_file($uploadDir . '/' . $rel);
+            },
+            ARRAY_FILTER_USE_KEY,
+        );
     }
 
     private function fetchDbPaths(): array
@@ -325,7 +348,9 @@ final class MediaScanService
                 continue;
             }
 
-            $base                = pathinfo($relativePath, PATHINFO_FILENAME);
+            // Keyed by folder as well: 2026/01/photo.jpg and 2026/02/photo.jpg
+            // are two files, not two formats of one.
+            $base                = dirname($relativePath) . '/' . pathinfo($relativePath, PATHINFO_FILENAME);
             $ext                 = strtolower(pathinfo($relativePath, PATHINFO_EXTENSION));
             $byBase[$base][$ext] = $relativePath;
         }

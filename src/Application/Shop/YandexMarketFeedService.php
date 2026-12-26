@@ -37,8 +37,8 @@ final class YandexMarketFeedService
         $shop = $doc->createElement('shop');
         $yml->appendChild($shop);
 
-        $shop->appendChild($doc->createElement('name', $this->shopName));
-        $shop->appendChild($doc->createElement('url', $this->siteUrl));
+        $this->appendEl($doc, $shop, 'name', $this->shopName);
+        $this->appendEl($doc, $shop, 'url', $this->siteUrl);
 
         $currencies = $doc->createElement('currencies');
         $currency   = $doc->createElement('currency');
@@ -147,11 +147,11 @@ final class YandexMarketFeedService
             }
 
             $varPrice       = !empty($v['price']) ? (float) $v['price'] : $product->getPrice();
-            $varSalePrice   = !empty($v['sale_price']) ? (float) $v['sale_price'] : null;
+            $varSalePrice   = VariationPrice::isOnSale($v) ? (float) $v['sale_price'] : null;
             $effectivePrice = $varSalePrice ?? $varPrice;
 
             $varStockStatus = $v['stock_status'] ?? 'in_stock';
-            $isAvailable    = $varStockStatus === 'in_stock';
+            $isAvailable    = $varStockStatus !== 'out_of_stock';
 
             $varTitle  = $product->getName();
             $attrs     = [];

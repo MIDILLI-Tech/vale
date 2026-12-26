@@ -149,6 +149,14 @@ final class RemoteImageImporter
             }
             $chunkLen = strlen($chunk);
             if ($chunkLen === 0) {
+                // A stalled server never reaches EOF: without this check the
+                // loop would spin until max_execution_time.
+                if (stream_get_meta_data($stream)['timed_out']) {
+                    fclose($stream);
+                    fclose($outHandle);
+                    @unlink($tmpFile);
+                    return null;
+                }
                 continue;
             }
             $bytesDownloaded += $chunkLen;

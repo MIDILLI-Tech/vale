@@ -20,6 +20,7 @@ use ValeApp\Infrastructure\Persistence\DbalSettingsRepository;
 final class MailgunAdapter implements MailInterface
 {
     use MailApiUrlTrait;
+    use MailDeliveryTrait;
     private const DEFAULT_API_URL = 'https://api.mailgun.net/v3';
 
     private string $apiKey;
@@ -74,9 +75,7 @@ final class MailgunAdapter implements MailInterface
 
         // If batch feature is disabled or batch has only 1 message or messages have differing subjects/html, send sequentially or individually
         if (!$batchEnabled || count($messages) === 1) {
-            foreach ($messages as $message) {
-                $this->sendSingleMessage($message);
-            }
+            $this->sendEach($messages, $this->sendSingleMessage(...));
             return;
         }
 
@@ -95,6 +94,7 @@ final class MailgunAdapter implements MailInterface
                 || $msg->fromName           !== $first->fromName
                 || $msg->replyTo            !== $first->replyTo
                 || $msg->listUnsubscribeUrl !== $first->listUnsubscribeUrl
+                || $msg->attachments        !== $first->attachments
             ) {
                 $isUniform = false;
                 break;
@@ -102,15 +102,12 @@ final class MailgunAdapter implements MailInterface
         }
 
         if (!$isUniform) {
-            foreach ($messages as $message) {
-                $this->sendSingleMessage($message);
-            }
+            $this->sendEach($messages, $this->sendSingleMessage(...));
             return;
         }
 
         // Native Mailgun batch via recipient-variables
-        $from = ($first->fromName ?? $this->fromName)
-            . ' <' . ($first->fromAddress ?? $this->fromAddress) . '>';
+        $from = $this->formatAddress($first->fromName ?? $this->fromName, $first->fromAddress ?? $this->fromAddress);
 
         $recipients    = [];
         $recipientVars = [];
@@ -171,8 +168,7 @@ final class MailgunAdapter implements MailInterface
 
     private function sendSingleMessage(MailMessage $message): void
     {
-        $from = ($message->fromName ?? $this->fromName)
-            . ' <' . ($message->fromAddress ?? $this->fromAddress) . '>';
+        $from = $this->formatAddress($message->fromName ?? $this->fromName, $message->fromAddress ?? $this->fromAddress);
 
         $fields = [
             'from'    => $from,

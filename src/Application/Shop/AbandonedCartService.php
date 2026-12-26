@@ -141,6 +141,9 @@ final class AbandonedCartService
 
         $sent = 0;
         foreach ($rows as $row) {
+            if (!$this->claimReminder($row)) {
+                continue;
+            }
             try {
                 $this->sendReminder($row);
                 $sent++;
@@ -150,6 +153,25 @@ final class AbandonedCartService
         }
 
         return $sent;
+    }
+
+    /**
+     * Counts the reminder before sending it. Of two overlapping runs only one
+     * gets the row, and an undeliverable address uses up its attempts instead
+     * of blocking the batch in every run. "updated_at" keeps the time of the
+     * customer's last activity, which the mail text and the retention rely on.
+     *
+     * @param array<string, mixed> $row
+     */
+    private function claimReminder(array $row): bool
+    {
+        $count = (int) $row['reminder_count'];
+
+        return (int) $this->db->executeStatement(
+            "UPDATE {$this->getTable()} SET last_reminded_at = ?, reminder_count = ?, updated_at = ?"
+            . ' WHERE id = ? AND reminder_count = ? AND recovered_at IS NULL',
+            [date('Y-m-d H:i:s'), $count + 1, $row['updated_at'], $row['id'], $count],
+        ) === 1;
     }
 
     private function sendReminder(array $row): void
@@ -180,19 +202,6 @@ final class AbandonedCartService
             locale: $row['locale'] ?? 'en',
             recipientType: 'customer',
         );
-
-        $now = date('Y-m-d H:i:s');
-        $this->db->update($this->getTable(), [
-            'last_reminded_at'  => $now,
-            'reminder_count'    => $row['reminder_count'] + 1,
-            'updated_at'        => $now,
-        ], ['id' => $row['id']]);
-    }
-
-    private function getReminderSubject(array $context): string
-    {
-        $name = $this->settings->get('site_name', '');
-        return "{$name} - You left something in your cart!";
     }
 
     /**

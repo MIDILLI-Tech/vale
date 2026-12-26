@@ -17,6 +17,7 @@ use ValeApp\Infrastructure\Persistence\DbalSettingsRepository;
 final class UnosendAdapter implements MailInterface
 {
     use MailApiUrlTrait;
+    use MailDeliveryTrait;
     private const DEFAULT_API_URL = 'https://api.unosend.co';
 
     private string $apiKey;
@@ -62,9 +63,8 @@ final class UnosendAdapter implements MailInterface
             throw new \RuntimeException('Unosend API key is not configured.');
         }
 
-        foreach ($messages as $message) {
-            $from = ($message->fromName ?? $this->fromName)
-                . ' <' . ($message->fromAddress ?? $this->fromAddress) . '>';
+        $this->sendEach($messages, function (MailMessage $message): void {
+            $from = $this->formatAddress($message->fromName ?? $this->fromName, $message->fromAddress ?? $this->fromAddress);
 
             $payload = [
                 'from'    => $from,
@@ -122,6 +122,6 @@ final class UnosendAdapter implements MailInterface
                 $msg     = $decoded['message'] ?? $decoded['error'] ?? $body;
                 throw new \RuntimeException('Unosend API error (' . $status . '): ' . $msg);
             }
-        }
+        });
     }
 }

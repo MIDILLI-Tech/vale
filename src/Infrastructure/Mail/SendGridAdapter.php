@@ -17,6 +17,7 @@ use ValeApp\Infrastructure\Persistence\DbalSettingsRepository;
 final class SendGridAdapter implements MailInterface
 {
     use MailApiUrlTrait;
+    use MailDeliveryTrait;
     private const DEFAULT_API_URL = 'https://api.sendgrid.com/v3';
 
     private string $apiKey;
@@ -87,9 +88,7 @@ final class SendGridAdapter implements MailInterface
         $batchEnabled = $this->settings->get('mail_batch_enabled', '1') !== '0';
 
         if (!$batchEnabled || count($messages) === 1) {
-            foreach ($messages as $message) {
-                $this->sendSingleMessage($message);
-            }
+            $this->sendEach($messages, $this->sendSingleMessage(...));
             return;
         }
 
@@ -97,16 +96,21 @@ final class SendGridAdapter implements MailInterface
         $first     = $messages[0];
         $isUniform = true;
         foreach ($messages as $msg) {
-            if ($msg->htmlBody !== $first->htmlBody || $msg->textBody !== $first->textBody) {
+            if (
+                $msg->htmlBody       !== $first->htmlBody
+                || $msg->textBody    !== $first->textBody
+                || $msg->fromAddress !== $first->fromAddress
+                || $msg->fromName    !== $first->fromName
+                || $msg->replyTo     !== $first->replyTo
+                || $msg->attachments !== $first->attachments
+            ) {
                 $isUniform = false;
                 break;
             }
         }
 
         if (!$isUniform) {
-            foreach ($messages as $message) {
-                $this->sendSingleMessage($message);
-            }
+            $this->sendEach($messages, $this->sendSingleMessage(...));
             return;
         }
 

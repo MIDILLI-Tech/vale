@@ -237,4 +237,26 @@ final class DbalRetentionRepositoryTest extends TestCase
         self::assertNull($repo->findById($old));
         self::assertNotNull($repo->findById($fresh));
     }
+
+    public function testWithdrawalDeleteOlderThanKeepsUndecidedRequests(): void
+    {
+        $open = $this->insertWithdrawal('WD-OPEN', 90);
+        self::$db->update(VL_DB_PREFIX . 'withdrawal_requests', ['status' => 'pending'], ['id' => $open]);
+        $repo = new DbalWithdrawalRequestRepository(self::$db);
+
+        self::assertSame(0, $repo->deleteOlderThan(new DateTimeImmutable('-30 days')));
+        self::assertNotNull($repo->findById($open));
+    }
+
+    public function testASavedWithdrawalCarriesItsReceiptTime(): void
+    {
+        $repo  = new DbalWithdrawalRequestRepository(self::$db);
+        $saved = $repo->save(new \ValeApp\Domain\Shop\Entity\WithdrawalRequest('ORD-1', 'ada@example.com', 'WD-TIME'));
+
+        self::assertNotNull($saved->getCreatedAt());
+        self::assertSame(
+            $saved->getCreatedAt()->format('Y-m-d H:i:s'),
+            $repo->findByReference('WD-TIME')?->getCreatedAt()?->format('Y-m-d H:i:s'),
+        );
+    }
 }

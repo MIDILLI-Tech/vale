@@ -59,7 +59,7 @@ final class ThemeController
 
         $this->themePreview->start($slug);
 
-        $this->session->set('flash_success', $this->translator->get('Theme ":name" is now in preview mode.', [':name' => $slug]));
+        $this->session->set('flash_success', $this->translator->get('Theme ":name" is now in preview mode.', [':name' => e($slug)]));
         return $response->withHeader('Location', site_url('/'))->withStatus(302);
     }
 
@@ -366,7 +366,7 @@ final class ThemeController
         file_put_contents($filePath, $content);
         $this->invalidateTemplateCache($fileName, $filePath);
 
-        $this->session->set('flash_success', $this->translator->get('Template ":name" created.', [':name' => $fileName]));
+        $this->session->set('flash_success', $this->translator->get('Template ":name" created.', [':name' => e($fileName)]));
         return $response->withHeader('Location', admin_url("/themes/$themeSlug/edit?file=$fileName"))->withStatus(302);
     }
 
@@ -737,7 +737,7 @@ final class ThemeController
         $this->rmdirRecursive($themePath);
         $this->settings->delete('theme_' . $slug . '_colors');
 
-        $this->session->set('flash_success', $this->translator->get('Theme ":name" deleted.', [':name' => $slug]));
+        $this->session->set('flash_success', $this->translator->get('Theme ":name" deleted.', [':name' => e($slug)]));
         return $response->withHeader('Location', admin_url('/themes'))->withStatus(302);
     }
 

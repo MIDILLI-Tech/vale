@@ -10,6 +10,7 @@ use ValeApp\Domain\Shared\ValueObject\Slug;
 use ValeApp\Infrastructure\Content\SlugService;
 use ValeApp\Infrastructure\Media\ImageProcessor;
 use ValeApp\Infrastructure\Payment\HttpTransport;
+use ValeApp\Infrastructure\Security\PrivateNetworkGuard;
 
 final class ProductImporter
 {
@@ -442,37 +443,7 @@ final class ProductImporter
             return false;
         }
 
-        $ips = @gethostbynamel($host);
-        if (!$ips) {
-            return false;
-        }
-
-        foreach ($ips as $ip) {
-            if ($this->isPrivateIp($ip)) {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    /**
-     * Helper to detect loopback, private, and link-local IP addresses.
-     */
-    private function isPrivateIp(string $ip): bool
-    {
-        $ipLong = ip2long($ip);
-        if ($ipLong === false) {
-            return true; // block invalid IPs
-        }
-
-        return (
-            ($ipLong & 0xff000000) === 0x7f000000 || // 127.0.0.0/8
-            ($ipLong & 0xff000000) === 0x0a000000 || // 10.0.0.0/8
-            ($ipLong & 0xfff00000) === 0xac100000 || // 172.16.0.0/12
-            ($ipLong & 0xffff0000) === 0xc0a80000 || // 192.168.0.0/16
-            ($ipLong & 0xffff0000) === 0xa9fe0000    // 169.254.0.0/16
-        );
+        return !PrivateNetworkGuard::isPrivateHost($url);
     }
 
     /**
@@ -499,10 +470,11 @@ final class ProductImporter
         // carry the unique filename). Avoids duplicate rows / unique-path collisions
         // on re-imports.
         $originalName = basename($url);
-        $existingId   = $this->db->fetchOne(
+        $isAmazon     = preg_match('/(^|\.)(media|ssl-images|images(-[a-z]+)?)-amazon\.com$/i', (string) parse_url($url, PHP_URL_HOST)) === 1;
+        $existingId   = $isAmazon ? $this->db->fetchOne(
             'SELECT id FROM ' . VL_DB_PREFIX . 'media WHERE original_name = ?',
             [$originalName],
-        );
+        ) : false;
         if ($existingId) {
             $existingId = (int) $existingId;
             $this->ensureThumbnailsForMedia($existingId);
@@ -526,13 +498,9 @@ final class ProductImporter
         if ($useFolders) {
             $subDir       = date('Y/m');
             $targetDir    = $uploadsDir . '/' . $subDir;
-            $relativePath = $subDir . '/' . $filename;
-            $destPath     = $targetDir . '/' . $filename;
         } else {
             $subDir       = '';
             $targetDir    = $uploadsDir;
-            $relativePath = $filename;
-            $destPath     = $uploadsDir . '/' . $filename;
         }
 
         if (!is_dir($targetDir)) {
@@ -545,12 +513,16 @@ final class ProductImporter
             return null;
         }
 
-        if (@file_put_contents($destPath, $res['body']) === false) {
-            return null;
+        // Other shops reuse names (every eBay picture is "s-l1600.jpg"), so an
+        // entry only counts as the same image when its content is identical.
+        $sameContentId = $this->findMediaWithContent($originalName, $res['body']);
+        if ($sameContentId !== null) {
+            $this->ensureThumbnailsForMedia($sameContentId);
+            return $this->downloadedImages[$url] = $sameContentId;
         }
 
         $finfo    = new \finfo(FILEINFO_MIME_TYPE);
-        $mimeType = $finfo->file($destPath) ?: 'image/jpeg';
+        $mimeType = $finfo->buffer($res['body']) ?: '';
 
         // Enforce strict image whitelist to prevent executable upload/RCE
         $safeMimes = [
@@ -562,7 +534,26 @@ final class ProductImporter
         ];
 
         if (!isset($safeMimes[$mimeType])) {
-            @unlink($destPath);
+            return null;
+        }
+
+        $userId = $this->mediaOwner->resolve();
+        if ($userId === null) {
+            $this->mediaErrors[] = 'No user account found to own imported media — create an admin user and re-run the import.';
+            return null;
+        }
+
+        // The extension follows the detected type, and an existing file of the
+        // same name belongs to another media entry: never overwrite it.
+        $stem     = pathinfo($filename, PATHINFO_FILENAME);
+        $filename = $stem . '.' . $safeMimes[$mimeType];
+        if (file_exists($targetDir . '/' . $filename)) {
+            $filename = $stem . '-' . bin2hex(random_bytes(4)) . '.' . $safeMimes[$mimeType];
+        }
+        $destPath     = $targetDir . '/' . $filename;
+        $relativePath = ($subDir !== '' ? $subDir . '/' : '') . $filename;
+
+        if (@file_put_contents($destPath, $res['body']) === false) {
             return null;
         }
 
@@ -579,26 +570,8 @@ final class ProductImporter
             }
         }
 
-        // Match filename extension to true safe mime type
-        $safeExt     = $safeMimes[$mimeType];
-        $originalExt = strtolower(pathinfo($filename, PATHINFO_EXTENSION));
-        if ($originalExt !== $safeExt) {
-            $newFilename  = pathinfo($filename, PATHINFO_FILENAME) . '.' . $safeExt;
-            $newDestPath  = $targetDir . '/' . $newFilename;
-            @rename($destPath, $newDestPath);
-            $destPath     = $newDestPath;
-            $filename     = $newFilename;
-            $relativePath = ($useFolders ? date('Y/m') . '/' : '') . $filename;
-        }
-
         $size       = filesize($destPath);
         $thumbnails = $this->generateThumbnailsForFile($destPath, $subDir);
-
-        $userId = $this->mediaOwner->resolve();
-        if ($userId === null) {
-            $this->mediaErrors[] = 'No user account found to own imported media — create an admin user and re-run the import.';
-            return null;
-        }
 
         try {
             $this->db->insert(VL_DB_PREFIX . 'media', [
@@ -624,6 +597,22 @@ final class ProductImporter
             );
             return null;
         }
+    }
+
+    private function findMediaWithContent(string $originalName, string $content): ?int
+    {
+        $rows = $this->db->fetchAllAssociative(
+            'SELECT id, path FROM ' . VL_DB_PREFIX . 'media WHERE original_name = ? AND size = ?',
+            [$originalName, strlen($content)],
+        );
+        foreach ($rows as $row) {
+            $file = base_path('storage/uploads') . '/' . ltrim((string) $row['path'], '/');
+            if (is_file($file) && hash_file('sha256', $file) === hash('sha256', $content)) {
+                return (int) $row['id'];
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -982,7 +971,8 @@ final class ProductImporter
                             $salePrice = $rawPrice;
                         }
 
-                        $stock = (int) ($row['Variant Inventory Qty'] ?? 0);
+                        // Shopify reports oversold variants as a negative quantity.
+                        $stock = max(0, (int) ($row['Variant Inventory Qty'] ?? 0));
                         $totalStock += $stock;
 
                         if ($lowestPrice === null || $rawPrice < $lowestPrice) {
@@ -1034,7 +1024,7 @@ final class ProductImporter
                         $salePrice = $rawPrice;
                     }
 
-                    $stock = (int) ($firstRow['Variant Inventory Qty'] ?? 0);
+                    $stock = max(0, (int) ($firstRow['Variant Inventory Qty'] ?? 0));
 
                     $this->db->update(VL_DB_PREFIX . 'products', [
                         'publish_scheduled' => 0,
@@ -1331,10 +1321,14 @@ final class ProductImporter
 
                 if ($parentRow === null) {
                     $parentRow = $productRows[0];
-                    if (count($productRows) > 1) {
-                        $childRows = array_slice($productRows, 1);
-                    }
                 }
+
+                // Only rows with variation details are variants; a plain listing
+                // with a SKU is a simple product, not a variable one without options.
+                $childRows = array_values(array_filter(
+                    $childRows,
+                    static fn (array $row): bool => trim((string) ($row['Variation details'] ?? $row['VariationDetails'] ?? '')) !== '',
+                ));
 
                 $title = $parentRow['Title'] ?? $parentRow['Item Title'] ?? $parentRow['ItemTitle'] ?? '';
                 if ($title === '') {
@@ -1436,7 +1430,7 @@ final class ProductImporter
                             }
 
                             $sku   = $row['Custom label (SKU)'] ?? $row['CustomLabel'] ?? $row['SKU'] ?? null;
-                            $price = (float) ($row['Start price'] ?? $row['Start Price'] ?? $row['Price'] ?? 0);
+                            $price = $this->toFloat($row['Start price'] ?? $row['Start Price'] ?? $row['Price'] ?? 0);
                             $stock = (int) ($row['Available quantity'] ?? $row['AvailableQuantity'] ?? $row['QuantityAvailable'] ?? $row['Quantity'] ?? 0);
 
                             $totalStock += $stock;
@@ -1467,7 +1461,7 @@ final class ProductImporter
                     } else {
                         // Simple product
                         $sku   = $parentRow['Custom label (SKU)'] ?? $parentRow['CustomLabel'] ?? $parentRow['SKU'] ?? null;
-                        $price = (float) ($parentRow['Start price'] ?? $parentRow['Start Price'] ?? $parentRow['Price'] ?? 0);
+                        $price = $this->toFloat($parentRow['Start price'] ?? $parentRow['Start Price'] ?? $parentRow['Price'] ?? 0);
                         $stock = (int) ($parentRow['Available quantity'] ?? $parentRow['AvailableQuantity'] ?? $parentRow['QuantityAvailable'] ?? $parentRow['Quantity'] ?? 0);
 
                         $this->db->update(VL_DB_PREFIX . 'products', [
@@ -1796,7 +1790,7 @@ final class ProductImporter
         ];
         foreach ($keys as $key) {
             if (isset($row[$key]) && trim((string) $row[$key]) !== '') {
-                $price = (float) $row[$key];
+                $price = $this->toFloat($row[$key]);
                 if ($price > 0) {
                     return $price;
                 }
@@ -1879,12 +1873,17 @@ final class ProductImporter
                 if ($slugInput === '') {
                     $slugInput = $name;
                 }
-                $slug    = $this->slugService->unique($slugInput, VL_DB_PREFIX . 'products');
-                $slugStr = (string) $slug;
+                $language = trim((string) ($normalized['language'] ?? '')) ?: 'en';
+                $sku      = trim((string) ($normalized['sku'] ?? ''));
 
+                // Looked up before a unique slug is generated: that one is
+                // free by definition and would never match. Without a slug
+                // column the SKU tells products with equal names apart.
+                $bySku    = trim((string) ($normalized['slug'] ?? '')) === '' && $sku !== '';
                 $existing = $this->db->fetchOne(
-                    "SELECT id FROM " . VL_DB_PREFIX . "products WHERE slug = ? LIMIT 1",
-                    [$slugStr]
+                    'SELECT id FROM ' . VL_DB_PREFIX . 'products WHERE ' . ($bySku ? 'sku' : 'slug')
+                    . ' = ? AND language = ? LIMIT 1',
+                    [$bySku ? $sku : (string) Slug::fromString($slugInput), $language],
                 );
 
                 if ($existing) {
@@ -1898,6 +1897,7 @@ final class ProductImporter
                     continue;
                 }
 
+                $slugStr   = (string) $this->slugService->unique($slugInput, VL_DB_PREFIX . 'products', 'slug', null, 'language = ?', [$language]);
                 $productId = $this->insertProductFromRow($normalized, $slugStr, $importMedia);
                 $imported++;
 
@@ -1950,6 +1950,18 @@ final class ProductImporter
             'stock_status'                          => $this->toEnum($row['stock_status'] ?? '', 'in_stock', ['in_stock', 'out_of_stock', 'on_backorder']),
             'weight'                                => $this->toFloatOrNull($row['weight'] ?? ''),
             'dimensions'                            => $this->nullIfEmpty($row['dimensions'] ?? ''),
+            'unit'                                  => $this->nullIfEmpty($row['unit'] ?? ''),
+            'base_amount'                           => $this->toFloatOrNull($row['base_amount'] ?? ''),
+            'manufacturer_name'                     => $this->nullIfEmpty($row['manufacturer_name'] ?? ''),
+            'manufacturer_address'                  => $this->nullIfEmpty($row['manufacturer_address'] ?? ''),
+            'eu_responsible_name'                   => $this->nullIfEmpty($row['eu_responsible_name'] ?? ''),
+            'eu_responsible_address'                => $this->nullIfEmpty($row['eu_responsible_address'] ?? ''),
+            'country_of_origin'                     => $this->nullIfEmpty($row['country_of_origin'] ?? ''),
+            'safety_warnings'                       => $this->nullIfEmpty($row['safety_warnings'] ?? ''),
+            'warranty_months'                       => $this->toIntOrNull($row['warranty_months'] ?? ''),
+            'min_age'                               => $this->toIntOrNull($row['min_age'] ?? ''),
+            'batch_number'                          => $this->nullIfEmpty($row['batch_number'] ?? ''),
+            'digital_waiver'                        => $this->toBool($row['digital_waiver'] ?? '') ? 1 : 0,
             'featured_image_id'                     => $this->resolveFeaturedImageId($row, $importMedia),
             'status'                                => $this->toEnum($row['status'] ?? '', 'draft', ['draft', 'published', 'unlisted', 'scheduled', 'trash']),
             'publish_scheduled'                     => 0,
@@ -2027,6 +2039,18 @@ final class ProductImporter
             'stock_status'                          => $this->toEnum($row['stock_status'] ?? '', 'in_stock', ['in_stock', 'out_of_stock', 'on_backorder']),
             'weight'                                => $this->toFloatOrNull($row['weight'] ?? ''),
             'dimensions'                            => $this->nullIfEmpty($row['dimensions'] ?? ''),
+            'unit'                                  => $this->nullIfEmpty($row['unit'] ?? ''),
+            'base_amount'                           => $this->toFloatOrNull($row['base_amount'] ?? ''),
+            'manufacturer_name'                     => $this->nullIfEmpty($row['manufacturer_name'] ?? ''),
+            'manufacturer_address'                  => $this->nullIfEmpty($row['manufacturer_address'] ?? ''),
+            'eu_responsible_name'                   => $this->nullIfEmpty($row['eu_responsible_name'] ?? ''),
+            'eu_responsible_address'                => $this->nullIfEmpty($row['eu_responsible_address'] ?? ''),
+            'country_of_origin'                     => $this->nullIfEmpty($row['country_of_origin'] ?? ''),
+            'safety_warnings'                       => $this->nullIfEmpty($row['safety_warnings'] ?? ''),
+            'warranty_months'                       => $this->toIntOrNull($row['warranty_months'] ?? ''),
+            'min_age'                               => $this->toIntOrNull($row['min_age'] ?? ''),
+            'batch_number'                          => $this->nullIfEmpty($row['batch_number'] ?? ''),
+            'digital_waiver'                        => $this->toBool($row['digital_waiver'] ?? '') ? 1 : 0,
             'featured_image_id'                     => $this->resolveFeaturedImageId($row, $importMedia),
             'status'                                => $this->toEnum($row['status'] ?? '', 'draft', ['draft', 'published', 'unlisted', 'scheduled', 'trash']),
             'publish_scheduled'                     => 0,
@@ -2073,11 +2097,29 @@ final class ProductImporter
             'updated_at'                            => $now,
         ];
 
+        // A file with a few columns (e.g. only prices) must not reset the rest.
+        $columns = [$this->db->quoteIdentifier('condition') => 'condition', 'publish_scheduled' => 'status'];
+        $data    = array_filter(
+            $data,
+            static fn (string $column): bool => $column === 'updated_at' || array_key_exists($columns[$column] ?? $column, $row),
+            ARRAY_FILTER_USE_KEY,
+        );
+        unset($data['featured_image_id'], $data['download_file_id']);
+        $featuredImageId = $this->resolveFeaturedImageId($row, $importMedia);
+        if ($featuredImageId !== null) {
+            $data['featured_image_id'] = $featuredImageId;
+        }
+
         $this->db->update(VL_DB_PREFIX . 'products', $data, ['id' => $productId]);
 
         $this->syncProductCategories($productId, $row['category_ids'] ?? '');
-        $this->syncProductGallery($productId, $row, $importMedia);
-        $this->syncProductDownloadFiles($productId, $row, $importMedia);
+        // Media that is not imported in this run stays as it is.
+        if ($importMedia && array_key_exists('gallery', $row)) {
+            $this->syncProductGallery($productId, $row, $importMedia);
+        }
+        if ($importMedia && array_key_exists('download_files', $row)) {
+            $this->syncProductDownloadFiles($productId, $row, $importMedia);
+        }
     }
 
     private function insertVariationsForProduct(int $productId, array $variations, bool $importMedia): int
@@ -2120,21 +2162,26 @@ final class ProductImporter
                 'stock_quantity'             => (int) ($v['stock_quantity'] ?? 0),
                 'stock_status'               => $this->toEnum($v['stock_status'] ?? '', 'in_stock', ['in_stock', 'out_of_stock', 'on_backorder']),
                 'image_id'                   => $imageId,
-                'download_mode'              => $this->toEnum($v['download_mode'] ?? '', 'use_parent', ['use_parent', 'internal', 'external']),
+                'download_mode'              => $this->toEnum($v['download_mode'] ?? '', 'use_parent', ['use_parent', 'internal', 'external', 'physical']),
                 'download_file_id'           => null,
                 'download_url'               => $this->nullIfEmpty($v['download_url'] ?? ''),
                 'download_url_proxy'         => $this->toBool($v['download_url_proxy'] ?? '') ? 1 : 0,
                 'download_limit'             => (int) ($v['download_limit'] ?? 0),
                 'download_expiry_days'       => (int) ($v['download_expiry_days'] ?? 0),
-                'shipping_class'             => $this->toEnum($v['shipping_class'] ?? '', 'use_parent', ['use_parent', 'free', 'custom']),
+                'shipping_class'             => $this->toEnum($v['shipping_class'] ?? '', 'use_parent', ['use_parent', 'use_global', 'free', 'digital', 'custom', 'do_not_ship']),
                 'shipping_cost'              => $this->toFloatOrNull($v['shipping_cost'] ?? ''),
                 'shipping_country_overrides' => $this->encodeJson($v['shipping_country_overrides'] ?? ''),
-                'vat_mode'                   => $this->toEnum($v['vat_mode'] ?? '', 'use_parent', ['use_parent', 'custom']),
+                'vat_mode'                   => $this->toEnum($v['vat_mode'] ?? '', 'use_parent', ['use_parent', 'use_global', 'custom']),
                 'vat_rate'                   => $this->toFloatOrNull($v['vat_rate'] ?? ''),
                 'weight'                     => $this->toFloatOrNull($v['weight'] ?? ''),
                 'length'                     => $this->toFloatOrNull($v['length'] ?? ''),
                 'width'                      => $this->toFloatOrNull($v['width'] ?? ''),
                 'height'                     => $this->toFloatOrNull($v['height'] ?? ''),
+                'unit'                       => $this->nullIfEmpty($v['unit'] ?? ''),
+                'base_amount'                => $this->toFloatOrNull($v['base_amount'] ?? ''),
+                'batch_number'               => $this->nullIfEmpty($v['batch_number'] ?? ''),
+                'warranty_months'            => $this->toIntOrNull($v['warranty_months'] ?? ''),
+                'refund_mode'                => $this->toEnum($v['refund_mode'] ?? '', 'use_parent', ['use_parent', 'allow', 'non_refundable']),
             ];
 
             $this->db->insert(VL_DB_PREFIX . 'product_variations', $data);
@@ -2170,21 +2217,22 @@ final class ProductImporter
 
         $this->db->delete(VL_DB_PREFIX . 'product_to_categories', ['product_id' => $productId]);
 
+        $categoryIds = [];
         foreach ($parts as $part) {
-            $categoryId = is_numeric($part) ? (int) $part : null;
-            if (!$categoryId) {
-                $cat = $this->db->fetchOne(
-                    "SELECT id FROM " . VL_DB_PREFIX . "product_categories WHERE slug = ?",
-                    [$part]
-                );
-                $categoryId = $cat ? (int) $cat : null;
+            // Unknown ids (file from another shop) would violate the foreign key.
+            $found = $this->db->fetchOne(
+                'SELECT id FROM ' . VL_DB_PREFIX . 'product_categories WHERE ' . (ctype_digit($part) ? 'id' : 'slug') . ' = ?',
+                [ctype_digit($part) ? (int) $part : $part],
+            );
+            if ($found) {
+                $categoryIds[(int) $found] = true;
             }
-            if ($categoryId) {
-                $this->db->insert(VL_DB_PREFIX . 'product_to_categories', [
-                    'product_id'  => $productId,
-                    'category_id' => $categoryId,
-                ]);
-            }
+        }
+        foreach (array_keys($categoryIds) as $categoryId) {
+            $this->db->insert(VL_DB_PREFIX . 'product_to_categories', [
+                'product_id'  => $productId,
+                'category_id' => $categoryId,
+            ]);
         }
     }
 
@@ -2265,7 +2313,10 @@ final class ProductImporter
     {
         $rawId = $row['featured_image_id'] ?? '';
         if ($rawId !== '' && is_numeric($rawId)) {
-            return (int) $rawId;
+            $mediaId = $this->resolveMediaId($rawId, false);
+            if ($mediaId !== null) {
+                return $mediaId;
+            }
         }
 
         $url = $row['featured_image_url'] ?? '';
@@ -2276,9 +2327,9 @@ final class ProductImporter
         return null;
     }
 
-    private function resolveMediaId(string $url, bool $importMedia): ?int
+    private function resolveMediaId(mixed $url, bool $importMedia): ?int
     {
-        $url = trim($url);
+        $url = is_scalar($url) ? trim((string) $url) : '';
         if ($url === '') {
             return null;
         }
@@ -2298,24 +2349,34 @@ final class ProductImporter
         return $this->downloadImage($url);
     }
 
-    private function nullIfEmpty(string $value): ?string
+    private function nullIfEmpty(mixed $value): ?string
     {
+        // Variation JSON may carry numbers ("sku": 1234).
+        $value = is_scalar($value) ? (string) $value : '';
         return $value === '' ? null : $value;
     }
 
     private function toFloat(mixed $value): float
     {
-        $value = str_replace(',', '.', trim((string) $value));
-        return $value === '' ? 0.0 : (float) $value;
+        return $this->toFloatOrNull($value) ?? 0.0;
+    }
+
+    private function toIntOrNull(mixed $value): ?int
+    {
+        return is_numeric($value) ? (int) $value : null;
     }
 
     private function toFloatOrNull(mixed $value): ?float
     {
-        $value = str_replace(',', '.', trim((string) $value));
-        if ($value === '' || $value === false) {
+        $value = is_scalar($value) ? trim((string) $value) : '';
+        if ($value === '') {
             return null;
         }
-        return (float) $value;
+        // "1,234.50" and "1.234,50": the last separator is the decimal one.
+        if (str_contains($value, ',') && str_contains($value, '.')) {
+            $value = str_replace(strrpos($value, ',') > strrpos($value, '.') ? '.' : ',', '', $value);
+        }
+        return (float) str_replace(',', '.', $value);
     }
 
     private function toBool(mixed $value): bool
@@ -2362,9 +2423,9 @@ final class ProductImporter
         return array_values($parts);
     }
 
-    private function parseDate(string $value): ?string
+    private function parseDate(mixed $value): ?string
     {
-        $value = trim($value);
+        $value = is_scalar($value) ? trim((string) $value) : '';
         if ($value === '') {
             return null;
         }

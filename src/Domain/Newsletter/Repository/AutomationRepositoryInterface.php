@@ -55,6 +55,15 @@ interface AutomationRepositoryInterface
     public function updateEnrollment(AutomationEnrollment $enrollment): void;
 
     /**
+     * Atomically reserves a due enrollment by moving its send time to
+     * $retryAt, so a failed send is retried later instead of in every run.
+     * Returns true when another run already took it.
+     */
+    public function isEnrollmentClaimedElsewhere(AutomationEnrollment $enrollment, \DateTimeImmutable $retryAt): bool;
+
+    public function isUnknownTrackingToken(string $trackingToken): bool;
+
+    /**
      * Step count and total delay_minutes per sequence, keyed by sequence ID.
      * @return array<int, array{count: int, total_minutes: int}>
      */

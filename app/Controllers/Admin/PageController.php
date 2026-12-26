@@ -37,6 +37,12 @@ final class PageController
         return 'pages';
     }
 
+    /** The route already requires pages.edit; pages have no per-author restriction. */
+    private function mayRestoreRevision(Request $request, Post $post): bool
+    {
+        return true;
+    }
+
     public function __construct(
         private readonly Translator $translator,
         private readonly Twig $twig,
@@ -297,7 +303,7 @@ final class PageController
     public function edit(Request $request, Response $response, array $args): Response
     {
         $post = $this->posts->findById((int) $args['id']);
-        if ($post === null) {
+        if ($post === null || $post->getContentType() !== 'page') {
             return $response->withStatus(404);
         }
 
@@ -351,7 +357,7 @@ final class PageController
     {
         $id       = (int) $args['id'];
         $existing = $this->posts->findById($id);
-        if ($existing === null) {
+        if ($existing === null || $existing->getContentType() !== 'page') {
             return $response->withStatus(404);
         }
 
@@ -434,7 +440,7 @@ final class PageController
     {
         $id       = (int) $args['id'];
         $existing = $this->posts->findById($id);
-        if ($existing === null) {
+        if ($existing === null || $existing->getContentType() !== 'page') {
             return $response->withStatus(404);
         }
 
@@ -448,7 +454,7 @@ final class PageController
     public function getPageJson(Request $request, Response $response, array $args): Response
     {
         $page = $this->posts->findById((int) $args['id']);
-        if ($page === null) {
+        if ($page === null || $page->getContentType() !== 'page') {
             return $response->withStatus(404);
         }
 

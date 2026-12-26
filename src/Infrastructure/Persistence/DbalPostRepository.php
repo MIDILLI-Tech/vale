@@ -13,6 +13,14 @@ use ValeApp\Domain\Shared\ValueObject\Slug;
 
 final class DbalPostRepository implements PostRepositoryInterface
 {
+    /**
+     * Ancestor rows already looked up by buildPagePath(): menus, page trees
+     * and hreflang links walk the same parents again and again.
+     *
+     * @var array<int, array<string, mixed>|false>
+     */
+    private array $pathSegments = [];
+
     public function __construct(
         private readonly Connection $db,
     ) {
@@ -114,8 +122,9 @@ final class DbalPostRepository implements PostRepositoryInterface
 
     public function save(Post $post): Post
     {
-        $now  = (new \DateTimeImmutable())->format('Y-m-d H:i:s');
-        $data = [
+        $this->pathSegments = [];
+        $now                = (new \DateTimeImmutable())->format('Y-m-d H:i:s');
+        $data               = [
             'content_type'      => $post->getContentType(),
             'language'          => $post->getLanguage(),
             'translation_of'    => $post->getTranslationOf(),
@@ -158,6 +167,7 @@ final class DbalPostRepository implements PostRepositoryInterface
 
     public function delete(int $id): void
     {
+        $this->pathSegments = [];
         $this->db->delete(VL_DB_PREFIX . 'post_categories', ['post_id' => $id]);
         $this->db->delete(VL_DB_PREFIX . 'post_tags', ['post_id' => $id]);
         $this->db->delete(VL_DB_PREFIX . 'post_meta', ['post_id' => $id]);
@@ -191,7 +201,7 @@ final class DbalPostRepository implements PostRepositoryInterface
             if ($fallback) {
                 $langClause = ' AND (p.language = ? OR (p.translation_of IS NULL AND NOT EXISTS (
                     SELECT 1 FROM ' . $table . ' t2
-                    WHERE t2.translation_of = p.id AND t2.language = ?
+                    WHERE t2.translation_of = p.id AND t2.language = ? AND t2.status = \'published\'
                 )))';
                 $params[]   = $language;
                 $params[]   = $language;
@@ -209,7 +219,7 @@ final class DbalPostRepository implements PostRepositoryInterface
              . ' INNER JOIN ' . VL_DB_PREFIX . 'categories' . ' c ON c.id = pc.category_id AND c.slug = ?'
              . ' WHERE p.content_type = ? AND p.status = ?' . $langClause
              . ' AND (p.expires_at IS NULL OR p.expires_at > ?)'
-             . ' ORDER BY p.published_at DESC LIMIT ? OFFSET ?';
+             . ' ORDER BY p.published_at DESC, p.id DESC LIMIT ? OFFSET ?';
 
         $params[] = (new \DateTimeImmutable())->format('Y-m-d H:i:s');
         $types[]  = ParameterType::STRING;
@@ -255,7 +265,7 @@ final class DbalPostRepository implements PostRepositoryInterface
             if ($fallback) {
                 $langClause = ' AND (p.language = ? OR (p.translation_of IS NULL AND NOT EXISTS (
                     SELECT 1 FROM ' . $table . ' t2
-                    WHERE t2.translation_of = p.id AND t2.language = ?
+                    WHERE t2.translation_of = p.id AND t2.language = ? AND t2.status = \'published\'
                 )))';
                 $params[]   = $language;
                 $params[]   = $language;
@@ -292,7 +302,7 @@ final class DbalPostRepository implements PostRepositoryInterface
             if ($fallback) {
                 $langClause = ' AND (p.language = ? OR (p.translation_of IS NULL AND NOT EXISTS (
                     SELECT 1 FROM ' . $table . ' t2
-                    WHERE t2.translation_of = p.id AND t2.language = ?
+                    WHERE t2.translation_of = p.id AND t2.language = ? AND t2.status = \'published\'
                 )))';
                 $params[]   = $language;
                 $params[]   = $language;
@@ -310,7 +320,7 @@ final class DbalPostRepository implements PostRepositoryInterface
              . ' INNER JOIN ' . VL_DB_PREFIX . 'tags' . ' t ON t.id = pt.tag_id AND t.slug = ?'
              . ' WHERE p.content_type = ? AND p.status = ?' . $langClause
              . ' AND (p.expires_at IS NULL OR p.expires_at > ?)'
-             . ' ORDER BY p.published_at DESC LIMIT ? OFFSET ?';
+             . ' ORDER BY p.published_at DESC, p.id DESC LIMIT ? OFFSET ?';
 
         $params[] = (new \DateTimeImmutable())->format('Y-m-d H:i:s');
         $types[]  = ParameterType::STRING;
@@ -335,7 +345,7 @@ final class DbalPostRepository implements PostRepositoryInterface
             if ($fallback) {
                 $langClause = ' AND (p.language = ? OR (p.translation_of IS NULL AND NOT EXISTS (
                     SELECT 1 FROM ' . $table . ' t2
-                    WHERE t2.translation_of = p.id AND t2.language = ?
+                    WHERE t2.translation_of = p.id AND t2.language = ? AND t2.status = \'published\'
                 )))';
                 $params[]   = $language;
                 $params[]   = $language;
@@ -380,7 +390,7 @@ final class DbalPostRepository implements PostRepositoryInterface
             if (!empty($filters['language_fallback'])) {
                 $sql .= ' AND (language = ? OR (translation_of IS NULL AND NOT EXISTS (
                     SELECT 1 FROM ' . $table . ' t2
-                    WHERE t2.translation_of = ' . $table . '.id AND t2.language = ?
+                    WHERE t2.translation_of = ' . $table . '.id AND t2.language = ? AND t2.status = \'published\'
                 )))';
                 $params[] = $filters['language'];
                 $params[] = $filters['language'];
@@ -407,7 +417,7 @@ final class DbalPostRepository implements PostRepositoryInterface
         }
 
         $parentId = null;
-        $page     = null;
+        $row      = [];
 
         foreach ($segments as $segment) {
             $sql = 'SELECT * FROM ' . VL_DB_PREFIX . 'posts'
@@ -436,16 +446,12 @@ final class DbalPostRepository implements PostRepositoryInterface
                 return null;
             }
 
-            $page = Post::fromRow(
-                $row,
-                $this->fetchCategoryIds((int) $row['id']),
-                $this->fetchTagIds((int) $row['id']),
-                $this->fetchMeta((int) $row['id']),
-            );
             $parentId = (int) $row['id'];
         }
 
-        return $page;
+        // Only the last segment is the requested page; its ancestors merely
+        // have to exist, so they need no categories, tags or meta.
+        return $this->hydratePostRows([$row])[0];
     }
 
     public function buildPagePath(Post $page): string
@@ -456,7 +462,7 @@ final class DbalPostRepository implements PostRepositoryInterface
         // Walk up the parent chain (max 10 levels to prevent infinite loops)
         $i = 0;
         while ($parentId !== null && $i++ < 10) {
-            $row = $this->db->fetchAssociative(
+            $row = $this->pathSegments[$parentId] ??= $this->db->fetchAssociative(
                 'SELECT id, slug, parent_id FROM ' . VL_DB_PREFIX . 'posts' . ' WHERE id = ?',
                 [$parentId],
                 [ParameterType::INTEGER],
@@ -674,7 +680,7 @@ final class DbalPostRepository implements PostRepositoryInterface
             if ($fallback) {
                 $langClause = " AND (p.language = ? OR (p.translation_of IS NULL AND NOT EXISTS (
                     SELECT 1 FROM {$p}posts t2
-                    WHERE t2.translation_of = p.id AND t2.language = ?
+                    WHERE t2.translation_of = p.id AND t2.language = ? AND t2.status = 'published'
                 )))";
                 $langParams = [$language, $language];
                 $langTypes  = [ParameterType::STRING, ParameterType::STRING];
@@ -706,17 +712,12 @@ final class DbalPostRepository implements PostRepositoryInterface
                 . " AND p.id != ? AND p.status = 'published' AND p.content_type = ?"
                 . $langClause
                 . $expirySql
-                . ' ORDER BY p.published_at DESC LIMIT ?',
+                . ' ORDER BY p.published_at DESC, p.id DESC LIMIT ?',
                 [...$catIds, $exclude[0], $post->getContentType(), ...$langParams, $now, $limit],
                 $types,
             );
+            array_push($result, ...$this->hydratePostRows($rows));
             foreach ($rows as $row) {
-                $result[] = Post::fromRow(
-                    $row,
-                    $this->fetchCategoryIds((int) $row['id']),
-                    $this->fetchTagIds((int) $row['id']),
-                    $this->fetchMeta((int) $row['id']),
-                );
                 $exclude[] = (int) $row['id'];
             }
         }
@@ -742,17 +743,12 @@ final class DbalPostRepository implements PostRepositoryInterface
                 . " AND p.status = 'published' AND p.content_type = ?"
                 . $langClause
                 . $expirySql
-                . ' ORDER BY p.published_at DESC LIMIT ?',
+                . ' ORDER BY p.published_at DESC, p.id DESC LIMIT ?',
                 [...$tagIds, ...$exclude, $post->getContentType(), ...$langParams, $now, $need],
                 $types,
             );
+            array_push($result, ...$this->hydratePostRows($rows));
             foreach ($rows as $row) {
-                $result[] = Post::fromRow(
-                    $row,
-                    $this->fetchCategoryIds((int) $row['id']),
-                    $this->fetchTagIds((int) $row['id']),
-                    $this->fetchMeta((int) $row['id']),
-                );
             }
         }
 
@@ -774,7 +770,7 @@ final class DbalPostRepository implements PostRepositoryInterface
             if (!empty($filters['language_fallback'])) {
                 $clauses[] = '(language = ? OR (translation_of IS NULL AND NOT EXISTS (
                     SELECT 1 FROM ' . $table . ' t2
-                    WHERE t2.translation_of = ' . $table . '.id AND t2.language = ?
+                    WHERE t2.translation_of = ' . $table . '.id AND t2.language = ? AND t2.status = \'published\'
                 )))';
                 $params[]  = $filters['language'];
                 $params[]  = $filters['language'];
@@ -825,11 +821,11 @@ final class DbalPostRepository implements PostRepositoryInterface
         }
 
         if (!empty($filters['search'])) {
-            $term = '%' . $filters['search'] . '%';
+            $term = LikePattern::contains((string) $filters['search']);
             $ors  = [
-                'LOWER(title) LIKE LOWER(?)',
-                'LOWER(COALESCE(excerpt, \'\')) LIKE LOWER(?)',
-                'LOWER(slug) LIKE LOWER(?)',
+                'LOWER(title) LIKE LOWER(?)' . LikePattern::ESCAPE,
+                'LOWER(COALESCE(excerpt, \'\')) LIKE LOWER(?)' . LikePattern::ESCAPE,
+                'LOWER(slug) LIKE LOWER(?)' . LikePattern::ESCAPE,
             ];
             $params[] = $term;
             $params[] = $term;
@@ -842,7 +838,7 @@ final class DbalPostRepository implements PostRepositoryInterface
             if (($filters['content_type'] ?? '') === 'page') {
                 $ors[] = 'EXISTS (
                     SELECT 1 FROM ' . $table . ' parent_post
-                    WHERE parent_post.id = ' . $table . '.parent_id AND LOWER(parent_post.title) LIKE LOWER(?))';
+                    WHERE parent_post.id = ' . $table . '.parent_id AND LOWER(parent_post.title) LIKE LOWER(?)' . LikePattern::ESCAPE . ')';
                 $params[] = $term;
                 $types[]  = ParameterType::STRING;
             }
@@ -851,15 +847,15 @@ final class DbalPostRepository implements PostRepositoryInterface
             if (($filters['content_type'] ?? '') !== 'page') {
                 $ors[] = 'EXISTS (
                     SELECT 1 FROM ' . VL_DB_PREFIX . 'users' . ' u
-                    WHERE u.id = ' . $table . '.author_id AND LOWER(u.name) LIKE LOWER(?))';
+                    WHERE u.id = ' . $table . '.author_id AND LOWER(u.name) LIKE LOWER(?)' . LikePattern::ESCAPE . ')';
                 $ors[] = 'EXISTS (
                     SELECT 1 FROM ' . VL_DB_PREFIX . 'post_categories' . ' pcs
                     JOIN ' . VL_DB_PREFIX . 'categories' . ' c ON c.id = pcs.category_id
-                    WHERE pcs.post_id = ' . $table . '.id AND LOWER(c.name) LIKE LOWER(?))';
+                    WHERE pcs.post_id = ' . $table . '.id AND LOWER(c.name) LIKE LOWER(?)' . LikePattern::ESCAPE . ')';
                 $ors[] = 'EXISTS (
                     SELECT 1 FROM ' . VL_DB_PREFIX . 'post_tags' . ' pts
                     JOIN ' . VL_DB_PREFIX . 'tags' . ' t ON t.id = pts.tag_id
-                    WHERE pts.post_id = ' . $table . '.id AND LOWER(t.name) LIKE LOWER(?))';
+                    WHERE pts.post_id = ' . $table . '.id AND LOWER(t.name) LIKE LOWER(?)' . LikePattern::ESCAPE . ')';
                 $params[] = $term;
                 $params[] = $term;
                 $params[] = $term;
@@ -868,7 +864,7 @@ final class DbalPostRepository implements PostRepositoryInterface
                 $types[]  = ParameterType::STRING;
             }
             if (!empty($filters['search_body'])) {
-                $ors[]    = 'LOWER(COALESCE(body, \'\')) LIKE LOWER(?)';
+                $ors[]    = 'LOWER(COALESCE(body, \'\')) LIKE LOWER(?)' . LikePattern::ESCAPE;
                 $params[] = $term;
                 $types[]  = ParameterType::STRING;
             }
@@ -971,7 +967,8 @@ final class DbalPostRepository implements PostRepositoryInterface
 
     public function performSwap(Post $expiring, Post $partner, Slug $archiveSlug): void
     {
-        $liveSlug = (string) $expiring->getSlug();
+        $this->pathSegments = [];
+        $liveSlug           = (string) $expiring->getSlug();
 
         $this->db->transactional(function () use ($expiring, $partner, $archiveSlug, $liveSlug): void {
             $expiring->setSlug($archiveSlug);

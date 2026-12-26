@@ -40,28 +40,28 @@ final class PageviewMiddlewareAdminExclusionTest extends TestCase
 
     public function testEditorPageviewsAreTracked(): void
     {
-        $this->db->method('fetchOne')->willReturn(['slug' => 'editor']);
+        $this->db->method('fetchFirstColumn')->willReturn(['editor']);
 
         self::assertTrue($this->shouldTrack());
     }
 
     public function testAdminPageviewsAreExcluded(): void
     {
-        $this->db->method('fetchOne')->willReturn(['slug' => 'admin']);
+        $this->db->method('fetchFirstColumn')->willReturn(['admin']);
 
         self::assertFalse($this->shouldTrack());
     }
 
     public function testSuperAdminPageviewsAreExcluded(): void
     {
-        $this->db->method('fetchOne')->willReturn(['slug' => 'super_admin']);
+        $this->db->method('fetchFirstColumn')->willReturn(['super_admin']);
 
         self::assertFalse($this->shouldTrack());
     }
 
     public function testDeletedUserRowStillCountsAsVisitor(): void
     {
-        $this->db->method('fetchOne')->willReturn(false);
+        $this->db->method('fetchFirstColumn')->willReturn([]);
 
         self::assertTrue($this->shouldTrack());
     }

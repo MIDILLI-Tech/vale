@@ -12,6 +12,7 @@ use ValeApp\App\Controllers\Front\NewsletterFrontController;
 use ValeApp\Application\Mail\MailService;
 use ValeApp\Application\Newsletter\AutomationService;
 use ValeApp\Domain\Mail\Port\MailInterface;
+use ValeApp\Domain\Membership\Repository\PlanRepositoryInterface;
 use ValeApp\Domain\Newsletter\Entity\Subscriber;
 use ValeApp\Domain\Newsletter\Repository\AutomationRepositoryInterface;
 use ValeApp\Domain\Newsletter\Repository\CampaignRepositoryInterface;
@@ -81,7 +82,8 @@ final class NewsletterFrontControllerTest extends TestCase
             $this->session,
             $this->automationService,
             $this->translator,
-            $this->settings
+            $this->settings,
+            $this->createStub(PlanRepositoryInterface::class)
         );
     }
 

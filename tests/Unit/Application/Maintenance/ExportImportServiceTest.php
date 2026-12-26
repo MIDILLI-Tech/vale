@@ -52,7 +52,7 @@ final class ExportImportServiceTest extends TestCase
             "CREATE TABLE vl_menu_items (id INTEGER PRIMARY KEY AUTOINCREMENT, menu_id INTEGER, parent_id INTEGER NULL, type TEXT, label TEXT, url TEXT NULL, reference_id INTEGER NULL, sort_order INTEGER DEFAULT 0)",
             'CREATE TABLE vl_forms (id INTEGER PRIMARY KEY AUTOINCREMENT, slug TEXT, name TEXT, translation_of INTEGER NULL)',
             'CREATE TABLE vl_form_submissions (id INTEGER PRIMARY KEY AUTOINCREMENT, form_id INTEGER, data TEXT NULL)',
-            'CREATE TABLE vl_coupons (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT UNIQUE, allowed_product_ids TEXT NULL, uses_count INTEGER DEFAULT 0)',
+            'CREATE TABLE vl_coupons (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT UNIQUE, allowed_product_ids TEXT NULL, is_active INTEGER DEFAULT 1, uses_count INTEGER DEFAULT 0)',
             'CREATE TABLE vl_redirects (id INTEGER PRIMARY KEY AUTOINCREMENT, old_path TEXT UNIQUE, new_path TEXT)',
             'CREATE TABLE vl_country_tax_rates (id INTEGER PRIMARY KEY AUTOINCREMENT, country_code TEXT UNIQUE, rate TEXT NULL)',
             'CREATE TABLE vl_membership_plans (id INTEGER PRIMARY KEY AUTOINCREMENT, slug TEXT UNIQUE, name TEXT)',
@@ -79,6 +79,28 @@ final class ExportImportServiceTest extends TestCase
         $adminId = (int) $this->db->lastInsertId();
         $this->db->insert('vl_user_roles', ['user_id' => $adminId, 'role_id' => $adminRoleId]);
         return ['adminRoleId' => $adminRoleId, 'editorRoleId' => $editorRoleId, 'adminId' => $adminId];
+    }
+
+    public function testACouponThatLosesItsProductLimitIsImportedInactive(): void
+    {
+        $this->seedTarget();
+
+        $result = $this->service->import(['data' => [
+            'products' => [
+                ['id' => 30, 'slug' => 'widget', 'language' => 'en', 'name' => 'Widget', 'variations' => [], 'categories' => [], 'images' => []],
+            ],
+            'coupons' => [
+                ['id' => 1, 'code' => 'KNOWN', 'allowed_product_ids' => '[30]', 'is_active' => 1],
+                ['id' => 2, 'code' => 'LOST', 'allowed_product_ids' => '[77]', 'is_active' => 1],
+                ['id' => 3, 'code' => 'OPEN', 'allowed_product_ids' => '[]', 'is_active' => 1],
+            ],
+        ]]);
+
+        self::assertTrue($result['success']);
+        self::assertEquals(
+            ['KNOWN' => 1, 'LOST' => 0, 'OPEN' => 1],
+            $this->db->fetchAllKeyValue('SELECT code, is_active FROM vl_coupons'),
+        );
     }
 
     public function testFeaturedImageIdIsRemapped(): void

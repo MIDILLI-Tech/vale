@@ -15,6 +15,8 @@ trait RevisionControllerTrait
 {
     abstract protected function revisionUrlPrefix(): string;
 
+    abstract private function mayRestoreRevision(Request $request, Post $post): bool;
+
     /**
      * The newest revision is written just before each save, so its author is
      * the last editor; records without revisions fall back to the timestamp.
@@ -34,10 +36,20 @@ trait RevisionControllerTrait
         ];
     }
 
+    /** The pages screen must not reach posts, whose permissions differ. */
+    private function findRevisionedPost(int $postId): ?Post
+    {
+        $post = $this->posts->findById($postId);
+
+        return $post !== null && $this->revisionUrlPrefix() === 'pages' && $post->getContentType() !== 'page'
+            ? null
+            : $post;
+    }
+
     public function revisionsJson(Request $request, Response $response, array $args): Response
     {
         $postId = (int) $args['id'];
-        $post   = $this->posts->findById($postId);
+        $post   = $this->findRevisionedPost($postId);
         if ($post === null) {
             return $response->withStatus(404);
         }
@@ -100,7 +112,7 @@ trait RevisionControllerTrait
             return $response->withStatus(400);
         }
 
-        $post = $this->posts->findById($postId);
+        $post = $this->findRevisionedPost($postId);
         if ($post === null) {
             return $response->withStatus(404);
         }
@@ -159,7 +171,7 @@ trait RevisionControllerTrait
         $postId = (int) $args['id'];
         $revId  = (int) $args['revId'];
 
-        $post = $this->posts->findById($postId);
+        $post = $this->findRevisionedPost($postId);
         if ($post === null) {
             return $response->withStatus(404);
         }
@@ -169,11 +181,7 @@ trait RevisionControllerTrait
             return $response->withStatus(404);
         }
 
-        $permissions = $request->getAttribute('user_permissions', $this->session->get('user_permissions', []));
-        if (
-            !in_array('posts.edit_others', $permissions, true)
-            && $post->getAuthorId() !== (int) $this->session->get('user_id')
-        ) {
+        if (!$this->mayRestoreRevision($request, $post)) {
             return $response->withStatus(403);
         }
 

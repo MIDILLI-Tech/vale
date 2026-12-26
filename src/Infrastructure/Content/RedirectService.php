@@ -111,6 +111,14 @@ class RedirectService
      */
     public function findRedirect(string $path): ?string
     {
+        $target = $this->resolveRedirect($path);
+
+        // A chain that ends where it started would bounce the browser forever.
+        return $target === $path ? null : $target;
+    }
+
+    private function resolveRedirect(string $path, int $hops = 0): ?string
+    {
         $p = VL_DB_PREFIX;
 
         // 0. Manual alias first (no setting gate)
@@ -141,7 +149,7 @@ class RedirectService
         );
 
         if ($row) {
-            return $this->applyPrefixChain((string) $row['new_path']);
+            return $this->applyPrefixChain((string) $row['new_path'], $prefixRows);
         }
 
         // 2. Prefix match (for changing /blog/* to /news/*)
@@ -152,12 +160,17 @@ class RedirectService
             if ($path === $oldPrefix) {
                 return $newPrefix;
             }
-            if (str_starts_with($path, $oldPrefix . '/')) {
+            // /blog -> /blog/news: the new section lies below the old prefix, so
+            // a path already inside it must not be converted again (and again).
+            if ($this->isInside($newPrefix, $oldPrefix) && ($path === $newPrefix || $this->isInside($path, $newPrefix))) {
+                continue;
+            }
+            if ($this->isInside($path, $oldPrefix)) {
                 $suffix        = substr($path, strlen($oldPrefix));
                 $convertedPath = $newPrefix . $suffix;
                 // Avoid redirect loops: check if the converted path itself has an
                 // exact match or further prefix redirect to follow.
-                $chained = $this->findRedirect($convertedPath);
+                $chained = $hops < self::MAX_CHAIN_HOPS ? $this->resolveRedirect($convertedPath, $hops + 1) : null;
                 return $chained ?? $convertedPath;
             }
         }
@@ -227,6 +240,9 @@ class RedirectService
     }
 
     public const MAX_ALIASES = 10;
+
+    /** Longest chain of prefix renames that is followed for one request. */
+    private const MAX_CHAIN_HOPS = 10;
 
     /**
      * Build a canonical public path from a section base path and a relative
@@ -321,12 +337,14 @@ class RedirectService
      * Chain an exact-match target through prefix redirects: if the target
      * still uses an old prefix (e.g. /yazilar/slug but prefix changed to
      * /blog), apply the prefix redirect to keep the target valid.
+     *
+     * @param list<array<string, mixed>>|null $prefixRows already loaded prefix rows
      */
-    private function applyPrefixChain(string $newPath): string
+    private function applyPrefixChain(string $newPath, ?array $prefixRows = null): string
     {
         $p = VL_DB_PREFIX;
 
-        $prefixRows = $this->db->fetchAllAssociative(
+        $prefixRows ??= $this->db->fetchAllAssociative(
             "SELECT old_path, new_path FROM {$p}redirects WHERE is_prefix = TRUE ORDER BY LENGTH(old_path) DESC"
         );
 
@@ -336,12 +354,20 @@ class RedirectService
             if ($newPath === $oldPrefix) {
                 return $newPrefix;
             }
-            if (str_starts_with($newPath, $oldPrefix . '/')) {
+            if ($this->isInside($newPrefix, $oldPrefix) && ($newPath === $newPrefix || $this->isInside($newPath, $newPrefix))) {
+                continue;
+            }
+            if ($this->isInside($newPath, $oldPrefix)) {
                 return $newPrefix . substr($newPath, strlen($oldPrefix));
             }
         }
 
         return $newPath;
+    }
+
+    private function isInside(string $path, string $prefix): bool
+    {
+        return str_starts_with($path, $prefix . '/');
     }
 
     private function isAutoRedirectEnabled(): bool

@@ -138,6 +138,11 @@ class Subscriber extends BaseEntity
 
     public function confirm(): void
     {
+        // Reopening the confirmation link must not overwrite the opt-in proof.
+        if ($this->status === 'active' && $this->confirmedAt !== null) {
+            return;
+        }
+
         $this->status      = 'active';
         $this->confirmedAt = new \DateTimeImmutable();
     }

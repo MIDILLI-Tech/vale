@@ -21,6 +21,9 @@ final class AvatarStorage
 
     public const DIRECTORY = 'avatars';
 
+    /** Decoded size limit: a 1 MB PNG can expand to several gigabytes. */
+    public const MAX_PIXELS = 25000000;
+
     public function __construct(
         private readonly string $uploadDir,
         private readonly bool $webpEnabled = false,
@@ -168,6 +171,10 @@ final class AvatarStorage
             throw new \RuntimeException(__('Please upload a JPEG or PNG image.'));
         }
 
+        if ($info[0] * $info[1] > self::MAX_PIXELS) {
+            throw new \RuntimeException(__('The image exceeds the maximum allowed size.'));
+        }
+
         $source = match ($info[2]) {
             IMAGETYPE_JPEG => @imagecreatefromjpeg($sourcePath) ?: null,
             IMAGETYPE_PNG  => @imagecreatefrompng($sourcePath) ?: null,
@@ -177,6 +184,11 @@ final class AvatarStorage
         if ($source === null) {
             throw new \RuntimeException(__('Please upload a JPEG or PNG image.'));
         }
+
+        $source = ImageProcessor::applyOrientation(
+            $source,
+            ImageProcessor::exifOrientation($sourcePath, $info[2]),
+        );
 
         $width   = imagesx($source);
         $height  = imagesy($source);

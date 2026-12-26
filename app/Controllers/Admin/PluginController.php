@@ -183,7 +183,7 @@ final class PluginController
             $this->pageCache->flush();
         } catch (InvalidPluginException $e) {
             error_log('[Vale plugin] ' . $e->getMessage());
-            $this->session->set('flash_error', $e->userMessage ?? $e->getMessage());
+            $this->session->set('flash_error', e($e->userMessage ?? $e->getMessage()));
         }
 
         return $response->withHeader('Location', admin_url('/plugins'))->withStatus(302);

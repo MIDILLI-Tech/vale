@@ -129,7 +129,7 @@ final class PostController
 
     public function index(ServerRequestInterface $request, ResponseInterface $response): ResponseInterface
     {
-        $params  = $request->getQueryParams();
+        $params  = array_filter($request->getQueryParams(), 'is_scalar');
         $page    = max(1, (int) ($params['page'] ?? 1));
         $perPage = 10;
 
@@ -252,7 +252,7 @@ final class PostController
             return $this->twig->render($response->withStatus(404), 'errors/404.twig');
         }
 
-        $params      = $request->getQueryParams();
+        $params      = array_filter($request->getQueryParams(), 'is_scalar');
         $page        = max(1, (int) ($params['page'] ?? 1));
         $perPage     = 10;
         $contentType = $type->getSlug()->__toString();
@@ -393,7 +393,7 @@ final class PostController
             return $this->twig->render($response->withStatus(404), 'errors/404.twig');
         }
 
-        $params        = $request->getQueryParams();
+        $params        = array_filter($request->getQueryParams(), 'is_scalar');
         $cpage         = max(1, (int) ($params['cpage'] ?? 1));
         $commentsPP    = max(1, (int) ($this->settings->get('comments_per_page', '5')));
         $topLevel      = $this->comments->findTopLevelByEntityPaginated($contentType, $post->getId(), new Pagination($cpage, $commentsPP));
@@ -907,7 +907,7 @@ final class PostController
             $this->seoState->setTranslations($translationMap);
         }
 
-        $params   = $request->getQueryParams();
+        $params   = array_filter($request->getQueryParams(), 'is_scalar');
         $page     = max(1, (int) ($params['page'] ?? 1));
         $perPage  = 10;
         $search   = trim($params['search'] ?? '');
@@ -1040,7 +1040,7 @@ final class PostController
             $this->seoState->setTranslations($translationMap);
         }
 
-        $params   = $request->getQueryParams();
+        $params   = array_filter($request->getQueryParams(), 'is_scalar');
         $page     = max(1, (int) ($params['page'] ?? 1));
         $perPage  = 10;
         $search   = trim($params['search'] ?? '');
@@ -1210,7 +1210,7 @@ final class PostController
         $titles      = $split['titles'];
         $totalPages  = $split['total_pages'];
 
-        $params      = $request->getQueryParams();
+        $params      = array_filter($request->getQueryParams(), 'is_scalar');
         $currentPage = max(1, min($totalPages, (int) ($params['page'] ?? 1)));
 
         // Set entity body to active page segment

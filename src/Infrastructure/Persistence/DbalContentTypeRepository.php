@@ -12,6 +12,14 @@ use ValeApp\Domain\Shared\ValueObject\Slug;
 
 final class DbalContentTypeRepository implements ContentTypeRepositoryInterface
 {
+    /**
+     * Slug lookups of this request; one page render asks for the same type
+     * several times (routing, prefixes, sidebar, template).
+     *
+     * @var array<string, ?ContentType>
+     */
+    private array $bySlug = [];
+
     public function __construct(
         private readonly Connection $db,
     ) {
@@ -30,13 +38,21 @@ final class DbalContentTypeRepository implements ContentTypeRepositoryInterface
 
     public function findBySlug(Slug $slug): ?ContentType
     {
-        $row = $this->db->fetchAssociative(
-            'SELECT * FROM ' . VL_DB_PREFIX . 'content_types' . ' WHERE slug = ?',
-            [(string) $slug],
-            [ParameterType::STRING],
-        );
+        $key = (string) $slug;
 
-        return $row !== false ? ContentType::fromRow($row) : null;
+        if (!array_key_exists($key, $this->bySlug)) {
+            $row = $this->db->fetchAssociative(
+                'SELECT * FROM ' . VL_DB_PREFIX . 'content_types' . ' WHERE slug = ?',
+                [$key],
+                [ParameterType::STRING],
+            );
+            $this->bySlug[$key] = $row !== false ? ContentType::fromRow($row) : null;
+        }
+
+        // Callers may edit the entity before saving it — hand out a copy.
+        $type = $this->bySlug[$key];
+
+        return $type !== null ? clone $type : null;
     }
 
     /** @inheritDoc */
@@ -83,6 +99,8 @@ final class DbalContentTypeRepository implements ContentTypeRepositoryInterface
 
     public function save(ContentType $type): ContentType
     {
+        $this->bySlug = [];
+
         $now  = (new \DateTimeImmutable())->format('Y-m-d H:i:s');
         $data = [
             'name'         => $type->getName(),
@@ -110,6 +128,8 @@ final class DbalContentTypeRepository implements ContentTypeRepositoryInterface
 
     public function delete(int $id): void
     {
+        $this->bySlug = [];
+
         $this->db->delete(VL_DB_PREFIX . 'content_types', ['id' => $id, 'is_system' => 0]);
     }
 

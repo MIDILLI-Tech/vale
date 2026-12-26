@@ -84,8 +84,11 @@ final class PostApiController
     /** PUT /api/v1/posts/{id} or /api/v1/pages/{id} */
     public function update(ServerRequestInterface $request, ResponseInterface $response, array $args): ResponseInterface
     {
-        $id = (int) ($args['id'] ?? 0);
-        if ($this->posts->findById($id) === null) {
+        $id   = (int) ($args['id'] ?? 0);
+        $post = $this->posts->findById($id);
+        // /posts must not reach pages (or other types): the route's ability
+        // covers one type only, and saving would convert the record.
+        if ($post === null || $post->getContentType() !== $request->getAttribute('_content_type', 'post')) {
             return $this->error($response, 404, 'Not Found');
         }
         return $this->saveContent($request, $response, $id);
@@ -97,6 +100,11 @@ final class PostApiController
         $id   = (int) ($args['id'] ?? 0);
         $post = $this->posts->findById($id);
         if ($post === null) {
+            return $this->error($response, 404, 'Not Found');
+        }
+
+        $ability = $post->getContentType() === 'page' ? 'delete:pages' : 'delete:posts';
+        if (!ApiStatusFilter::tokenHasAbility($request->getAttribute('api_abilities', ''), $ability)) {
             return $this->error($response, 404, 'Not Found');
         }
 

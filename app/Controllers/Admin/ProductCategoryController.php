@@ -167,13 +167,10 @@ final class ProductCategoryController
             $category->setSlug($this->slugService->unique($rawSlug, VL_DB_PREFIX . 'product_categories', 'slug', $category->getId()));
         }
 
-        if ($oldSlug !== (string) $category->getSlug()) {
-            $createRedirect = !empty($body['create_redirect']);
-            if ($createRedirect) {
-                $shopPrefix     = '/' . ltrim($this->settings->get('routing_shop_prefix', '/shop'), '/');
-                $categoryPrefix = '/' . ltrim($this->settings->get('routing_category_prefix', '/category'), '/');
-                $this->redirects->recordRedirect($shopPrefix . $categoryPrefix . '/' . $oldSlug, $shopPrefix . $categoryPrefix . '/' . (string) $category->getSlug());
-            }
+        $parentId = !empty($body['parent_id']) ? (int) $body['parent_id'] : null;
+        if ($this->wouldCreateCycle((int) $category->getId(), $parentId)) {
+            $this->session->flash('error', $this->translator->get('Invalid input.'));
+            return $response->withHeader('Location', admin_url('/product-categories'))->withStatus(302);
         }
 
         $targetLanguage = (string) ($body['language'] ?? $category->getLanguage());
@@ -204,12 +201,34 @@ final class ProductCategoryController
         $category->setLanguage($targetLanguage);
         $category->setTranslationOf($translationOf);
         $category->setDescription(!empty($body['description']) ? $body['description'] : null);
-        $category->setParentId(!empty($body['parent_id']) ? (int) $body['parent_id'] : null);
+        $category->setParentId($parentId);
 
         $this->categories->save($category);
+
+        if ($oldSlug !== (string) $category->getSlug() && !empty($body['create_redirect'])) {
+            $shopPrefix     = '/' . ltrim($this->settings->get('routing_shop_prefix', '/shop'), '/');
+            $categoryPrefix = '/' . ltrim($this->settings->get('routing_category_prefix', '/category'), '/');
+            $this->redirects->recordRedirect($shopPrefix . $categoryPrefix . '/' . $oldSlug, $shopPrefix . $categoryPrefix . '/' . (string) $category->getSlug());
+        }
+
         $this->pageCache?->flush();
         $this->session->flash('success', $this->translator->get('Category updated.'));
         return $response->withHeader('Location', admin_url('/product-categories'))->withStatus(302);
+    }
+
+    /** A category below itself drops out of every tree, together with its children. */
+    private function wouldCreateCycle(int $categoryId, ?int $parentId): bool
+    {
+        $seen = [];
+        while ($parentId !== null && !isset($seen[$parentId])) {
+            if ($parentId === $categoryId) {
+                return true;
+            }
+            $seen[$parentId] = true;
+            $parentId        = $this->categories->findById($parentId)?->getParentId();
+        }
+
+        return false;
     }
 
     public function destroy(Request $request, Response $response, array $args): Response

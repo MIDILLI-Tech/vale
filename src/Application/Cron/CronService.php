@@ -45,6 +45,9 @@ final class CronService
 {
     private const LAST_RAN_KEY = 'cron_last_ran';
 
+    /** "timestamp|version" of the last failed automatic update. */
+    private const AUTO_APPLY_FAILED_KEY = 'update_auto_apply_failed';
+
     /** @var array<string, bool>|null Cache for active custom content types */
     private ?array $activeCustomTypesCache = null;
 
@@ -132,8 +135,9 @@ final class CronService
                 try {
                     $this->newsletter->sendCampaign($campaign);
                     $result['campaigns_sent']++;
-                } catch (\Throwable) {
+                } catch (\Throwable $e) {
                     // Continue with other jobs if one fails
+                    error_log('[Cron] Campaign ' . $campaign->getId() . ' failed: ' . $e->getMessage());
                 }
             }
         }
@@ -315,7 +319,7 @@ final class CronService
         // either --force-update flag OR auto_check is enabled
         $autoApply   = $this->settings->get('update_auto_apply', 'false') ?? 'false';
         $shouldApply = $autoApply === 'true' && $this->updater->isUpdateAvailable();
-        $canApply    = $updatesEnabled       && ($forceUpdate || ($autoCheck !== 'false'));
+        $canApply    = $updatesEnabled       && ($forceUpdate || ($autoCheck !== 'false' && !$this->autoApplyRecentlyFailed()));
         if ($shouldApply && $canApply) {
             $lockFile = ($this->rootDir !== '' ? $this->rootDir : (string) getcwd())
                 . '/storage/framework/update.lock';
@@ -345,6 +349,11 @@ final class CronService
                         }
                     }
                 } catch (\Throwable $e) {
+                    $this->settings->set(
+                        self::AUTO_APPLY_FAILED_KEY,
+                        time() . '|' . ($manifest['version'] ?? ''),
+                        'cron',
+                    );
                     if ($this->updateNotifier !== null) {
                         try {
                             $this->updateNotifier->notifyAutoApplyResult($manifest ?? [], false, $e->getMessage());
@@ -867,6 +876,17 @@ final class CronService
         }
 
         return new \DateTimeImmutable() > $updatedAt->modify("+{$intervalHours} hours");
+    }
+
+    /**
+     * A failing update is retried once a day, not on every run: each attempt
+     * takes the site offline and pushes a good backup out of the rotation.
+     */
+    private function autoApplyRecentlyFailed(): bool
+    {
+        [$failedAt, $version] = explode('|', (string) $this->settings->get(self::AUTO_APPLY_FAILED_KEY, '')) + ['', ''];
+
+        return $version === $this->updater->getAvailableVersion() && time() - (int) $failedAt < 86400;
     }
 
     private function isUpdateCheckDue(bool $forceUpdate): bool

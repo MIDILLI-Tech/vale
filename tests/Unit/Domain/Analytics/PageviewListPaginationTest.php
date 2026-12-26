@@ -214,12 +214,14 @@ final class PageviewListPaginationTest extends TestCase
      */
     private function connectionCapturing(array $rows, ?array &$captured = null): Connection
     {
-        $db = $this->createStub(Connection::class);
-        $db->method('fetchAllAssociative')->willReturnCallback(
-            static function (string $sql, array $params = []) use (&$captured, $rows): array {
-                $captured[] = ['sql' => $sql, 'params' => $params];
-                return $rows;
-            }
+        $db     = $this->createStub(Connection::class);
+        $record = static function (string $sql, array $params = []) use (&$captured, $rows): array {
+            $captured[] = ['sql' => $sql, 'params' => $params];
+            return $rows;
+        };
+        $db->method('fetchAllAssociative')->willReturnCallback($record);
+        $db->method('iterateAssociative')->willReturnCallback(
+            static fn (string $sql, array $params = []): \ArrayIterator => new \ArrayIterator($record($sql, $params))
         );
         $db->method('getDatabasePlatform')->willReturn(new MySQLPlatform());
 

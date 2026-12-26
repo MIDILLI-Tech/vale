@@ -195,7 +195,8 @@ final class ProductFeedService
         }
 
         foreach ($variations as $v) {
-            $varSku = !empty($v['sku']) ? $v['sku'] : $product->getSku() . '-' . $v['id'];
+            $groupId = $product->getSku() ?: (string) $product->getId();
+            $varSku  = !empty($v['sku']) ? $v['sku'] : $groupId . '-' . $v['id'];
             if (empty($varSku)) {
                 continue;
             }
@@ -203,7 +204,7 @@ final class ProductFeedService
             $item = $doc->createElement('item');
 
             $this->appendG($doc, $item, 'id', (string) $varSku);
-            $this->appendG($doc, $item, 'item_group_id', (string) $product->getSku());
+            $this->appendG($doc, $item, 'item_group_id', $groupId);
             $this->appendG($doc, $item, 'title', $this->sanitize($product->getName()), true);
             $this->appendG($doc, $item, 'description', $this->sanitize(
                 $product->getMetaDescription() ?? $product->getShortDescription() ?? $product->getDescription() ?? '',
@@ -211,10 +212,14 @@ final class ProductFeedService
             $this->appendG($doc, $item, 'link', $this->productUrl($product));
 
             $varPrice     = !empty($v['price']) ? (float) $v['price'] : $product->getPrice();
-            $varSalePrice = !empty($v['sale_price']) ? (float) $v['sale_price'] : null;
+            $varSalePrice = VariationPrice::isOnSale($v) ? (float) $v['sale_price'] : null;
 
             $varStockStatus = $v['stock_status'] ?? 'in_stock';
-            $this->appendG($doc, $item, 'availability', $varStockStatus === 'in_stock' ? 'in_stock' : 'out_of_stock');
+            $this->appendG($doc, $item, 'availability', match ($varStockStatus) {
+                'in_stock'     => 'in_stock',
+                'on_backorder' => 'backorder',
+                default        => 'out_of_stock',
+            });
             $this->appendG($doc, $item, 'price', $this->formatPrice($varPrice));
             if ($varSalePrice !== null) {
                 $this->appendG($doc, $item, 'sale_price', $this->formatPrice($varSalePrice));

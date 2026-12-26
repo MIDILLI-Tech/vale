@@ -70,7 +70,7 @@ final class LocaleMiddleware implements MiddlewareInterface
         // and localized prefixes for internal routing, but canonical URLs,
         // og:url and JSON-LD must reflect what the visitor actually requested.
         $request   = $request->withAttribute('vl_requested_path', $fullPath);
-        $langParam = isset($params['lang']) ? strtolower(trim((string) $params['lang'])) : null;
+        $langParam = is_string($params['lang'] ?? null) ? strtolower(trim($params['lang'])) : null;
 
         // Ensure session is started for persistence logic
         $this->session->start();
@@ -153,7 +153,7 @@ final class LocaleMiddleware implements MiddlewareInterface
                             break;
                         }
                         $globalPrefixKey = 'routing_' . $type . '_prefix';
-                        $globalPrefix    = $this->settings->get($globalPrefixKey, ($type === 'page' ? '' : '/' . $type));
+                        $globalPrefix    = $this->settings->get($globalPrefixKey, RoutingPrefixTypes::DEFAULT_PREFIXES[$type]);
                         $globalPrefix    = '/' . ltrim((string) $globalPrefix, '/');
 
                         $localPrefixKey = $globalPrefixKey . '_' . $locale;
@@ -184,7 +184,7 @@ final class LocaleMiddleware implements MiddlewareInterface
                     if (!$rewritten) {
                         foreach (RoutingPrefixTypes::CONTENT_TYPES as $type) {
                             $globalPrefixKey = 'routing_' . $type . '_prefix';
-                            $globalPrefix    = $this->settings->get($globalPrefixKey, ($type === 'page' ? '' : '/' . $type));
+                            $globalPrefix    = $this->settings->get($globalPrefixKey, RoutingPrefixTypes::DEFAULT_PREFIXES[$type]);
                             $globalPrefix    = '/' . ltrim((string) $globalPrefix, '/');
 
                             if ($globalPrefix !== '/' && ($pathWithoutLocale === $globalPrefix || str_starts_with($pathWithoutLocale, $globalPrefix . '/'))) {
@@ -217,7 +217,8 @@ final class LocaleMiddleware implements MiddlewareInterface
 
         // Admin UI uses the configured admin language. The public-site visitor
         // language cookie (vl_locale) must not override the admin setting.
-        if (str_starts_with($path, '/admin')) {
+        $isAdminPath = $path === '/admin' || str_starts_with($path, '/admin/');
+        if ($isAdminPath) {
             // The interface language follows the available UI translations, not
             // the content languages a site serves to visitors.
             $locale = $this->resolveAdminLocale($langParam, $this->translator->getUiLocales());
@@ -247,7 +248,7 @@ final class LocaleMiddleware implements MiddlewareInterface
 
                     foreach ($prefixTypes as $type) {
                         $globalPrefixKey = 'routing_' . $type . '_prefix';
-                        $globalPrefix    = '/' . ltrim((string) $this->settings->get($globalPrefixKey, ($type === 'page' ? '' : '/' . $type)), '/');
+                        $globalPrefix    = '/' . ltrim((string) $this->settings->get($globalPrefixKey, RoutingPrefixTypes::DEFAULT_PREFIXES[$type]), '/');
 
                         foreach ($supported as $candidateLocale) {
                             $localPrefixKey = $globalPrefixKey . '_' . $candidateLocale;
@@ -317,8 +318,8 @@ final class LocaleMiddleware implements MiddlewareInterface
             // 3) Cookie (only when multi-language content is enabled)
             if ($multiLang && $locale === null) {
                 $cookies = $request->getCookieParams();
-                if (isset($cookies[self::COOKIE_NAME])) {
-                    $cookieLocale = strtolower(trim((string) $cookies[self::COOKIE_NAME]));
+                if (is_string($cookies[self::COOKIE_NAME] ?? null)) {
+                    $cookieLocale = strtolower(trim($cookies[self::COOKIE_NAME]));
                     if (in_array($cookieLocale, $supported, true)) {
                         $locale = $cookieLocale;
                     }
@@ -345,8 +346,12 @@ final class LocaleMiddleware implements MiddlewareInterface
         $resolvedLocale = $locale ?? $this->translator->getLocale();
         $this->injectLocalizedSiteGlobals($resolvedLocale);
 
-        // Reload menus with the current locale (handles multi-language filtering)
-        $this->injectMenus($resolvedLocale);
+        // Reload menus with the current locale (handles multi-language filtering).
+        // Admin screens and the JSON API never render a theme menu, so they skip
+        // the per-item content lookups.
+        if (!$isAdminPath && !str_starts_with($path, '/api/')) {
+            $this->injectMenus($resolvedLocale);
+        }
 
         $response = $handler->handle($request);
 
@@ -363,7 +368,8 @@ final class LocaleMiddleware implements MiddlewareInterface
             return $response;
         }
 
-        return $response->withHeader(
+        // Added, not replaced: the response may already set cookies of its own.
+        return $response->withAddedHeader(
             'Set-Cookie',
             self::COOKIE_NAME . '=' . $locale . '; Path=/; Max-Age=31536000; SameSite=Lax'
         );

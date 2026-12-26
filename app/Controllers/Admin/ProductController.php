@@ -145,7 +145,7 @@ final class ProductController
 
     public function index(Request $request, Response $response): Response
     {
-        $params  = $request->getQueryParams();
+        $params  = array_filter($request->getQueryParams(), 'is_scalar');
         $filters = [];
         if (!empty($params['status'])) {
             if ($params['status'] === 'on_sale') {
@@ -411,14 +411,6 @@ final class ProductController
         $product->setType($this->deriveProductType($product->getShippingClass(), $variations));
         $this->products->save($product);
 
-        try {
-            $this->syncProductAliases($product, null, $body['aliases'] ?? '');
-        } catch (ValidationException $e) {
-            $this->session->flash('error', implode(' ', $e->getErrors()['aliases'] ?? ['Invalid aliases.']));
-            return $response->withHeader('Location', admin_url('/products/create'))->withStatus(302);
-        }
-        $this->flashAliasShadowWarning($this->productCanonicalFor($product));
-
         if (!empty($variations)) {
             $this->products->saveVariations($product->getId(), $variations);
         }
@@ -439,6 +431,17 @@ final class ProductController
         $this->session->flash('success', $this->translator->get('Product created.'));
         $this->saveSeo->execute('product', $product->getId(), (array) ($body['seo'] ?? []));
         $this->events->doAction('product.created', $product);
+
+        // Last on purpose: the product exists by now, so a bad alias must not
+        // drop its variations or send the admin back to an empty create form.
+        try {
+            $this->syncProductAliases($product, null, $body['aliases'] ?? '');
+        } catch (ValidationException $e) {
+            $this->session->flash('error', implode(' ', $e->getErrors()['aliases'] ?? ['Invalid aliases.']));
+            return $response->withHeader('Location', admin_url('/products/' . $product->getId() . '/edit'))->withStatus(302);
+        }
+        $this->flashAliasShadowWarning($this->productCanonicalFor($product));
+
         return $response->withHeader('Location', admin_url('/products'))->withStatus(302);
     }
 
@@ -575,15 +578,6 @@ final class ProductController
             }
         }
 
-        try {
-            $oldCanonical = $this->redirects->contentCanonical($this->productBasePath(), $oldSlug);
-            $this->syncProductAliases($product, $oldCanonical, $body['aliases'] ?? '');
-        } catch (ValidationException $e) {
-            $this->session->flash('error', implode(' ', $e->getErrors()['aliases'] ?? ['Invalid aliases.']));
-            return $response->withHeader('Location', admin_url('/products/' . $args['id'] . '/edit'))->withStatus(302);
-        }
-        $this->flashAliasShadowWarning($this->productCanonicalFor($product));
-
         $this->products->saveVariations($product->getId(), $variations);
 
         $galleryIds = $this->filterGalleryMediaIds(
@@ -602,6 +596,16 @@ final class ProductController
         $this->session->flash('success', $this->translator->get('Product updated.'));
         $this->saveSeo->execute('product', $product->getId(), (array) ($body['seo'] ?? []));
         $this->events->doAction('product.updated', $product);
+
+        try {
+            $oldCanonical = $this->redirects->contentCanonical($this->productBasePath(), $oldSlug);
+            $this->syncProductAliases($product, $oldCanonical, $body['aliases'] ?? '');
+        } catch (ValidationException $e) {
+            $this->session->flash('error', implode(' ', $e->getErrors()['aliases'] ?? ['Invalid aliases.']));
+            return $response->withHeader('Location', admin_url('/products/' . $args['id'] . '/edit'))->withStatus(302);
+        }
+        $this->flashAliasShadowWarning($this->productCanonicalFor($product));
+
         return $response->withHeader('Location', admin_url('/products/' . $args['id'] . '/edit'))->withStatus(302);
     }
 
@@ -650,13 +654,19 @@ final class ProductController
             return $data;
         };
 
+        $params = array_filter($params, 'is_scalar');
+
         if (!empty($params['ids'])) {
-            $ids      = array_filter(array_map('intval', explode(',', $params['ids'])));
+            $ids   = array_filter(array_map('intval', explode(',', (string) $params['ids'])));
+            $found = [];
+            foreach ($this->products->findByIds($ids) as $p) {
+                $found[(int) $p->getId()] = $p;
+            }
+            // Keep the requested order.
             $products = [];
             foreach ($ids as $id) {
-                $p = $this->products->findById($id);
-                if ($p !== null) {
-                    $products[] = $p;
+                if (isset($found[$id])) {
+                    $products[] = $found[$id];
                 }
             }
             if ($withVariations) {
@@ -1666,13 +1676,15 @@ final class ProductController
             $attrs = is_string($v['attributes']) ? json_decode($v['attributes'], true) : $v['attributes'];
             $dlv   = array_values(array_filter(array_map(
                 $getMediaUrl,
-                $this->products->findVariationDownloadFileIds((int) $v['id'])
+                $v['download_file_ids'] ?? $this->products->findVariationDownloadFileIds((int) $v['id'])
             )));
 
             $variationsData[] = [
                 'sku'                        => $v['sku'],
                 'price'                      => (float) $v['price'],
                 'sale_price'                 => isset($v['sale_price']) ? (float) $v['sale_price'] : null,
+                'sale_price_start'           => $v['sale_price_start'] ?? null,
+                'sale_price_end'             => $v['sale_price_end']   ?? null,
                 'stock_quantity'             => (int) $v['stock_quantity'],
                 'stock_status'               => $v['stock_status'],
                 'attributes'                 => $attrs ?: new \stdClass(),
@@ -1691,6 +1703,13 @@ final class ProductController
                 'vat_rate'                   => isset($v['vat_rate']) ? (float) $v['vat_rate'] : null,
                 'unit'                       => $v['unit'] ?? null,
                 'base_amount'                => isset($v['base_amount']) ? (float) $v['base_amount'] : null,
+                'batch_number'               => $v['batch_number']    ?? null,
+                'warranty_months'            => $v['warranty_months'] ?? null,
+                'refund_mode'                => $v['refund_mode']     ?? 'use_parent',
+                'weight'                     => $v['weight']          ?? null,
+                'length'                     => $v['length']          ?? null,
+                'width'                      => $v['width']           ?? null,
+                'height'                     => $v['height']          ?? null,
             ];
         }
 

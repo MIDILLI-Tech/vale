@@ -18,5 +18,8 @@ interface WebhookRepositoryInterface
 
     public function save(Webhook $webhook): Webhook;
 
+    /** Stores the last delivery result only, leaving the configuration alone. */
+    public function recordDelivery(Webhook $webhook): void;
+
     public function delete(int $id): void;
 }

@@ -123,7 +123,7 @@ final class HomeController
             }
         }
 
-        $search = trim($params['search'] ?? '');
+        $search = is_string($params['search'] ?? null) ? trim($params['search']) : '';
         if ($search !== '') {
             $filters['search'] = $search;
         }

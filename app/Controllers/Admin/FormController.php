@@ -337,7 +337,8 @@ final class FormController
 
         $copy = new Form($copyName, $slug);
         $copy->setLanguage($source->getLanguage());
-        $copy->setTranslationOf($source->getTranslationOf());
+        // A translation group holds one form per language, so the copy starts its own.
+        $copy->setTranslationOf(null);
         $copy->setFields($source->getFields());
         $copy->setSettings($source->getSettings());
         $copy->setNotifyEmail($source->getNotifyEmail());
@@ -527,16 +528,16 @@ final class FormController
             $filteredFormIds = $formIds;
         }
 
-        // Mark submissions of selected/filtered forms as read
+        // Loaded before they are marked as read, so new entries can be highlighted
+        $submissions = $this->forms->findAllSubmissionsForForms($filteredFormIds);
         $this->forms->markSubmissionsAsReadForForms($filteredFormIds);
 
-        // Get submissions for filtered forms
-        $submissions = $this->forms->findAllSubmissionsForForms($filteredFormIds);
-
         // Get counts for tabs
-        $counts = ['all' => count($this->forms->findAllSubmissionsForForms($formIds))];
+        $counts = ['all' => 0];
         foreach ($groupForms as $gf) {
-            $counts[$gf->getLanguage()] = count($this->forms->findAllSubmissionsForForms([$gf->getId()]));
+            $formCount                  = $this->forms->countSubmissions((int) $gf->getId());
+            $counts[$gf->getLanguage()] = $formCount;
+            $counts['all'] += $formCount;
         }
 
         $fieldLabels = [];

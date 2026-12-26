@@ -26,6 +26,8 @@ final class SubscriberApiController
         ServerRequestInterface $request,
         ResponseInterface $response
     ): ResponseInterface {
+        $canWrite = $this->canWrite($request);
+
         $params  = $request->getQueryParams();
         $page    = max(1, (int) ($params['page'] ?? 1));
         $perPage = min(100, max(1, (int) ($params['per_page'] ?? 30)));
@@ -42,7 +44,7 @@ final class SubscriberApiController
         $total = $this->subscribers->count($filters);
 
         return $this->json($response, [
-            'data' => array_map(fn (Subscriber $s) => $this->serializeOne($s), $items),
+            'data' => array_map(fn (Subscriber $s) => $this->serializeOne($s, $canWrite), $items),
             'meta' => [
                 'total'       => $total,
                 'page'        => $page,
@@ -63,7 +65,9 @@ final class SubscriberApiController
             return $this->error($response, 404, 'Subscriber not found');
         }
 
-        return $this->json($response, ['data' => $this->serializeOne($subscriber)]);
+        return $this->json($response, [
+            'data' => $this->serializeOne($subscriber, $this->canWrite($request)),
+        ]);
     }
 
     /** POST /api/v1/subscribers */
@@ -187,8 +191,17 @@ final class SubscriberApiController
         }
     }
 
-    /** @return array<string, mixed> */
-    private function serializeOne(Subscriber $s): array
+    private function canWrite(ServerRequestInterface $request): bool
+    {
+        return ApiStatusFilter::tokenHasAbility($request->getAttribute('api_abilities', ''), 'write:subscribers');
+    }
+
+    /**
+     * @param bool $withToken The token confirms or unsubscribes without login,
+     *                        so a read-only API token must not obtain it.
+     * @return array<string, mixed>
+     */
+    private function serializeOne(Subscriber $s, bool $withToken = true): array
     {
         return [
             'id'                  => $s->getId(),
@@ -197,7 +210,7 @@ final class SubscriberApiController
             'status'              => $s->getStatus(),
             'tier'                => $s->getTier(),
             'tags'                => $s->getTags(),
-            'token'               => $s->getToken(),
+            'token'               => $withToken ? $s->getToken() : null,
             'source_form_id'      => $s->getSourceFormId(),
             'user_id'             => $s->getUserId(),
             'subscribed_at'       => $s->getSubscribedAt()?->format(\DateTimeInterface::ATOM),

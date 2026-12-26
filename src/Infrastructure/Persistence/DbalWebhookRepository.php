@@ -72,6 +72,15 @@ final class DbalWebhookRepository implements WebhookRepositoryInterface
         return $webhook;
     }
 
+    public function recordDelivery(Webhook $webhook): void
+    {
+        $this->db->update(VL_DB_PREFIX . 'webhooks', [
+            'last_delivery_at'     => $webhook->getLastDeliveryAt()?->format('Y-m-d H:i:s'),
+            'last_delivery_status' => $webhook->getLastDeliveryStatus(),
+            'last_delivery_ms'     => $webhook->getLastDeliveryMs(),
+        ], ['id' => $webhook->getId()]);
+    }
+
     public function delete(int $id): void
     {
         $this->db->delete(VL_DB_PREFIX . 'webhooks', ['id' => $id]);

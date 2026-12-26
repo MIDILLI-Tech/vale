@@ -28,7 +28,7 @@ final class GenerateSitemapUseCase
      */
     public function execute(): string
     {
-        $siteUrl        = rtrim($this->baseUrl, '/');
+        $siteUrl        = htmlspecialchars(rtrim($this->baseUrl, '/'), ENT_XML1, 'UTF-8');
         $blogPrefix     = '/' . ltrim($this->settings->get('routing_blog_prefix', '/blog'), '/');
         $shopPrefix     = '/' . ltrim($this->settings->get('routing_shop_prefix', '/shop'), '/');
         $pagePrefix     = $this->settings->get('routing_page_prefix', '');
@@ -38,6 +38,7 @@ final class GenerateSitemapUseCase
         $blogEnabled  = ($this->settings->get('blog_enabled', '1') ?? '1')                 === '1';
         $pagesEnabled = ($this->settings->get('pages_enabled', '1') ?? '1')                === '1';
         $shopEnabled  = ($this->settings->get('shop_enabled', '1') ?? '1')                 === '1';
+        $homepageId   = (int) $this->settings->get('homepage_page_id', '0');
         $cptEnabled   = ($this->settings->get('custom_content_types_enabled', '1') ?? '1') === '1';
 
         /** @var array<string, string> $cptPrefixes active custom content type slug => public base path */
@@ -63,6 +64,11 @@ final class GenerateSitemapUseCase
             $slug    = htmlspecialchars($entry['slug'], ENT_XML1, 'UTF-8');
             $type    = $entry['entity_type'];
             $lastmod = $entry['updated_at'] ?? null;
+
+            // Listed above as the site root already.
+            if ($type === 'page' && $homepageId > 0 && (int) ($entry['entity_id'] ?? 0) === $homepageId) {
+                continue;
+            }
 
             // A disabled module must not advertise its URLs to search engines.
             $isEnabled = match ($type) {

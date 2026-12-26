@@ -26,6 +26,22 @@ final class ProductApiController
 
     private const WRITE_ABILITY = 'write:products';
 
+    /** Payload fields stored as text; JSON clients also send them as numbers. */
+    private const STRING_FIELDS = [
+        'name', 'slug', 'sku', 'description', 'short_description', 'status', 'type', 'shipping_class',
+        'gtin', 'mpn', 'brand', 'google_product_category', 'condition', 'gender', 'age_group', 'color',
+        'size', 'material', 'pattern', 'custom_label_0', 'custom_label_1', 'custom_label_2',
+        'custom_label_3', 'custom_label_4', 'comment_status', 'vote_status', 'vat_mode', 'refund_mode',
+        'meta_title', 'meta_description', 'download_source', 'download_url', 'manual_url', 'download_mode',
+    ];
+
+    private const ENUM_FIELDS = [
+        'status'         => self::STATUSES,
+        'type'           => ['simple', 'variable', 'digital'],
+        'shipping_class' => ['use_global', 'free', 'digital', 'custom', 'do_not_ship'],
+        'vat_mode'       => ['use_global', 'custom'],
+    ];
+
     public function __construct(
         private readonly ProductRepositoryInterface $products,
         private readonly ProductCategoryRepositoryInterface $categories,
@@ -79,7 +95,7 @@ final class ProductApiController
         $total    = $this->products->count($filters);
 
         return $this->json($response, [
-        'data' => array_map(fn (Product $p) => $this->serialize($p), $products),
+        'data' => array_map(fn (Product $p) => $this->serialize($p, $this->canWrite($request)), $products),
         'meta' => [
             'total'       => $total,
             'page'        => $page,
@@ -100,22 +116,33 @@ final class ProductApiController
         }
 
         $product = $this->products->findBySlug($slug);
-        if ($product === null) {
+        if ($product === null || !$this->mayRead($request, $product)) {
             return $this->error($response, 404, 'Not Found');
         }
 
-        return $this->json($response, ['data' => $this->serialize($product)]);
+        return $this->json($response, ['data' => $this->serialize($product, $this->canWrite($request))]);
     }
 
     /** GET /api/v1/products/id/{id} */
     public function showById(ServerRequestInterface $request, ResponseInterface $response, array $args): ResponseInterface
     {
         $product = $this->products->findById((int) ($args['id'] ?? 0));
-        if ($product === null) {
+        if ($product === null || !$this->mayRead($request, $product)) {
             return $this->error($response, 404, 'Not Found');
         }
 
-        return $this->json($response, ['data' => $this->serialize($product)]);
+        return $this->json($response, ['data' => $this->serialize($product, $this->canWrite($request))]);
+    }
+
+    private function canWrite(ServerRequestInterface $request): bool
+    {
+        return ApiStatusFilter::tokenHasAbility($request->getAttribute('api_abilities', ''), self::WRITE_ABILITY);
+    }
+
+    /** Same rule as the list endpoint: unpublished products need the write ability. */
+    private function mayRead(ServerRequestInterface $request, Product $product): bool
+    {
+        return ApiStatusFilter::isPubliclyReadable($product->getStatus()) || $this->canWrite($request);
     }
 
     /** POST /api/v1/products */
@@ -123,6 +150,12 @@ final class ProductApiController
     {
         $data   = (array) $request->getParsedBody();
         $userId = (int) $request->getAttribute('api_user_id');
+
+        try {
+            $data = self::normalizeStrings($data);
+        } catch (DomainException $e) {
+            return $this->error($response, 422, $e->getMessage());
+        }
 
         if (empty($data['name'])) {
             return $this->error($response, 422, 'Product name is required.');
@@ -132,14 +165,17 @@ final class ProductApiController
             return $this->error($response, 422, "SKU '{$data['sku']}' is already in use.");
         }
 
-        $slugStr = $data['slug'] ?? $data['name'];
-        $slug    = $this->slugService->unique($slugStr, VL_DB_PREFIX . 'products');
-
-        $product = new Product($data['name'], $slug);
         try {
+            $slug    = $this->slugService->unique($data['slug'] ?? $data['name'], VL_DB_PREFIX . 'products');
+            $product = new Product($data['name'], $slug);
+
             $this->applyData($product, $data, $userId);
+            $downloadFileIds = $this->importDownloadFiles($data, $userId);
 
             $this->products->save($product);
+            if ($downloadFileIds !== null) {
+                $this->products->saveDownloadFileIds((int) $product->getId(), $downloadFileIds);
+            }
 
             if (isset($data['gallery']) && is_array($data['gallery'])) {
                 $this->saveGallery($product, $data['gallery'], $userId);
@@ -176,18 +212,24 @@ final class ProductApiController
         $data   = (array) $request->getParsedBody();
         $userId = (int) $request->getAttribute('api_user_id');
 
-        if (isset($data['name'])) {
-            $product->setName($data['name']);
-        }
+        try {
+            $data = self::normalizeStrings($data);
 
-        if (isset($data['slug'])) {
-            $newSlug = $this->slugService->unique(
-                $data['slug'],
-                VL_DB_PREFIX . 'products',
-                'slug',
-                $id
-            );
-            $product->setSlug($newSlug);
+            if (isset($data['name'])) {
+                $product->setName($data['name']);
+            }
+
+            if (isset($data['slug'])) {
+                $newSlug = $this->slugService->unique(
+                    $data['slug'],
+                    VL_DB_PREFIX . 'products',
+                    'slug',
+                    $id
+                );
+                $product->setSlug($newSlug);
+            }
+        } catch (DomainException $e) {
+            return $this->error($response, 422, $e->getMessage());
         }
 
         if (isset($data['sku'])) {
@@ -202,7 +244,12 @@ final class ProductApiController
 
         try {
             $this->applyData($product, $data, $userId);
+            $downloadFileIds = $this->importDownloadFiles($data, $userId);
+
             $this->products->save($product);
+            if ($downloadFileIds !== null) {
+                $this->products->saveDownloadFileIds($id, $downloadFileIds);
+            }
 
             if (isset($data['gallery']) && is_array($data['gallery'])) {
                 $this->saveGallery($product, $data['gallery'], $userId);
@@ -271,10 +318,11 @@ final class ProductApiController
             $slug = $this->slugService->unique((string) $data['name'], VL_DB_PREFIX . 'product_categories');
         }
 
-        if ($this->categories->findBySlug($slug) !== null) {
+        $existing = $this->categories->findBySlug($slug);
+        if ($existing !== null) {
             return $this->json($response, [
                 'message' => 'Category already exists',
-                'data'    => $this->serializeCategory($this->categories->findBySlug($slug)),
+                'data'    => $this->serializeCategory($existing),
             ]);
         }
 
@@ -532,22 +580,77 @@ final class ProductApiController
         if (isset($data['download_expiry_days'])) {
             $p->setDownloadExpiryDays((int) $data['download_expiry_days']);
         }
+    }
 
-        if (isset($data['download_files']) && is_array($data['download_files'])) {
-            $ids = [];
-            foreach ($data['download_files'] as $file) {
-                $raw = trim((string) $file);
-                if ($raw === '') {
-                    continue;
-                }
-                $id = $this->importImage($raw, $userId);
-                if ($id === null) {
-                    throw new DomainException('Could not import a "download_files" entry. Use a media ID, an absolute https:// URL, or base64 data.');
-                }
-                $ids[] = $id;
-            }
-            $this->products->saveDownloadFileIds((int) $p->getId(), $ids);
+    /**
+     * Resolves "download_files" to media IDs. Stored by the caller after the
+     * product was saved: a new product has no id before that.
+     *
+     * @param array<string, mixed> $data
+     * @return int[]|null null when the payload does not touch the files
+     * @throws DomainException
+     */
+    private function importDownloadFiles(array $data, int $userId): ?array
+    {
+        if (!isset($data['download_files']) || !is_array($data['download_files'])) {
+            return null;
         }
+
+        $ids = [];
+        foreach ($data['download_files'] as $file) {
+            $raw = is_scalar($file) ? trim((string) $file) : '';
+            if ($raw === '') {
+                continue;
+            }
+            $id = $this->importImage($raw, $userId);
+            if ($id === null) {
+                throw new DomainException('Could not import a "download_files" entry. Use a media ID, an absolute https:// URL, or base64 data.');
+            }
+            $ids[] = $id;
+        }
+
+        return $ids;
+    }
+
+    /**
+     * @param array<string, mixed> $data
+     * @param array<string, string[]> $enums
+     * @return array<string, mixed>
+     * @throws DomainException when a text field is not a scalar, a value is
+     *                         unknown or a link is not http(s)
+     */
+    private static function normalizeStrings(array $data, array $enums = self::ENUM_FIELDS): array
+    {
+        foreach (self::STRING_FIELDS as $field) {
+            if (!isset($data[$field])) {
+                continue;
+            }
+            if (!is_scalar($data[$field])) {
+                throw new DomainException("\"{$field}\" must be a string.");
+            }
+            $data[$field] = (string) $data[$field];
+        }
+
+        foreach ($enums as $field => $allowed) {
+            if (isset($data[$field]) && !in_array($data[$field], $allowed, true)) {
+                throw new DomainException("Invalid \"{$field}\". Allowed: " . implode(', ', $allowed) . '.');
+            }
+        }
+
+        // Both end up as links or are opened by the server.
+        foreach (['download_url', 'manual_url'] as $field) {
+            $url = trim($data[$field] ?? '');
+            if ($url !== '' && !in_array(strtolower((string) parse_url($url, PHP_URL_SCHEME)), ['http', 'https'], true)) {
+                throw new DomainException("\"{$field}\" must be an http(s) URL.");
+            }
+        }
+
+        return $data;
+    }
+
+    private static function toFloat(mixed $value): float
+    {
+        return is_scalar($value) ? (float) str_replace(',', '.', (string) $value) : 0.0;
     }
 
     private function resolveCategoryIds(array $identifiers): array
@@ -587,13 +690,33 @@ final class ProductApiController
     {
         $allowedUnits = ['piece', 'g', 'kg', 'oz', 'lb', 'ml', 'l', 'fl_oz', 'gal', 'm', 'm2', 'ft', 'ft2'];
         $variations   = [];
+        $existing     = [];
+        foreach ($this->products->findVariationsByProductId((int) $p->getId()) as $row) {
+            $existing[(int) $row['id']] = $row;
+        }
+        $enums = [
+            'shipping_class' => ['use_parent', 'use_global', 'free', 'digital', 'custom', 'do_not_ship'],
+            'vat_mode'       => ['use_parent', 'use_global', 'custom'],
+        ];
         foreach ($variationsData as $vData) {
+            if (!is_array($vData)) {
+                throw new DomainException('Each "variations" entry must be an object.');
+            }
+            $vData = self::normalizeStrings($vData, $enums);
+            $old   = is_scalar($vData['id'] ?? null) ? ($existing[(int) $vData['id']] ?? null) : null;
+            if ($old !== null) {
+                // Partial payload: omitted fields keep their stored value.
+                $old['attributes']                 = json_decode((string) ($old['attributes'] ?? ''), true) ?: [];
+                $old['shipping_country_overrides'] = json_decode((string) ($old['shipping_country_overrides'] ?? ''), true) ?: [];
+                $old['manual_documents']           = $this->decodeManualDocuments($old['manual_documents'] ?? null);
+                $vData += $old;
+            }
             $v = [
-                'id'                         => $vData['id']                         ?? null,
+                'id'                         => $old !== null ? (int) $old['id'] : null,
                 'attributes'                 => $vData['attributes']                 ?? [],
                 'sku'                        => $vData['sku']                        ?? null,
-                'price'                      => (float) ($vData['price']             ?? 0),
-                'sale_price'                 => isset($vData['sale_price']) ? (float) $vData['sale_price'] : null,
+                'price'                      => self::toFloat($vData['price'] ?? 0),
+                'sale_price'                 => isset($vData['sale_price']) ? self::toFloat($vData['sale_price']) : null,
                 'sale_price_start'           => self::formatSaleDate($vData['sale_price_start'] ?? null),
                 'sale_price_end'             => self::formatSaleDate($vData['sale_price_end'] ?? null),
                 'stock_quantity'             => (int) ($vData['stock_quantity']      ?? 0),
@@ -601,13 +724,23 @@ final class ProductApiController
                     ? self::normalizeStockStatus((string) $vData['stock_status']) : 'in_stock',
                 'download_mode'              => $vData['download_mode']              ?? 'use_parent',
                 'download_url'               => $vData['download_url']               ?? null,
+                'download_url_proxy'         => !empty($vData['download_url_proxy']),
+                'image_id'                   => $old['image_id']            ?? null,
+                'download_file_id'           => $old['download_file_id']    ?? null,
+                'download_file_ids'          => $old['download_file_ids']   ?? [],
+                'shipping_time_min'          => $vData['shipping_time_min'] ?? null,
+                'shipping_time_max'          => $vData['shipping_time_max'] ?? null,
+                'weight'                     => isset($vData['weight']) ? self::toFloat($vData['weight']) : null,
+                'length'                     => isset($vData['length']) ? self::toFloat($vData['length']) : null,
+                'width'                      => isset($vData['width']) ? self::toFloat($vData['width']) : null,
+                'height'                     => isset($vData['height']) ? self::toFloat($vData['height']) : null,
                 'download_limit'             => (int) ($vData['download_limit']      ?? 0),
                 'download_expiry_days'       => (int) ($vData['download_expiry_days'] ?? 0),
                 'shipping_class'             => $vData['shipping_class']             ?? 'use_parent',
-                'shipping_cost'              => isset($vData['shipping_cost']) ? (float) $vData['shipping_cost'] : null,
+                'shipping_cost'              => isset($vData['shipping_cost']) ? self::toFloat($vData['shipping_cost']) : null,
                 'shipping_country_overrides' => $vData['shipping_country_overrides'] ?? [],
                 'vat_mode'                   => $vData['vat_mode']                   ?? 'use_parent',
-                'vat_rate'                   => isset($vData['vat_rate']) ? (float) $vData['vat_rate'] : null,
+                'vat_rate'                   => isset($vData['vat_rate']) ? self::toFloat($vData['vat_rate']) : null,
                 'refund_mode'                => $vData['refund_mode']                ?? 'use_parent',
                 'batch_number'               => trim((string) ($vData['batch_number'] ?? '')) ?: null,
                 'warranty_months'            => $this->normalizeWarrantyMonths($vData['warranty_months'] ?? null),
@@ -642,6 +775,7 @@ final class ProductApiController
                     }
                     $ids[] = $id;
                 }
+                $v['download_file_id']  = null;
                 $v['download_file_ids'] = $ids;
             }
 
@@ -733,14 +867,16 @@ final class ProductApiController
     /**
      * Normalize WooCommerce-style stock flags to the canonical Vale value
      * (in_stock|out_of_stock|on_backorder).
+     *
+     * @throws DomainException for unknown values, which would be unsellable
      */
     private static function normalizeStockStatus(string $status): string
     {
         return match (strtolower(trim($status))) {
-            'in_stock', 'instock', 'in stock'                                    => 'in_stock',
+            '', 'in_stock', 'instock', 'in stock'                                => 'in_stock',
             'out_of_stock', 'outofstock', 'out of stock'                         => 'out_of_stock',
             'on_backorder', 'backorder', 'onbackorder', 'notify', 'on backorder' => 'on_backorder',
-            default                                                              => trim($status) !== '' ? trim($status) : 'in_stock',
+            default                                                              => throw new DomainException('Invalid "stock_status". Allowed: in_stock, out_of_stock, on_backorder.'),
         };
     }
 
@@ -819,34 +955,43 @@ final class ProductApiController
         return $this->json($response->withStatus($status), ['error' => $message]);
     }
 
-    /** @return array<string, mixed> */
-    private function serialize(Product $p): array
+    /**
+     * @param bool $withDownloads Paid files and their source URL are the
+     *                            product itself, so only write tokens get them.
+     * @return array<string, mixed>
+     */
+    private function serialize(Product $p, bool $withDownloads = true): array
     {
         $siteUrl = __require_app_url();
 
-        $getMediaUrl = function (?int $id) use ($siteUrl) {
+        $urls        = [];
+        $getMediaUrl = function (?int $id) use ($siteUrl, &$urls) {
             if (!$id) {
                 return null;
             }
-            $m = $this->mediaRepo->findById($id);
-            return $m ? $siteUrl . $m->getUrl() : null;
+            if (!array_key_exists($id, $urls)) {
+                $m         = $this->mediaRepo->findById($id);
+                $urls[$id] = $m ? $siteUrl . $m->getUrl() : null;
+            }
+            return $urls[$id];
         };
 
         $gallery = array_map(
             $getMediaUrl,
             $this->products->findGalleryImageIds((int) $p->getId())
         );
-        $dlFiles = array_map(
-            $getMediaUrl,
-            $this->products->findDownloadFileIds((int) $p->getId())
-        );
+        $dlFiles = $withDownloads
+            ? array_map($getMediaUrl, $this->products->findDownloadFileIds((int) $p->getId()))
+            : [];
 
-        $variations = array_map(function ($v) use ($getMediaUrl) {
+        $variations = array_map(function ($v) use ($getMediaUrl, $withDownloads) {
             $attrs = is_string($v['attributes']) ? json_decode($v['attributes'], true) : $v['attributes'];
-            $dlv   = array_map(
-                $getMediaUrl,
-                $this->products->findVariationDownloadFileIds((int) $v['id'])
-            );
+            $dlv   = $withDownloads
+                ? array_map(
+                    $getMediaUrl,
+                    $v['download_file_ids'] ?? $this->products->findVariationDownloadFileIds((int) $v['id'])
+                )
+                : [];
 
             return [
                 'id'                         => $v['id'],
@@ -862,7 +1007,7 @@ final class ProductApiController
                 'image_url'                  => $getMediaUrl((int) ($v['image_id'] ?? 0)),
                 'attributes'                 => $attrs,
                 'download_mode'              => $v['download_mode'] ?? 'use_parent',
-                'download_url'               => $v['download_url']  ?? null,
+                'download_url'               => $withDownloads ? ($v['download_url'] ?? null) : null,
                 'download_limit'             => (int) ($v['download_limit'] ?? 0),
                 'download_expiry_days'       => (int) ($v['download_expiry_days'] ?? 0),
                 'download_files'             => $dlv,
@@ -926,7 +1071,7 @@ final class ProductApiController
             'gmc_exclude'             => $p->isGmcExclude(),
             // Digital
             'download_source'      => $p->getDownloadSource(),
-            'download_url'         => $p->getDownloadUrl(),
+            'download_url'         => $withDownloads ? $p->getDownloadUrl() : null,
             'download_limit'       => $p->getDownloadLimit(),
             'download_expiry_days' => $p->getDownloadExpiryDays(),
             'download_files'       => $dlFiles,

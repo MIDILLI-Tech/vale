@@ -201,13 +201,12 @@ final class FlashMiddleware implements MiddlewareInterface
                 'SELECT session_version, avatar FROM ' . VL_DB_PREFIX . 'users WHERE id = ?',
                 [(int) $this->session->get('user_id')],
             );
-            if ($storedVersion > 0) {
-                $dbVersion = $userRow === false ? false : $userRow['session_version'];
-                if ($dbVersion === false || (int) $dbVersion !== $storedVersion) {
-                    $this->session->destroy();
-                    $response = new Response(302);
-                    return $response->withHeader('Location', site_url('/login'));
-                }
+            // 0 is the column default, so it must be compared like any other
+            // version: the first password reset or role change moves it to 1.
+            if ($userRow === false || (int) $userRow['session_version'] !== $storedVersion) {
+                $this->session->destroy();
+                $response = new Response(302);
+                return $response->withHeader('Location', site_url('/login'));
             }
 
             $this->setGlobal('user_role', $this->session->get('user_role'));
@@ -236,8 +235,7 @@ final class FlashMiddleware implements MiddlewareInterface
         $this->setGlobal('sso_login_enabled', $ssoLoginEnabled);
 
         // Build enabled SSO providers lists — login reuses the same providers as registration
-        $refData      = require __DIR__ . '/../../config/reference-data.php';
-        $ssoProviders = $refData['sso_providers'] ?? [];
+        $ssoProviders = $this->referenceData()['sso_providers'] ?? [];
         $this->setGlobal('sso_providers', $ssoProviders);
 
         $activeRegProviders = [];
@@ -378,7 +376,9 @@ final class FlashMiddleware implements MiddlewareInterface
 
         $couponsData      = [];
         $couponsTruncated = false;
-        if ($shopEnabled || $membershipEnabled) {
+        // Only the admin editor reads the list; visitors must not pay for loading it.
+        $isStaff = $this->session->has('user_id') && $this->session->get('user_role', 'subscriber') !== 'subscriber';
+        if ($isStaff && ($shopEnabled || $membershipEnabled)) {
             $limit            = client_side_search_fetch_limit();
             $allCoupons       = $this->coupons->findAll();
             $couponsTruncated = count($allCoupons) > $limit;
@@ -663,15 +663,15 @@ final class FlashMiddleware implements MiddlewareInterface
         // same order. The order is edited on the dashboard via drag & drop
         // and stored in the admin_quick_actions_order setting.
         $qaStatic = [
-            'new_post'     => ['label' => 'New Post', 'path' => '/admin/posts/create', 'perm' => 'posts.list', 'color' => 'blue', 'feature' => 'blog',
+            'new_post'     => ['label' => 'New Post', 'path' => '/admin/posts/create', 'perm' => 'posts.create', 'color' => 'blue', 'feature' => 'blog',
                 'icon'                 => 'M12 4.5v15m7.5-7.5h-15'],
-            'new_page'     => ['label' => 'New Page', 'path' => '/admin/pages/create', 'perm' => 'pages.list', 'color' => 'green', 'feature' => 'pages',
+            'new_page'     => ['label' => 'New Page', 'path' => '/admin/pages/create', 'perm' => 'pages.create', 'color' => 'green', 'feature' => 'pages',
                 'icon'                 => 'M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125 1.125V11.25a9 9 0 00-9-9z'],
             'new_user'     => ['label' => 'New User', 'path' => '/admin/users?modal=add', 'perm' => 'users.create', 'color' => 'blue', 'feature' => null,
                 'icon'                 => 'M18 7.5v3m0 0v3m0-3h3m-3 0h-3m-2.25-4.125a3.375 3.375 0 1 1-6.75 0 3.375 3.375 0 0 1 6.75 0ZM3 19.235v-.11a6.375 6.375 0 0 1 12.75 0v.109A12.318 12.318 0 0 1 9.374 21c-2.331 0-4.512-.645-6.374-1.766Z'],
-            'new_product'  => ['label' => 'New Product', 'path' => '/admin/products/create', 'perm' => 'products.list', 'color' => 'purple', 'feature' => 'shop',
+            'new_product'  => ['label' => 'New Product', 'path' => '/admin/products/create', 'perm' => 'products.create', 'color' => 'purple', 'feature' => 'shop',
                 'icon'                 => 'M15.75 10.5V6a3.75 3.75 0 10-7.5 0v4.5m11.356-1.993l1.263 12c.07.665-.45 1.243-1.119 1.243H4.25a1.125 1.125 0 01-1.12-1.243l1.264-12A1.125 1.125 0 015.513 7.5h12.974c.576 0 1.059.435 1.119 1.007z'],
-            'view_orders'  => ['label' => 'New Order', 'path' => '/admin/orders/create', 'perm' => 'orders.list', 'color' => 'amber', 'feature' => 'shop',
+            'view_orders'  => ['label' => 'New Order', 'path' => '/admin/orders/create', 'perm' => 'orders.edit', 'color' => 'amber', 'feature' => 'shop',
                 'icon'                 => 'M9 12h3.75M9 15h3.75M9 18h3.75m3 .75H18a2.25 2.25 0 002.25-2.25V6.108c0-1.135-.845-2.098-1.976-2.192a48.424 48.424 0 00-1.123-.08m-5.801 0c-.065.21-.1.433-.1.664 0 .414.336.75.75.75h4.5a.75.75 0 00.75-.75 2.25 2.25 0 00-.1-.664m-5.8 0A2.251 2.251 0 0113.5 2.25H15c1.012 0 1.867.668 2.15 1.586m-5.8 0c-.376.023-.75.05-1.124.08C9.095 4.01 8.25 4.973 8.25 6.108V8.25m0 0H4.875c-.621 0-1.125.504-1.125 1.125v11.25c0 .621.504 1.125 1.125 1.125h9.75c.621 0 1.125-.504 1.125-1.125V9.375c0-.621-.504-1.125-1.125-1.125H8.25zM6.75 12h.008v.008H6.75V12zm0 3h.008v.008H6.75V15zm0 3h.008v.008H6.75V18z'],
             'new_campaign' => ['label' => 'New Campaign', 'path' => '/admin/newsletter/campaigns/create', 'perm' => 'newsletter.manage', 'color' => 'cyan', 'feature' => 'newsletter',
                 'icon'                 => 'M21.75 6.75v10.5a2.25 2.25 0 01-2.25 2.25h-15a2.25 2.25 0 01-2.25-2.25V6.75m19.5 0A2.25 2.25 0 0019.5 4.5h-15a2.25 2.25 0 00-2.25 2.25m19.5 0v.243a2.25 2.25 0 01-1.07 1.916l-7.5 4.615a2.25 2.25 0 01-2.36 0L3.32 8.91a2.25 2.25 0 01-1.07-1.916V6.75'],
@@ -679,9 +679,9 @@ final class FlashMiddleware implements MiddlewareInterface
                 'icon'                   => 'M16.5 12a4.5 4.5 0 1 1-9 0 4.5 4.5 0 0 1 9 0Zm0 0c0 1.657 1.007 3 2.25 3s2.25-1.343 2.25-3a9 9 0 1 0-2.636 6.364M16.5 12V8.25'],
             'new_coupon'   => ['label' => 'New Coupon', 'path' => '/admin/coupons?modal=add', 'perm' => 'products.edit', 'color' => 'amber', 'feature' => 'coupons',
                 'icon'                 => 'M16.5 6v.75m0 3v.75m0 3v.75m0 3V18m-9-5.25h5.25M7.5 15h3M3.375 5.25c-.621 0-1.125.504-1.125 1.125v3.026a2.999 2.999 0 0 1 0 5.198v3.026c0 .621.504 1.125 1.125 1.125h17.25c.621 0 1.125-.504 1.125-1.125v-3.026a2.999 2.999 0 0 1 0-5.198V6.375c0-.621-.504-1.125-1.125-1.125H3.375Z'],
-            'optimize'     => ['label' => 'Optimize', 'path' => '/admin/optimize', 'perm' => 'settings.view', 'color' => 'red', 'feature' => null,
+            'optimize'     => ['label' => 'Optimize', 'path' => '/admin/optimize', 'perm' => 'system.cache', 'color' => 'red', 'feature' => null,
                 'icon'                 => 'M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09zM18.259 8.715L18 9.75l-.259-1.035a3.375 3.375 0 00-2.455-2.456L14.25 6l1.036-.259a3.375 3.375 0 002.455-2.456L18 2.25l.259 1.035a3.375 3.375 0 002.456 2.456L21.75 6l-1.035.259a3.375 3.375 0 00-2.456 2.456z'],
-            'warm_cache'   => ['label' => 'Warm Cache', 'path' => '/admin/cache/warm', 'perm' => 'settings.view', 'color' => 'orange', 'feature' => null,
+            'warm_cache'   => ['label' => 'Warm Cache', 'path' => '/admin/cache/warm', 'perm' => 'system.cache', 'color' => 'orange', 'feature' => null,
                 'icon'                 => 'M3.75 13.5l10.5-11.25L12 10.5h8.25L9.75 21.75 12 13.5H3.75z'],
         ];
         $this->setGlobal('qa_icon_colors', [
@@ -704,7 +704,7 @@ final class FlashMiddleware implements MiddlewareInterface
                         'label'   => __('New :type', [':type' => (string) $ct->getName()]),
                         'path'    => '/admin/posts/create?content_type=' . $slug,
                         'icon'    => IconHelper::resolveIcon($ct->getIcon()),
-                        'perm'    => 'cpt.' . $slug . '.list',
+                        'perm'    => 'cpt.' . $slug . '.create',
                         'color'   => 'indigo',
                         'feature' => 'cpt',
                     ];

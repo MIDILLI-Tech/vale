@@ -348,7 +348,7 @@ if (!$showDetail) {
                 $response = $app->getResponseFactory()->createResponse($code);
                 $response->getBody()->write((string) json_encode([
                     'ok'    => false,
-                    'error' => $exception->getMessage(),
+                    'error' => $code >= 500 ? 'Internal error (' . $errorId . ')' : $exception->getMessage(),
                 ]));
                 return $response->withHeader('Content-Type', 'application/json');
             }

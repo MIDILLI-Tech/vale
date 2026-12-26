@@ -37,9 +37,9 @@ final class ShopifyFeedService
         $channel = $doc->createElement('channel');
         $rss->appendChild($channel);
 
-        $channel->appendChild($doc->createElement('title', $this->shopName . ' Products'));
-        $channel->appendChild($doc->createElement('link', $this->siteUrl . '/collections/all'));
-        $channel->appendChild($doc->createElement('description', $this->shopName . ' product feed'));
+        $channel->appendChild($this->textElement($doc, 'title', $this->shopName . ' Products'));
+        $channel->appendChild($this->textElement($doc, 'link', $this->siteUrl . '/collections/all'));
+        $channel->appendChild($this->textElement($doc, 'description', $this->shopName . ' product feed'));
 
         $atomLink = $doc->createElementNS('http://www.w3.org/2005/Atom', 'atom:link');
         $atomLink->setAttribute('href', $this->siteUrl . '/api/v1/feed/shopify');
@@ -69,7 +69,7 @@ final class ShopifyFeedService
             }
 
             $page++;
-        } while (count($products) === $perPage && ($page * $perPage) < $maxItems);
+        } while (count($products) === $perPage && ($page * $perPage) <= $maxItems);
 
         return $doc->saveXML();
     }
@@ -82,12 +82,12 @@ final class ShopifyFeedService
 
         $item = $doc->createElement('item');
 
-        $item->appendChild($doc->createElement('title', $this->sanitize($product->getName())));
+        $item->appendChild($this->textElement($doc, 'title', $this->sanitize($product->getName())));
 
         $link = $this->productUrl($product);
-        $item->appendChild($doc->createElement('link', $link));
+        $item->appendChild($this->textElement($doc, 'link', $link));
 
-        $guid = $doc->createElement('guid', $link);
+        $guid = $this->textElement($doc, 'guid', $link);
         $guid->setAttribute('isPermaLink', 'true');
         $item->appendChild($guid);
 
@@ -104,6 +104,15 @@ final class ShopifyFeedService
         $this->addImages($doc, $item, $product);
 
         return $item;
+    }
+
+    /** createElement() does not escape its value: "A & B" would be cut at "&". */
+    private function textElement(\DOMDocument $doc, string $name, string $value): \DOMElement
+    {
+        $el = $doc->createElement($name);
+        $el->appendChild($doc->createTextNode($value));
+
+        return $el;
     }
 
     private function addImages(\DOMDocument $doc, \DOMElement $item, Product $product): void

@@ -227,6 +227,26 @@ final class FormFrontController
             ]);
         }
 
+        $body['fields'] = $this->normalizeSubmittedFields($body['fields'] ?? []);
+
+        // The browser checks are advisory only. Runs before the captcha, so a
+        // rejected submission does not consume the visitor's math answer.
+        $fieldError = $this->validateSubmittedFields($form, $body['fields']);
+        if ($fieldError !== null) {
+            if ($request->getHeaderLine('X-Requested-With') === 'XMLHttpRequest') {
+                return $this->jsonResponse($response, ['success' => false, 'message' => $fieldError], 422);
+            }
+
+            return $this->twig->render($response, 'forms/show.twig', [
+                'form'                              => $form,
+                'errors'                            => [$fieldError],
+                'success'                           => false,
+                'is_fallback_lang'                  => $fallbackFlags['is_fallback'],
+                'content_language'                  => $fallbackFlags['content_language'],
+                'has_translation_in_current_locale' => $fallbackFlags['has_translation'],
+            ] + $this->buildFormCaptchaData($form));
+        }
+
         // Validate captcha
         $captchaError = $this->validateFormCaptcha($form, $body);
         if ($captchaError !== null) {
@@ -246,7 +266,7 @@ final class FormFrontController
 
             return $this->twig->render($response, 'forms/show.twig', [
                 'form'                              => $form,
-                'error'                             => $captchaError,
+                'errors'                            => [$captchaError],
                 'success'                           => false,
                 'is_fallback_lang'                  => $fallbackFlags['is_fallback'],
                 'content_language'                  => $fallbackFlags['content_language'],
@@ -341,6 +361,7 @@ final class FormFrontController
             $decoded = json_decode((string) $request->getBody(), true);
             $body    = is_array($decoded) ? $decoded : [];
         }
+        $body['fields'] = $this->normalizeSubmittedFields($body['fields'] ?? []);
 
         // Check Access Control for external submissions
         $onlyRegistered = !empty($settings['only_registered']);
@@ -388,29 +409,9 @@ final class FormFrontController
             }
         }
 
-        // Validate required fields — a field hidden by its conditions is not
-        // required, exactly like the browser skips it when it is disabled.
-        $submitted = (array) ($body['fields'] ?? []);
-        $missing   = [];
-        foreach ($form->getFields() as $field) {
-            $type = $field['type'] ?? 'text';
-            $key  = $type === 'email' ? 'email' : ($field['name'] ?? '');
-            if ($key === '' || empty($field['required']) || !$form->isFieldVisible($field, $submitted)) {
-                continue;
-            }
-            $value = $submitted[$key] ?? '';
-            if (is_array($value)) {
-                $value = implode(',', array_map('strval', $value));
-            }
-            if (trim((string) $value) === '') {
-                $missing[] = $field['label'] ?? $key;
-            }
-        }
-        if ($missing !== []) {
-            return $this->jsonResponse($response, [
-                'success' => false,
-                'message' => __('Required fields: :fields', [':fields' => implode(', ', $missing)]),
-            ], 422);
+        $fieldError = $this->validateSubmittedFields($form, $body['fields']);
+        if ($fieldError !== null) {
+            return $this->jsonResponse($response, ['success' => false, 'message' => $fieldError], 422);
         }
 
         // Honeypot validation
@@ -422,6 +423,65 @@ final class FormFrontController
         }
 
         return $this->processSubmission($request, $response, $form, $body, true);
+    }
+
+    /**
+     * Reduces submitted values to scalars or flat lists of scalars; the email
+     * value is always a string. Nested arrays cannot come from a rendered form.
+     *
+     * @return array<string|int, mixed>
+     */
+    private function normalizeSubmittedFields(mixed $fields): array
+    {
+        $clean = [];
+        foreach ((array) $fields as $key => $value) {
+            if (is_array($value)) {
+                $clean[$key] = $key === 'email' ? '' : array_values(array_filter($value, 'is_scalar'));
+            } else {
+                $clean[$key] = $value ?? '';
+            }
+        }
+
+        return $clean;
+    }
+
+    /**
+     * Checks required fields and email syntax. A field hidden by its conditions
+     * is not checked, exactly like the browser skips it when it is disabled.
+     *
+     * @param array<string|int, mixed> $submitted
+     */
+    private function validateSubmittedFields(Form $form, array $submitted): ?string
+    {
+        $missing      = [];
+        $invalidEmail = false;
+        foreach ($form->getFields() as $field) {
+            $type = $field['type'] ?? 'text';
+            $key  = $type === 'email' ? 'email' : ($field['name'] ?? '');
+            if ($key === '' || $type === 'static_text' || !$form->isFieldVisible($field, $submitted)) {
+                continue;
+            }
+            $value = $submitted[$key] ?? '';
+            if (is_array($value)) {
+                $value = implode(',', array_map('strval', $value));
+            }
+            $value = trim((string) $value);
+            if ($value === '') {
+                if (!empty($field['required'])) {
+                    $missing[] = $field['label'] ?? $key;
+                }
+                continue;
+            }
+            if ($type === 'email' && !filter_var($value, FILTER_VALIDATE_EMAIL)) {
+                $invalidEmail = true;
+            }
+        }
+
+        if ($missing !== []) {
+            return __('Required fields: :fields', [':fields' => implode(', ', $missing)]);
+        }
+
+        return $invalidEmail ? __('Please enter a valid email address.') : null;
     }
 
     private function processSubmission(ServerRequestInterface $request, ResponseInterface $response, Form $form, array $body, bool $isExternal): ResponseInterface
@@ -687,7 +747,7 @@ final class FormFrontController
                 return 'Incorrect answer. Please try again.';
             }
         } elseif ($type === 'hcaptcha') {
-            $token  = trim($body['h-captcha-response'] ?? '');
+            $token  = is_string($body['h-captcha-response'] ?? null) ? trim($body['h-captcha-response']) : '';
             $secret = (string) ($this->settings->get('hcaptcha_secret_key', '') ?? '');
             $res    = $this->verifyCaptchaToken(
                 CaptchaUrls::fromFile()->verifyUrl('hcaptcha'),
@@ -698,7 +758,7 @@ final class FormFrontController
                 return 'Captcha verification failed.';
             }
         } elseif ($type === 'recaptcha') {
-            $token  = trim($body['g-recaptcha-response'] ?? '');
+            $token  = is_string($body['g-recaptcha-response'] ?? null) ? trim($body['g-recaptcha-response']) : '';
             $secret = (string) ($this->settings->get('recaptcha_secret_key', '') ?? '');
             $res    = $this->verifyCaptchaToken(
                 CaptchaUrls::fromFile()->verifyUrl('recaptcha'),
@@ -714,7 +774,7 @@ final class FormFrontController
                 return 'Captcha verification failed (low score).';
             }
         } elseif ($type === 'turnstile') {
-            $token  = trim($body['cf-turnstile-response'] ?? '');
+            $token  = is_string($body['cf-turnstile-response'] ?? null) ? trim($body['cf-turnstile-response']) : '';
             $secret = (string) ($this->settings->get('turnstile_secret_key', '') ?? '');
             $res    = $this->verifyCaptchaToken(
                 CaptchaUrls::fromFile()->verifyUrl('turnstile'),
@@ -769,7 +829,7 @@ final class FormFrontController
         }
 
         // Must have an email field value
-        $email = $hasEmailField ? trim((string) ($data['email'] ?? '')) : '';
+        $email = $hasEmailField ? strtolower(trim((string) ($data['email'] ?? ''))) : '';
         if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
             return;
         }
@@ -791,7 +851,7 @@ final class FormFrontController
             $ipMode     = $this->settings->get('ip_privacy_mode', 'mask') ?? 'mask';
             $subscriber->setIpAddress($this->ipAnonymizer->anonymize(vl_client_ip($request), $ipMode));
             $subscriber->setSourceFormId($form->getId());
-            if ($nameField !== null && !empty($data[$nameField])) {
+            if ($nameField !== null && !empty($data[$nameField]) && is_scalar($data[$nameField])) {
                 $subscriber->setName(trim((string) $data[$nameField]));
             }
             if ($subscribeTags !== []) {
@@ -802,6 +862,8 @@ final class FormFrontController
             // Existing pending/unsubscribed entry: merge auto tags, resend confirmation email.
             $subscriber = $existing;
             $added      = $this->mergeSubscribeTags($subscriber, $subscribeTags);
+            // An unsubscribed address starts a new double opt-in.
+            $subscriber->setStatus('pending');
         }
 
         $this->subscribers->save($subscriber);
@@ -818,7 +880,6 @@ final class FormFrontController
                 context: [
                     'confirm_url' => $confirmUrl,
                     'site_url'    => $this->getBaseUrl(),
-                    'site_name'   => 'Vale',
                 ],
                 locale: $locale,
                 recipientType: 'customer',

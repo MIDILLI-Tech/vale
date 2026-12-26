@@ -12,6 +12,9 @@ namespace ValeApp\Infrastructure\Cache;
  */
 final class PageCache
 {
+    /** One in this many writes also sweeps expired files. */
+    private const PRUNE_ODDS = 200;
+
     /** @param string[] $excludePatterns Glob-like URL patterns to never cache */
     public function __construct(
         private readonly string $directory,
@@ -68,7 +71,41 @@ final class PageCache
             mkdir($dir, 0775, true);
         }
 
-        return file_put_contents($path, $html, LOCK_EX) !== false;
+        // Write aside and rename: readers take no lock, so writing in place
+        // would hand them a truncated page.
+        $tmp = $path . '.' . bin2hex(random_bytes(4)) . '.tmp';
+        if (file_put_contents($tmp, $html) === false || !@rename($tmp, $path)) {
+            @unlink($tmp);
+            return false;
+        }
+
+        if (random_int(1, self::PRUNE_ODDS) === 1) {
+            $this->prune();
+        }
+
+        return true;
+    }
+
+    /**
+     * Remove expired pages. Query-string variants that are never requested
+     * again would otherwise stay on disk forever.
+     */
+    public function prune(): int
+    {
+        $count = 0;
+        $limit = time() - $this->ttl;
+        $files = array_merge(
+            glob($this->directory . '/*.html') ?: [],
+            glob($this->directory . '/*.html.*.tmp') ?: [],
+        );
+        foreach ($files as $file) {
+            $modified = @filemtime($file);
+            if ($modified !== false && $modified < $limit && @unlink($file)) {
+                $count++;
+            }
+        }
+
+        return $count;
     }
 
     /**

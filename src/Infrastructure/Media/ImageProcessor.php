@@ -46,25 +46,32 @@ final class ImageProcessor
      */
     private function generateThumbnailSizes(string $sourcePath, string $destDir, string $baseName, array $sizes, array $info): array
     {
+        [$origW, $origH] = [$info[0], $info[1]];
+        $thumbnails      = [];
+
+        // Decoding is the expensive part; skip it when no size applies.
+        $sizes = array_filter(
+            $sizes,
+            static fn (array $dim): bool => $origW > $dim['width'] || $origH > $dim['height'],
+        );
+        if ($sizes === []) {
+            return [];
+        }
+
         $src = $this->loadImage($sourcePath, $info[2]);
         if ($src === null) {
             return [];
         }
 
-        [$origW, $origH] = [$info[0], $info[1]];
-        $thumbnails      = [];
-
         foreach ($sizes as $sizeName => $dim) {
             $maxW = $dim['width'];
             $maxH = $dim['height'];
 
-            if ($origW <= $maxW && $origH <= $maxH) {
-                continue;
-            }
-
+            // A very long, thin image would round one side down to 0, which GD
+            // rejects with a ValueError.
             $ratio = min($maxW / $origW, $maxH / $origH);
-            $newW  = (int) round($origW * $ratio);
-            $newH  = (int) round($origH * $ratio);
+            $newW  = max(1, (int) round($origW * $ratio));
+            $newH  = max(1, (int) round($origH * $ratio));
 
             $thumb = imagecreatetruecolor($newW, $newH);
             if ($thumb === false) {
@@ -108,7 +115,11 @@ final class ImageProcessor
             throw new \RuntimeException("Image dimensions ({$w}×{$h}) exceed the maximum allowed pixel area.");
         }
 
-        $releaseDecodeBudget = $this->beginDecodeBudget($w, $h);
+        // Re-encoding drops the EXIF block, including the orientation flag phones
+        // rely on, so the rotation has to be applied to the pixels.
+        $orientation = self::exifOrientation($sourcePath, $info[2]);
+
+        $releaseDecodeBudget = $this->beginDecodeBudget($orientation > 4 ? $w * 2 : $w, $h);
         try {
             switch ($info[2]) {
                 case IMAGETYPE_JPEG:
@@ -118,6 +129,7 @@ final class ImageProcessor
                     if ($src === null) {
                         throw new \RuntimeException('Failed to open image for sanitization.');
                     }
+                    $src = self::applyOrientation($src, $orientation);
                     $this->saveImage($src, $destPath, $info[2]);
                     break;
 
@@ -149,6 +161,39 @@ final class ImageProcessor
         } finally {
             $releaseDecodeBudget();
         }
+    }
+
+    /** EXIF orientation (1-8) of a JPEG; 1 when absent or unreadable. */
+    public static function exifOrientation(string $path, int $type): int
+    {
+        if ($type !== IMAGETYPE_JPEG || !function_exists('exif_read_data')) {
+            return 1;
+        }
+
+        $exif        = @exif_read_data($path);
+        $orientation = is_array($exif) && is_numeric($exif['Orientation'] ?? null) ? (int) $exif['Orientation'] : 1;
+
+        return $orientation >= 1 && $orientation <= 8 ? $orientation : 1;
+    }
+
+    public static function applyOrientation(\GdImage $img, int $orientation): \GdImage
+    {
+        $angle = match ($orientation) {
+            3       => 180,
+            5, 6    => 270,
+            7, 8    => 90,
+            default => 0,
+        };
+        if ($angle !== 0) {
+            $img = imagerotate($img, $angle, 0) ?: $img;
+        }
+        if (in_array($orientation, [2, 5, 7], true)) {
+            imageflip($img, IMG_FLIP_HORIZONTAL);
+        } elseif ($orientation === 4) {
+            imageflip($img, IMG_FLIP_VERTICAL);
+        }
+
+        return $img;
     }
 
     /**
@@ -290,6 +335,11 @@ final class ImageProcessor
             $src = $this->loadImage($sourcePath, $info[2]);
             if ($src === null) {
                 return false;
+            }
+
+            // The WebP encoder refuses palette images (8-bit PNGs).
+            if (!imageistruecolor($src)) {
+                imagepalettetotruecolor($src);
             }
 
             if (in_array($info[2], [IMAGETYPE_PNG, IMAGETYPE_WEBP, IMAGETYPE_GIF, IMAGETYPE_AVIF], true)) {

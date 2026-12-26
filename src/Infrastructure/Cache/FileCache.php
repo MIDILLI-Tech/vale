@@ -14,6 +14,12 @@ use Psr\SimpleCache\CacheInterface;
  */
 final class FileCache implements CacheInterface
 {
+    /** One in this many writes also sweeps expired entries. */
+    private const PRUNE_ODDS = 500;
+
+    /** File time of entries that never expire (end of 32-bit time). */
+    private const NEVER = 2147483647;
+
     public function __construct(
         private readonly string $directory,
         private readonly int $defaultTtl = 3600,
@@ -54,7 +60,31 @@ final class FileCache implements CacheInterface
 
         $content = serialize(['expires' => $expires, 'value' => $value]);
 
-        return $this->writeFile($this->path($key), $content);
+        $written = $this->writeFile($this->path($key), $content, $expires);
+        if ($written && random_int(1, self::PRUNE_ODDS) === 1) {
+            $this->prune();
+        }
+
+        return $written;
+    }
+
+    /**
+     * Remove expired entries. Keys that are written once and never read again
+     * (view de-duplication per visitor) would otherwise pile up forever. The
+     * file time carries the expiry, so nothing has to be opened.
+     */
+    public function prune(): int
+    {
+        $count = 0;
+        $now   = time();
+        foreach (glob($this->directory . '/*.cache') ?: [] as $file) {
+            $expires = @filemtime($file);
+            if ($expires !== false && $expires < $now && @unlink($file)) {
+                $count++;
+            }
+        }
+
+        return $count;
     }
 
     #[\Override]
@@ -148,7 +178,7 @@ final class FileCache implements CacheInterface
         }
 
         $data = @unserialize($content, ['allowed_classes' => false]);
-        if (!is_array($data) || !isset($data['expires'], $data['value'])) {
+        if (!is_array($data) || !isset($data['expires']) || !array_key_exists('value', $data)) {
             @unlink($path);
             return null;
         }
@@ -156,7 +186,7 @@ final class FileCache implements CacheInterface
         return $data;
     }
 
-    private function writeFile(string $path, string $content): bool
+    private function writeFile(string $path, string $content, int $expires): bool
     {
         // Atomic write: write to temp file then rename
         $tmp = $path . '.' . bin2hex(random_bytes(4)) . '.tmp';
@@ -165,6 +195,8 @@ final class FileCache implements CacheInterface
             @unlink($tmp);
             return false;
         }
+
+        @touch($tmp, $expires > 0 ? $expires : self::NEVER);
 
         return rename($tmp, $path);
     }

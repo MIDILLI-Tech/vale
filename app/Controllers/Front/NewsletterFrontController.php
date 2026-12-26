@@ -9,6 +9,8 @@ use Psr\Http\Message\ServerRequestInterface;
 use Slim\Views\Twig;
 use ValeApp\Application\Mail\MailService;
 use ValeApp\Application\Newsletter\AutomationService;
+use ValeApp\Application\Newsletter\ClickSignature;
+use ValeApp\Domain\Membership\Repository\PlanRepositoryInterface;
 use ValeApp\Domain\Newsletter\Entity\Subscriber;
 use ValeApp\Domain\Newsletter\Repository\CampaignRepositoryInterface;
 use ValeApp\Domain\Newsletter\Repository\SubscriberRepositoryInterface;
@@ -30,15 +32,16 @@ final class NewsletterFrontController
         private readonly AutomationService $automationService,
         private readonly Translator $translator,
         private readonly DbalSettingsRepository $settings,
+        private readonly PlanRepositoryInterface $plans,
     ) {
     }
 
     public function subscribe(ServerRequestInterface $request, ResponseInterface $response): ResponseInterface
     {
         $body   = (array) $request->getParsedBody();
-        $email  = trim($body['email'] ?? '');
+        $email  = is_string($body['email'] ?? null) ? trim($body['email']) : '';
         $isAjax = $request->getHeaderLine('X-Requested-With') === 'XMLHttpRequest';
-        $tag    = trim($body['tag'] ?? '');
+        $tag    = is_string($body['tag'] ?? null) ? trim($body['tag']) : '';
 
         // The captcha type is rendered into the session when the form HTML is
         // generated. It is deliberately NOT read from the request body: a
@@ -85,15 +88,17 @@ final class NewsletterFrontController
         }
 
         if ($existing === null) {
-            $subscriber = new Subscriber($email, bin2hex(random_bytes(16)));
+            $subscriber = new Subscriber(strtolower($email), bin2hex(random_bytes(16)));
         } else {
             // Resend confirmation
             $subscriber = $existing;
+            // An unsubscribed address starts a new double opt-in.
+            $subscriber->setStatus('pending');
         }
 
         if ($tag !== '') {
             $tags = $subscriber->getTags();
-            foreach (array_filter(array_map('trim', explode(',', $tag))) as $singleTag) {
+            foreach ($this->visitorTags($tag) as $singleTag) {
                 if (!in_array($singleTag, $tags, true)) {
                     $tags[] = $singleTag;
                 }
@@ -114,7 +119,6 @@ final class NewsletterFrontController
                 context: [
                     'confirm_url' => $confirmUrl,
                     'site_url'    => $this->getBaseUrl(),
-                    'site_name'   => 'Vale',
                 ],
                 locale: $locale,
                 recipientType: 'customer',
@@ -152,16 +156,19 @@ final class NewsletterFrontController
         $token      = preg_replace('/[^a-f0-9]/', '', $args['token'] ?? '');
         $subscriber = $token ? $this->subscribers->findByToken($token) : null;
 
-        if ($subscriber === null) {
+        // An old confirmation link must not undo a later unsubscribe.
+        if ($subscriber === null || $subscriber->getStatus() === 'unsubscribed') {
             return $this->twig->render($response->withStatus(404), 'newsletter/confirm.twig', [
                 'success' => false,
                 'message' => $this->translator->get('Invalid or expired confirmation link.'),
             ]);
         }
 
-        $subscriber->confirm();
-        $this->subscribers->save($subscriber);
-        $this->automationService->enrollSubscriber($subscriber);
+        if (!$subscriber->isActive()) {
+            $subscriber->confirm();
+            $this->subscribers->save($subscriber);
+            $this->automationService->enrollSubscriber($subscriber);
+        }
 
         return $this->twig->render($response, 'newsletter/confirm.twig', [
             'success' => true,
@@ -213,18 +220,29 @@ final class NewsletterFrontController
     public function trackClick(ServerRequestInterface $request, ResponseInterface $response, array $args): ResponseInterface
     {
         $token = preg_replace('/[^a-f0-9]/', '', $args['token'] ?? '');
-        $url   = $request->getQueryParams()['url'] ?? '';
+        $query = $request->getQueryParams();
+        $url   = is_string($query['url'] ?? null) ? $query['url'] : '';
+        $sig   = is_string($query['s'] ?? null) ? $query['s'] : '';
+
+        // Links from emails sent before signing existed are accepted as long as
+        // their tracking token is real; anything else would be an open redirect.
+        $isAutomation = str_contains($request->getUri()->getPath(), '/click-auto/');
+        $allowed      = ClickSignature::isValid($url, $sig);
+        if (!$allowed && $token !== '') {
+            $allowed = $isAutomation
+                ? !$this->automationService->isUnknownTrackingToken($token)
+                : !$this->campaigns->isUnknownTrackingToken($token);
+        }
 
         if ($token !== '') {
-            $path = $request->getUri()->getPath();
-            if (str_contains($path, '/click-auto/')) {
+            if ($isAutomation) {
                 $this->automationService->recordClick($token);
             } else {
                 $this->campaigns->recordClick($token);
             }
         }
 
-        $url = str_replace(["\r", "\n", "\0"], '', (string) $url);
+        $url = $allowed ? str_replace(["\r", "\n", "\0"], '', $url) : '';
 
         $isHttp = str_starts_with($url, 'http://') || str_starts_with($url, 'https://');
         if ($url === '' || !$isHttp) {
@@ -232,6 +250,32 @@ final class NewsletterFrontController
         }
 
         return $response->withStatus(302)->withHeader('Location', $url);
+    }
+
+    /**
+     * Tags sent along with the public form. Plan tags unlock paid content and
+     * the order tags drive shop automations, so a visitor cannot assign them.
+     *
+     * @return string[]
+     */
+    private function visitorTags(string $raw): array
+    {
+        $reserved = ['customer', 'pending_order'];
+        foreach ($this->plans->findAll() as $plan) {
+            // Both fields hold comma-separated lists.
+            array_push($reserved, ...explode(',', $plan->getTag() . ',' . $plan->getTrialTag()));
+        }
+        $reserved = array_map(static fn (string $tag): string => mb_strtolower(trim($tag)), $reserved);
+
+        $tags = [];
+        foreach (explode(',', $raw) as $tag) {
+            $tag = mb_substr(trim($tag), 0, 100);
+            if ($tag !== '' && !in_array(mb_strtolower($tag), $reserved, true)) {
+                $tags[] = $tag;
+            }
+        }
+
+        return array_slice(array_values(array_unique($tags)), 0, 20);
     }
 
     private function validateNewsletterCaptcha(array $body, string $type): ?string

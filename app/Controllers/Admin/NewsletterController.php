@@ -91,10 +91,10 @@ final class NewsletterController
     {
         $params  = $request->getQueryParams();
         $filters = [];
-        if (!empty($params['status'])) {
+        if (!empty($params['status']) && is_string($params['status'])) {
             $filters['status'] = $params['status'];
         }
-        if (!empty($params['search'])) {
+        if (!empty($params['search']) && is_string($params['search'])) {
             $filters['search'] = $params['search'];
         }
 
@@ -104,7 +104,7 @@ final class NewsletterController
         if ($clientSide) {
             $pagination  = new Pagination(1, 100000);
             $subscribers = $this->subscribers->findAll($pagination, $filters);
-            $total       = !empty($filters['search']) ? $this->subscribers->count($filters) : $baseCount;
+            $total       = count($subscribers);
         } else {
             $page       = max(1, (int) ($params['page'] ?? 1));
             $perPage    = max(1, min(100, (int) ($params['per_page'] ?? 20)));
@@ -135,7 +135,7 @@ final class NewsletterController
         $stats  = $this->campaigns->getSubscribersStats($subIds);
 
         $counts = [
-            'all'          => $this->subscribers->count([]),
+            'all'          => $baseCount,
             'active'       => $this->subscribers->count(['status' => 'active']),
             'pending'      => $this->subscribers->count(['status' => 'pending']),
             'unsubscribed' => $this->subscribers->count(['status' => 'unsubscribed']),
@@ -190,7 +190,11 @@ final class NewsletterController
                 $this->subscribers->delete((int) $id);
                 $count++;
             } elseif (in_array($action, ['activate', 'pending', 'unsubscribe'], true)) {
-                $sub->setStatus($action);
+                match ($action) {
+                    'activate'    => $sub->confirm(),
+                    'unsubscribe' => $sub->unsubscribe(),
+                    default       => $sub->setStatus('pending'),
+                };
                 $this->subscribers->save($sub);
                 $count++;
             }
@@ -429,7 +433,8 @@ final class NewsletterController
 
         if ($exportScope === 'selected' && $ids !== []) {
             $allSubs     = $this->subscribers->findAll(new Pagination(1, 100000));
-            $subscribers = array_values(array_filter($allSubs, fn ($s) => in_array($s->getId(), $ids, true)));
+            $selected    = array_flip($ids);
+            $subscribers = array_values(array_filter($allSubs, static fn ($s) => isset($selected[$s->getId()])));
         } elseif ($exportScope === 'filtered') {
             $filters = [];
             if (!empty($params['status'])) {
@@ -540,14 +545,16 @@ final class NewsletterController
             return $response->withHeader('Location', admin_url('/newsletter/subscribers'))->withStatus(302);
         }
 
-        // Remove BOM
+        // Remove BOM; left in place, fgetcsv() would not recognise a quoted first cell
+        $dataOffset = 0;
         if (str_starts_with($firstLine, "\xEF\xBB\xBF")) {
-            $firstLine = substr($firstLine, 3);
+            $firstLine  = substr($firstLine, 3);
+            $dataOffset = 3;
         }
 
         $delimiter = str_contains($firstLine, ';') && !str_contains($firstLine, ',') ? ';' : ',';
 
-        rewind($handle);
+        fseek($handle, $dataOffset);
 
         $addedCount   = 0;
         $skippedCount = 0;
@@ -563,11 +570,6 @@ final class NewsletterController
             }
             $this->session->flash('error', $this->translator->get('CSV file is empty.'));
             return $response->withHeader('Location', admin_url('/newsletter/subscribers'))->withStatus(302);
-        }
-
-        // Strip BOM from first cell if present
-        if (isset($firstRow[0])) {
-            $firstRow[0] = preg_replace('/^\x{FEFF}/u', '', $firstRow[0]);
         }
 
         $headers    = [];
@@ -621,6 +623,13 @@ final class NewsletterController
         }
 
         foreach ($rowsToProcess as $row) {
+            // Excel saves plain "CSV" in Windows-1252; the database accepts UTF-8 only.
+            $row = array_map(
+                static fn (?string $cell): string => mb_check_encoding((string) $cell, 'UTF-8')
+                    ? (string) $cell
+                    : mb_convert_encoding((string) $cell, 'UTF-8', 'Windows-1252'),
+                $row,
+            );
             $emailRaw = isset($row[$emailCol]) ? trim((string) $row[$emailCol]) : '';
             $email    = strtolower($emailRaw);
 
@@ -705,7 +714,10 @@ final class NewsletterController
             $clientSide       = $total <= client_side_search_fetch_limit();
             $page             = max(1, (int) ($params['page'] ?? 1));
             $perPage          = max(1, min(100, (int) ($params['per_page'] ?? 20)));
-            $pagination       = new Pagination($page, $perPage, $params['sort'] ?? null, $params['dir'] ?? 'desc');
+            // The client-side table pages over the loaded rows only, so load them all.
+            $pagination       = $clientSide
+                ? new Pagination(1, max(1, $total))
+                : new Pagination($page, $perPage, $params['sort'] ?? null, $params['dir'] ?? 'desc');
             $campaigns        = $this->campaigns->findBySubscriberId($subscriberId, $pagination, $filter);
             $filterSubscriber = $this->subscribers->findById($subscriberId);
         } else {
@@ -760,8 +772,8 @@ final class NewsletterController
             'total'             => $total,
             'filters'           => $params,
             'client_side'       => $clientSide,
-            'page'              => $clientSide && $subscriberId === null ? 1 : $pagination->page,
-            'per_page'          => $clientSide && $subscriberId === null ? 20 : $pagination->perPage,
+            'page'              => $clientSide ? 1 : $pagination->page,
+            'per_page'          => $clientSide ? 20 : $pagination->perPage,
             'filterSubscriber'  => $filterSubscriber,
             'base_url'          => admin_url('/newsletter/campaigns' . ($subscriberId ? '?subscriber_id=' . $subscriberId . ($filter ? '&filter=' . $filter : '') : '')),
         ]);
@@ -1101,18 +1113,24 @@ final class NewsletterController
         return $response->withHeader('Location', admin_url('/newsletter/campaigns'))->withStatus(302);
     }
 
+    /** Empty means "any"; 0 is a real limit (e.g. customers without orders). */
+    private function optionalInt(mixed $value): ?int
+    {
+        return is_numeric($value) ? (int) $value : null;
+    }
+
     private function fillCampaign(Campaign $campaign, array $body): void
     {
         $campaign->setSubjectB(!empty($body['subject_b']) ? $body['subject_b'] : null);
         $campaign->setBodyHtmlB(!empty($body['body_html_b']) ? $body['body_html_b'] : null);
         $campaign->setAbTestEnabled(!empty($body['ab_test_enabled']));
         $campaign->setVariationBWeight(!empty($body['variation_b_weight']) ? (int) $body['variation_b_weight'] : 50);
-        $campaign->setMinOrdersFilter(!empty($body['min_orders_filter']) ? (int) $body['min_orders_filter'] : null);
-        $campaign->setMaxOrdersFilter(!empty($body['max_orders_filter']) ? (int) $body['max_orders_filter'] : null);
-        $campaign->setMinOpenRateFilter(!empty($body['min_open_rate_filter']) ? (int) $body['min_open_rate_filter'] : null);
-        $campaign->setMaxOpenRateFilter(!empty($body['max_open_rate_filter']) ? (int) $body['max_open_rate_filter'] : null);
-        $campaign->setMinClickRateFilter(!empty($body['min_click_rate_filter']) ? (int) $body['min_click_rate_filter'] : null);
-        $campaign->setMaxClickRateFilter(!empty($body['max_click_rate_filter']) ? (int) $body['max_click_rate_filter'] : null);
+        $campaign->setMinOrdersFilter($this->optionalInt($body['min_orders_filter'] ?? null));
+        $campaign->setMaxOrdersFilter($this->optionalInt($body['max_orders_filter'] ?? null));
+        $campaign->setMinOpenRateFilter($this->optionalInt($body['min_open_rate_filter'] ?? null));
+        $campaign->setMaxOpenRateFilter($this->optionalInt($body['max_open_rate_filter'] ?? null));
+        $campaign->setMinClickRateFilter($this->optionalInt($body['min_click_rate_filter'] ?? null));
+        $campaign->setMaxClickRateFilter($this->optionalInt($body['max_click_rate_filter'] ?? null));
         $campaign->setFromName(!empty($body['from_name']) ? $body['from_name'] : null);
         $campaign->setFromEmail(!empty($body['from_email']) ? $body['from_email'] : null);
         $campaign->setTagFilter(!empty($body['tag_filter']) ? $body['tag_filter'] : null);
@@ -1160,8 +1178,16 @@ final class NewsletterController
             $campaign->setTrackingEnabled(0);
         }
         if (!empty($body['scheduled_at'])) {
-            $campaign->setScheduledAt(new \DateTimeImmutable($body['scheduled_at']));
-            $campaign->setStatus('scheduled');
+            try {
+                $scheduledAt = new \DateTimeImmutable((string) $body['scheduled_at']);
+            } catch (\Exception) {
+                // Unparsable date: the campaign stays a draft.
+                $scheduledAt = null;
+            }
+            if ($scheduledAt !== null) {
+                $campaign->setScheduledAt($scheduledAt);
+                $campaign->setStatus('scheduled');
+            }
         }
     }
 

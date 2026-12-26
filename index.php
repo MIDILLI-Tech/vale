@@ -26,7 +26,7 @@ $reqPath = preg_replace('#/+#', '/', $reqPath) ?? $reqPath;
 $reqPath = ltrim($reqPath, '/');
 
 // Strip base path (e.g. "test/" from "test/uploads/...")
-if ($dir !== '' && str_starts_with($reqPath, ltrim($dir, '/'))) {
+if ($dir !== '' && str_starts_with($reqPath . '/', ltrim($dir, '/') . '/')) {
     $reqPath = substr($reqPath, strlen(ltrim($dir, '/')));
     $reqPath = ltrim($reqPath, '/');
 }
@@ -97,9 +97,6 @@ if ($dir === '/' || $dir === '\\') {
 
 $uri = $_SERVER['REQUEST_URI'] ?? '/';
 
-// DEBUG: signal that root index.php runs
-header('X-Debug-Index: RAN-uri=' . rawurlencode($uri) . '-dir=' . rawurlencode($dir ?? ''));
-
 // Strip query string
 if (($pos = strpos($uri, '?')) !== false) {
     $uri = substr($uri, 0, $pos);
@@ -109,7 +106,7 @@ if (($pos = strpos($uri, '?')) !== false) {
 $uri = ltrim($uri, '/');
 
 // Strip base path
-if ($dir !== '' && str_starts_with($uri, ltrim($dir, '/'))) {
+if ($dir !== '' && str_starts_with($uri . '/', ltrim($dir, '/') . '/')) {
     $uri = substr($uri, strlen(ltrim($dir, '/')));
 }
 $uri = ltrim($uri, '/');

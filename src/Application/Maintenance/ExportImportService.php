@@ -485,7 +485,7 @@ final class ExportImportService
             } else {
                 $this->db->rollBack();
             }
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
             $this->db->rollBack();
             $results['success']          = false;
             $results['errors']['global'] = $e->getMessage() . ' at ' . $e->getFile() . ':' . $e->getLine();
@@ -1181,14 +1181,20 @@ final class ExportImportService
                 $skipped++;
                 continue;
             }
-            foreach (['allowed_product_ids', 'blocked_product_ids'] as $k) {
-                if (isset($row[$k]) && $row[$k] !== null && $row[$k] !== '') {
-                    $row[$k] = $this->remapIdList($row[$k], $this->idMapping['products']);
+            foreach ([
+                'allowed_product_ids'  => 'products',
+                'blocked_product_ids'  => 'products',
+                'allowed_category_ids' => 'product_categories',
+                'blocked_category_ids' => 'product_categories',
+            ] as $k => $map) {
+                if (!isset($row[$k]) || in_array($row[$k], ['', '[]', []], true)) {
+                    continue;
                 }
-            }
-            foreach (['allowed_category_ids', 'blocked_category_ids'] as $k) {
-                if (isset($row[$k]) && $row[$k] !== null && $row[$k] !== '') {
-                    $row[$k] = $this->remapIdList($row[$k], $this->idMapping['product_categories']);
+                $row[$k] = $this->remapIdList($row[$k], $this->idMapping[$map]);
+                // An empty list means "no restriction": a coupon whose products
+                // are not in the file would become valid for the whole shop.
+                if ($row[$k] === '[]' && str_starts_with($k, 'allowed_')) {
+                    $row['is_active'] = 0;
                 }
             }
             $existing = $this->db->fetchOne(

@@ -86,6 +86,45 @@ final class BackupServiceTest extends TestCase
         $this->assertCount(5, $list);
     }
 
+    public function testRestoreKeepsValuesWithBackslashesAndReenablesForeignKeys(): void
+    {
+        $conn = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'path' => $this->tempDir . '/test.sqlite']);
+        $conn->executeStatement('PRAGMA foreign_keys = ON');
+        $conn->executeStatement('CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT)');
+        $values = ['C:\\temp\\', "it\\'s; fine", 'plain'];
+        foreach ($values as $value) {
+            $conn->insert('notes', ['body' => $value]);
+        }
+
+        $service   = new BackupService($this->tempDir, $conn);
+        $backupDir = $service->createBackup('1.0.0');
+        $conn->executeStatement('DELETE FROM notes');
+        $service->rollback($backupDir, 'database');
+
+        self::assertSame($values, $conn->fetchFirstColumn('SELECT body FROM notes ORDER BY id'));
+        self::assertSame(1, (int) $conn->fetchOne('PRAGMA foreign_keys'));
+    }
+
+    public function testPruningRemovesTheOldestBackupNotTheLowestVersionName(): void
+    {
+        $conn = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'path' => $this->tempDir . '/test.sqlite']);
+        $conn->executeStatement('CREATE TABLE dummy (id INTEGER PRIMARY KEY)');
+        for ($day = 1; $day <= 5; $day++) {
+            $dir = $this->tempDir . "/storage/backups/update-0.9.{$day}-2026010{$day}000000";
+            mkdir($dir, 0777, true);
+            file_put_contents($dir . '/backup.json', json_encode(['version' => "0.9.{$day}", 'date' => "2026-01-0{$day} 00:00:00"]));
+            touch($dir . '.zip');
+        }
+
+        $service = new BackupService($this->tempDir, $conn);
+        $newest  = $service->createBackup('0.10.0');
+
+        self::assertDirectoryExists($newest);
+        self::assertSame('0.10.0', $service->listBackups()[0]['version']);
+        self::assertDirectoryDoesNotExist($this->tempDir . '/storage/backups/update-0.9.1-20260101000000');
+        self::assertFileDoesNotExist($this->tempDir . '/storage/backups/update-0.9.1-20260101000000.zip');
+    }
+
     public function testDryRunDoesNotCreateBackup(): void
     {
         $dbPath = $this->tempDir . '/test.sqlite';

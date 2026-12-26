@@ -109,9 +109,9 @@ final class BlogFeedService
         $feedPath = $prefix . '/feed.xml';
         $langTag  = $this->usesLocaleFilter() ? ' [' . strtoupper($locale) . ']' : '';
 
-        $channel->appendChild($doc->createElement('title', $title . $langTag));
-        $channel->appendChild($doc->createElement('link', $this->buildPublicUrl($prefix, $locale)));
-        $channel->appendChild($doc->createElement('description', $description . $langTag));
+        $channel->appendChild($this->textElement($doc, 'title', $title . $langTag));
+        $channel->appendChild($this->textElement($doc, 'link', $this->buildPublicUrl($prefix, $locale)));
+        $channel->appendChild($this->textElement($doc, 'description', $description . $langTag));
         $channel->appendChild($doc->createElement('language', $locale));
 
         $selfLink = $doc->createElementNS('http://www.w3.org/2005/Atom', 'atom:link');
@@ -151,17 +151,21 @@ final class BlogFeedService
                 }
 
                 $item = $doc->createElement('item');
-                $item->appendChild($doc->createElement('title', $this->sanitize($post->getTitle())));
+                $item->appendChild($this->textElement($doc, 'title', $this->sanitize($post->getTitle())));
 
                 $link = $this->buildPublicUrl($prefix . '/' . ltrim((string) $post->getSlug(), '/'), $locale);
-                $item->appendChild($doc->createElement('link', $link));
+                $item->appendChild($this->textElement($doc, 'link', $link));
 
-                $guid = $doc->createElement('guid', $link);
+                $guid = $this->textElement($doc, 'guid', $link);
                 $guid->setAttribute('isPermaLink', 'true');
                 $item->appendChild($guid);
 
+                // Members-only entries are listed, but their text stays on the
+                // page that checks the reader's access.
+                $isRestricted = $post->getAccessTags() !== [];
+
                 $descriptionContent = $post->getExcerpt() ?: (string) $post->getMetaDescription();
-                if ($descriptionContent === '' && $this->teaserWords() > 0) {
+                if ($descriptionContent === '' && !$isRestricted && $this->teaserWords() > 0) {
                     $descriptionContent = ContentSummary::plainTeaser($post->getBody(), null, 300);
                 }
                 if ($descriptionContent !== '') {
@@ -173,7 +177,7 @@ final class BlogFeedService
                     $item->appendChild($desc);
                 }
 
-                $body = $post->getBody();
+                $body = $isRestricted ? null : $post->getBody();
                 if ($body !== null && $body !== '') {
                     $body = $this->prepareFeedText($body, $post);
                 }
@@ -197,7 +201,8 @@ final class BlogFeedService
                             }
                             $enclosure = $doc->createElement('enclosure');
                             $enclosure->setAttribute('url', $imgUrl);
-                            $enclosure->setAttribute('type', 'image/jpeg');
+                            $enclosure->setAttribute('length', (string) $media->getSize());
+                            $enclosure->setAttribute('type', $media->getMimeType() ?: 'image/jpeg');
                             $item->appendChild($enclosure);
                         }
                     } catch (\Throwable) {
@@ -311,6 +316,15 @@ final class BlogFeedService
         }
 
         return $this->sanitize($text);
+    }
+
+    /** createElement() does not escape its value: "A & B" would be cut at "&". */
+    private function textElement(\DOMDocument $doc, string $name, string $text): \DOMElement
+    {
+        $element = $doc->createElement($name);
+        $element->appendChild($doc->createTextNode($text));
+
+        return $element;
     }
 
     private function sanitize(string $text): string

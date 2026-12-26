@@ -50,23 +50,47 @@ final class PseudoCronMiddleware implements MiddlewareInterface
             // PHP-FPM: flush response to client, then run jobs in the same process
             register_shutdown_function(function (): void {
                 fastcgi_finish_request();
-                try {
-                    $this->cronService->runDue();
-                } catch (\Throwable) {
-                    // Never let a cron error bubble up after response is sent
-                }
+                $this->runExclusive();
             });
         } else {
             // Other SAPIs: run after response is fully written
             register_shutdown_function(function (): void {
-                try {
-                    $this->cronService->runDue();
-                } catch (\Throwable) {
-                    // Silently ignore
-                }
+                $this->runExclusive();
             });
         }
 
         return $response;
+    }
+
+    /**
+     * The "last ran" mark is written when a run ends, so every page view during
+     * a long run is due as well. Only the first one may work, otherwise
+     * reminders and campaigns go out once per visitor.
+     */
+    private function runExclusive(): void
+    {
+        $lock = null;
+        if ($this->rootDir !== '' && is_dir($this->rootDir . '/storage/framework')) {
+            $lock = @fopen($this->rootDir . '/storage/framework/cron.lock', 'c') ?: null;
+            if ($lock !== null && !flock($lock, LOCK_EX | LOCK_NB)) {
+                fclose($lock);
+                return;
+            }
+        }
+
+        try {
+            // Another request may have finished the run since the first check.
+            if ($this->cronService->isDue()) {
+                $this->cronService->runDue();
+            }
+        } catch (\Throwable $e) {
+            // Never let a cron error bubble up after the response is sent
+            error_log('[PseudoCron] ' . $e->getMessage());
+        } finally {
+            if ($lock !== null) {
+                flock($lock, LOCK_UN);
+                fclose($lock);
+            }
+        }
     }
 }

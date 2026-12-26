@@ -41,8 +41,10 @@ final class PhpMailMultipartTest extends TestCase
         $this->assertNotFalse($htmlPos);
         $this->assertNotFalse($plainPos);
         $this->assertNotFalse($attachPos);
-        $this->assertLessThan($plainPos, $htmlPos);
-        $this->assertLessThan($attachPos, $plainPos);
+        // One alternative container: plain text first, HTML (preferred) last.
+        $this->assertStringContainsString('Content-Type: multipart/alternative;', $body);
+        $this->assertLessThan($htmlPos, $plainPos);
+        $this->assertLessThan($attachPos, $htmlPos);
         $this->assertStringEndsWith("--{$boundary}--\r\n", $body);
     }
 

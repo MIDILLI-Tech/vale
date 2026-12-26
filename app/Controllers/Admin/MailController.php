@@ -105,7 +105,7 @@ final class MailController
     public function test(Request $request, Response $response): Response
     {
         $body = (array) $request->getParsedBody();
-        $to   = trim($body['test_to'] ?? '');
+        $to   = is_string($body['test_to'] ?? null) ? trim($body['test_to']) : '';
 
         if ($to === '') {
             $this->session->set('flash_error', $this->translator->get('Please enter a recipient email address.'));
@@ -281,7 +281,7 @@ final class MailController
         $entries = $this->parseLogFile($logFile);
 
         $params   = $request->getQueryParams();
-        $search   = trim($params['search'] ?? '');
+        $search   = is_string($params['search'] ?? null) ? trim($params['search']) : '';
         $filtered = $entries;
 
         if ($search !== '') {
@@ -302,7 +302,8 @@ final class MailController
         return $this->twig->render($response, 'admin/mail/logs.twig', [
             'logs'        => $sliced,
             'total'       => $total,
-            'client_side' => true,
+            // Only one page is rendered, so longer logs need server-side paging.
+            'client_side' => $total <= $perPage && $search === '',
             'page'        => $page,
             'per_page'    => $perPage,
             'search'      => $search,
@@ -379,17 +380,25 @@ final class MailController
             $createdAt = '';
             $to        = '';
             $subject   = '';
+            $from      = '(default)';
             $driver    = 'log';
             $status    = 'sent';
             $error     = null;
             $htmlBody  = '';
 
-            foreach (explode("\n", $chunk) as $line) {
+            // Only the header lines: a mail body may contain "STATUS=" itself.
+            $bodyMarker = '--- HTML BODY ---';
+            $bodyPos    = strpos($chunk, $bodyMarker);
+            $head       = $bodyPos === false ? $chunk : substr($chunk, 0, $bodyPos);
+
+            foreach (explode("\n", $head) as $line) {
                 if (preg_match('/^\[(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2})\]\s+TO=(.+)$/', $line, $m)) {
                     $createdAt = $m[1];
                     $to        = $m[2];
                 } elseif (str_starts_with($line, 'SUBJECT=')) {
                     $subject = substr($line, 8);
+                } elseif (str_starts_with($line, 'FROM=')) {
+                    $from = substr($line, 5);
                 } elseif (str_starts_with($line, 'DRIVER=')) {
                     $driver = substr($line, 7);
                 } elseif (str_starts_with($line, 'STATUS=')) {
@@ -399,8 +408,6 @@ final class MailController
                 }
             }
 
-            $bodyMarker = '--- HTML BODY ---';
-            $bodyPos    = strpos($chunk, $bodyMarker);
             if ($bodyPos !== false) {
                 $htmlBody = trim(substr($chunk, $bodyPos + strlen($bodyMarker)));
             }
@@ -410,6 +417,7 @@ final class MailController
                 'created_at'    => $createdAt,
                 'to_address'    => $to,
                 'subject'       => $subject,
+                'from_address'  => $from,
                 'driver'        => $driver,
                 'status'        => $status,
                 'error_message' => $error,

@@ -68,23 +68,23 @@ final class DbalPageviewRepository implements PageviewRepositoryInterface
     {
         $now = (new \DateTimeImmutable())->format('Y-m-d H:i:s');
         $this->db->insert(VL_DB_PREFIX . 'pageviews', [
-            'page_url'        => $pageview->getPageUrl(),
-            'page_title'      => $pageview->getPageTitle(),
-            'referrer'        => $pageview->getReferrer(),
-            'referrer_domain' => $pageview->getReferrerDomain(),
-            'country'         => $pageview->getCountry(),
-            'city'            => $pageview->getCity(),
+            'page_url'        => $this->fit($pageview->getPageUrl(), 500),
+            'page_title'      => $this->fit($pageview->getPageTitle(), 255),
+            'referrer'        => $this->fit($pageview->getReferrer(), 500),
+            'referrer_domain' => $this->fit($pageview->getReferrerDomain(), 255),
+            'country'         => $this->fit($pageview->getCountry(), 100),
+            'city'            => $this->fit($pageview->getCity(), 100),
             'language'        => $pageview->getLanguage(),
             'browser'         => $pageview->getBrowser(),
             'device_type'     => $pageview->getDeviceType(),
             'visitor_id'      => $pageview->getVisitorId(),
             'status_code'     => $pageview->getStatusCode(),
-            'utm_source'      => $pageview->getUtmSource(),
-            'utm_medium'      => $pageview->getUtmMedium(),
-            'utm_campaign'    => $pageview->getUtmCampaign(),
-            'utm_term'        => $pageview->getUtmTerm(),
-            'utm_content'     => $pageview->getUtmContent(),
-            'page_path'       => $pageview->getPagePath(),
+            'utm_source'      => $this->fit($pageview->getUtmSource(), 255),
+            'utm_medium'      => $this->fit($pageview->getUtmMedium(), 255),
+            'utm_campaign'    => $this->fit($pageview->getUtmCampaign(), 255),
+            'utm_term'        => $this->fit($pageview->getUtmTerm(), 255),
+            'utm_content'     => $this->fit($pageview->getUtmContent(), 255),
+            'page_path'       => $this->fit($pageview->getPagePath(), 500),
             'created_at'      => $now,
         ]);
 
@@ -94,13 +94,30 @@ final class DbalPageviewRepository implements PageviewRepositoryInterface
         return $pageview;
     }
 
+    /**
+     * Visitor-supplied values (URL, referrer, utm_*) can be longer than their
+     * column or carry broken UTF-8; strict databases reject the whole row.
+     */
+    private function fit(?string $value, int $length): ?string
+    {
+        return $value === null ? null : mb_substr(mb_scrub($value, 'UTF-8'), 0, $length, 'UTF-8');
+    }
+
+    /** @return array{0: string, 1: string} */
+    private function todayBounds(): array
+    {
+        $today = new \DateTimeImmutable('today');
+
+        return [$today->format('Y-m-d H:i:s'), $today->modify('+1 day')->format('Y-m-d H:i:s')];
+    }
+
     public function countToday(): int
     {
         return (int) $this->db->fetchOne(
             'SELECT COUNT(*) FROM ' . VL_DB_PREFIX . 'pageviews'
-            . ' WHERE SUBSTR(created_at, 1, 10) = ?',
-            [(new \DateTimeImmutable())->format('Y-m-d')],
-            [ParameterType::STRING]
+            . ' WHERE created_at >= ? AND created_at < ?',
+            $this->todayBounds(),
+            [ParameterType::STRING, ParameterType::STRING]
         );
     }
 
@@ -108,9 +125,9 @@ final class DbalPageviewRepository implements PageviewRepositoryInterface
     {
         return (int) $this->db->fetchOne(
             'SELECT COUNT(DISTINCT visitor_id) FROM ' . VL_DB_PREFIX . 'pageviews'
-            . ' WHERE SUBSTR(created_at, 1, 10) = ?',
-            [(new \DateTimeImmutable())->format('Y-m-d')],
-            [ParameterType::STRING]
+            . ' WHERE created_at >= ? AND created_at < ?',
+            $this->todayBounds(),
+            [ParameterType::STRING, ParameterType::STRING]
         );
     }
 
@@ -196,7 +213,7 @@ final class DbalPageviewRepository implements PageviewRepositoryInterface
     private function collectStats(int $days, ?DateRange $range = null): array
     {
         [$timeWhere, $timeParams, $timeTypes] = $this->timeBounds($days, $range);
-        $rows                                 = $this->db->fetchAllAssociative(
+        $rows                                 = $this->db->iterateAssociative(
             'SELECT visitor_id, page_url, page_title, created_at FROM ' . VL_DB_PREFIX . 'pageviews WHERE ' . $timeWhere . ' ORDER BY visitor_id ASC, created_at ASC',
             $timeParams,
             $timeTypes
@@ -370,15 +387,15 @@ final class DbalPageviewRepository implements PageviewRepositoryInterface
     {
         [$timeWhere, $timeParams, $timeTypes] = $this->timeBounds($days, $range);
         $rows                                 = $this->db->fetchAllAssociative(
-            'SELECT SUBSTR(created_at, 1, 10) AS date, COUNT(*) AS views, COUNT(DISTINCT visitor_id) AS unique_visitors'
+            'SELECT DATE(created_at) AS date, COUNT(*) AS views, COUNT(DISTINCT visitor_id) AS unique_visitors'
             . ' FROM ' . VL_DB_PREFIX . 'pageviews'
             . ' WHERE ' . $timeWhere
-            . ' GROUP BY SUBSTR(created_at, 1, 10) ORDER BY date ASC',
+            . ' GROUP BY DATE(created_at) ORDER BY date ASC',
             $timeParams,
             $timeTypes,
         );
         return array_map(static fn (array $row) => [
-            'date'   => $row['date'],
+            'date'   => (string) $row['date'],
             'views'  => (int) $row['views'],
             'unique' => (int) $row['unique_visitors'],
         ], $rows);
@@ -419,7 +436,7 @@ final class DbalPageviewRepository implements PageviewRepositoryInterface
     public function getSessionMetrics(int $days = 7, ?DateRange $range = null): array
     {
         [$timeWhere, $timeParams, $timeTypes] = $this->timeBounds($days, $range);
-        $rows                                 = $this->db->fetchAllAssociative(
+        $rows                                 = $this->db->iterateAssociative(
             'SELECT visitor_id, created_at FROM ' . VL_DB_PREFIX . 'pageviews WHERE ' . $timeWhere . ' ORDER BY visitor_id ASC, created_at ASC',
             $timeParams,
             $timeTypes
@@ -485,7 +502,7 @@ final class DbalPageviewRepository implements PageviewRepositoryInterface
     public function entryPages(int $limit = 10, int $days = 7, array $excludePaths = [], ?DateRange $range = null, int $offset = 0, string $sortBy = 'views', string $dir = 'desc'): array
     {
         [$timeWhere, $timeParams, $timeTypes] = $this->timeBounds($days, $range);
-        $rows                                 = $this->db->fetchAllAssociative(
+        $rows                                 = $this->db->iterateAssociative(
             'SELECT visitor_id, page_url, page_title, created_at FROM ' . VL_DB_PREFIX . 'pageviews WHERE ' . $timeWhere . ' ORDER BY visitor_id ASC, created_at ASC',
             $timeParams,
             $timeTypes
@@ -571,7 +588,7 @@ final class DbalPageviewRepository implements PageviewRepositoryInterface
     public function exitPages(int $limit = 10, int $days = 7, array $excludePaths = [], ?DateRange $range = null, int $offset = 0, string $sortBy = 'views', string $dir = 'desc'): array
     {
         [$timeWhere, $timeParams, $timeTypes] = $this->timeBounds($days, $range);
-        $rows                                 = $this->db->fetchAllAssociative(
+        $rows                                 = $this->db->iterateAssociative(
             'SELECT visitor_id, page_url, page_title, created_at FROM ' . VL_DB_PREFIX . 'pageviews WHERE ' . $timeWhere . ' ORDER BY visitor_id ASC, created_at ASC',
             $timeParams,
             $timeTypes

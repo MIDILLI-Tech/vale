@@ -82,7 +82,7 @@ final class AutomationController
             return $response->withHeader('Location', '/admin/newsletter/automations/create')->withStatus(302);
         }
 
-        $allowedTriggers = ['subscribe', 'manual'];
+        $allowedTriggers = ['subscribe', 'manual', 'tag_assigned'];
         $triggerType     = in_array($body['trigger_type'] ?? '', $allowedTriggers, true)
             ? $body['trigger_type'] : 'subscribe';
 
@@ -140,7 +140,7 @@ final class AutomationController
             return $response->withHeader('Location', '/admin/newsletter/automations/' . $sequence->getId() . '/edit')->withStatus(302);
         }
 
-        $allowedTriggers = ['subscribe', 'manual'];
+        $allowedTriggers = ['subscribe', 'manual', 'tag_assigned'];
         $triggerType     = in_array($body['trigger_type'] ?? '', $allowedTriggers, true)
             ? $body['trigger_type'] : 'subscribe';
 
@@ -152,9 +152,10 @@ final class AutomationController
         $this->applyTracking($sequence, $body);
         $this->automations->saveSequence($sequence);
 
-        // Replace all steps
+        // Replace all steps; the collected statistics stay with their position
+        $previousSteps = $this->automations->findStepsBySequenceId($sequence->getId());
         $this->automations->deleteStepsBySequenceId($sequence->getId());
-        $this->saveStepsFromRequest($body, $sequence->getId());
+        $this->saveStepsFromRequest($body, $sequence->getId(), $previousSteps);
 
         $this->session->flash('success', $this->translator->get('Automation updated.'));
         return $response->withHeader('Location', '/admin/newsletter/automations')->withStatus(302);
@@ -190,6 +191,16 @@ final class AutomationController
                 subject: $step->getSubject(),
                 bodyHtml: $step->getBodyHtml(),
             );
+            $newStep->setSubjectB($step->getSubjectB());
+            $newStep->setBodyHtmlB($step->getBodyHtmlB());
+            $newStep->setAbTestEnabled($step->isAbTestEnabled());
+            $newStep->setVariationBWeight($step->getVariationBWeight());
+            $newStep->setMinOrdersFilter($step->getMinOrdersFilter());
+            $newStep->setMaxOrdersFilter($step->getMaxOrdersFilter());
+            $newStep->setMinOpenRateFilter($step->getMinOpenRateFilter());
+            $newStep->setMaxOpenRateFilter($step->getMaxOpenRateFilter());
+            $newStep->setMinClickRateFilter($step->getMinClickRateFilter());
+            $newStep->setMaxClickRateFilter($step->getMaxClickRateFilter());
             $this->automations->saveStep($newStep);
         }
 
@@ -260,8 +271,10 @@ final class AutomationController
 
     /**
      * Parse steps[0][subject] / steps[0][body_html] / steps[0][delay] / steps[0][delay_unit] from POST.
+     *
+     * @param AutomationStep[] $previousSteps
      */
-    private function saveStepsFromRequest(array $body, int $sequenceId): void
+    private function saveStepsFromRequest(array $body, int $sequenceId, array $previousSteps = []): void
     {
         $rawSteps = is_array($body['steps'] ?? null) ? $body['steps'] : [];
 
@@ -281,18 +294,30 @@ final class AutomationController
             $step->setBodyHtmlB(!empty($raw['body_html_b']) ? trim((string) $raw['body_html_b']) : null);
             $step->setAbTestEnabled(!empty($raw['ab_test_enabled']));
             $step->setVariationBWeight(!empty($raw['variation_b_weight']) ? (int) $raw['variation_b_weight'] : 50);
-            $step->setMinOrdersFilter(!empty($raw['min_orders_filter']) ? (int) $raw['min_orders_filter'] : null);
-            $step->setMaxOrdersFilter(!empty($raw['max_orders_filter']) ? (int) $raw['max_orders_filter'] : null);
-            $step->setMinOpenRateFilter(!empty($raw['min_open_rate_filter']) ? (int) $raw['min_open_rate_filter'] : null);
-            $step->setMaxOpenRateFilter(!empty($raw['max_open_rate_filter']) ? (int) $raw['max_open_rate_filter'] : null);
-            $step->setMinClickRateFilter(!empty($raw['min_click_rate_filter']) ? (int) $raw['min_click_rate_filter'] : null);
-            $step->setMaxClickRateFilter(!empty($raw['max_click_rate_filter']) ? (int) $raw['max_click_rate_filter'] : null);
+            $step->setMinOrdersFilter($this->optionalInt($raw['min_orders_filter'] ?? null));
+            $step->setMaxOrdersFilter($this->optionalInt($raw['max_orders_filter'] ?? null));
+            $step->setMinOpenRateFilter($this->optionalInt($raw['min_open_rate_filter'] ?? null));
+            $step->setMaxOpenRateFilter($this->optionalInt($raw['max_open_rate_filter'] ?? null));
+            $step->setMinClickRateFilter($this->optionalInt($raw['min_click_rate_filter'] ?? null));
+            $step->setMaxClickRateFilter($this->optionalInt($raw['max_click_rate_filter'] ?? null));
             $step->setMinTotalSpendFilter(!empty($raw['min_total_spend_filter']) ? (float) str_replace(',', '.', $raw['min_total_spend_filter']) : null);
             $step->setMaxTotalSpendFilter(!empty($raw['max_total_spend_filter']) ? (float) str_replace(',', '.', $raw['max_total_spend_filter']) : null);
             $step->setMinDaysSinceLastPurchaseFilter(!empty($raw['min_days_since_last_purchase_filter']) ? (int) $raw['min_days_since_last_purchase_filter'] : null);
             $step->setMaxDaysSinceLastPurchaseFilter(!empty($raw['max_days_since_last_purchase_filter']) ? (int) $raw['max_days_since_last_purchase_filter'] : null);
+            if (isset($previousSteps[$i])) {
+                $step->setOpensCount($previousSteps[$i]->getOpensCount());
+                $step->setClicksCount($previousSteps[$i]->getClicksCount());
+                $step->setOpensCountB($previousSteps[$i]->getOpensCountB());
+                $step->setClicksCountB($previousSteps[$i]->getClicksCountB());
+            }
             $this->automations->saveStep($step);
         }
+    }
+
+    /** Empty means "any"; 0 is a real limit (e.g. customers without orders). */
+    private function optionalInt(mixed $value): ?int
+    {
+        return is_numeric($value) ? (int) $value : null;
     }
 
     private function toMinutes(int $amount, string $unit): int

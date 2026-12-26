@@ -70,6 +70,33 @@ final class BlogFeedServiceTest extends TestCase
         );
     }
 
+    public function testMembersOnlyTextStaysOutOfThePublicFeed(): void
+    {
+        $settings = $this->settingsWithCache(['listing_teaser_words' => '55']);
+        $open     = new Post('Q & A', new Slug('open'), 1);
+        $open->setBody('<p>Free text</p>');
+        $paid = new Post('Paid', new Slug('paid'), 1);
+        $paid->setBody('<p>Secret chapter</p>');
+        $paid->setAccessTags(['premium']);
+
+        $posts = $this->createStub(PostRepositoryInterface::class);
+        $posts->method('findAll')->willReturn([$open, $paid]);
+
+        $xml = (new BlogFeedService(
+            $posts,
+            $this->createStub(MediaRepositoryInterface::class),
+            'https://example.com',
+            'Fish & Chips',
+            settings: $settings,
+        ))->generateRss();
+
+        self::assertStringContainsString('<title>Q &amp; A</title>', $xml);
+        self::assertStringContainsString('<title>Fish &amp; Chips</title>', $xml);
+        self::assertStringContainsString('Free text', $xml);
+        self::assertStringContainsString('<title>Paid</title>', $xml);
+        self::assertStringNotContainsString('Secret chapter', $xml);
+    }
+
     public function testGenerateRssFiltersByLocaleWhenMultiLanguageEnabled(): void
     {
         $settings = $this->settingsWithCache([

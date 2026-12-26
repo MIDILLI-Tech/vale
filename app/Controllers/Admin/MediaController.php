@@ -549,7 +549,8 @@ final class MediaController
         $locale        = strtolower(trim((string) ($params['lang'] ?? $defaultLocale)));
         $fallback      = $this->settings->get('i18n_display_originals_fallback', '1') === '1';
 
-        $perPage = 40;
+        // An id lookup resolves a whole gallery and never asks for page 2.
+        $perPage = max(40, count($filters['ids'] ?? []));
         $page    = max(1, (int) ($params['page'] ?? 1));
         $total   = $this->media->count($filters);
         $items   = $this->media->findAll(new Pagination($page, $perPage), $filters);

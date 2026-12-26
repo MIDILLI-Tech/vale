@@ -298,7 +298,15 @@ final class DbalCampaignRepository implements CampaignRepositoryInterface
         if ($subscriberIds === []) {
             return [];
         }
-        $ids          = array_map('intval', $subscriberIds);
+        // Databases cap the number of bound parameters (SQLite 32766, PostgreSQL 65535).
+        if (count($subscriberIds) > 10000) {
+            $merged = [];
+            foreach (array_chunk($subscriberIds, 10000) as $chunk) {
+                $merged += $this->getSubscribersStats($chunk);
+            }
+            return $merged;
+        }
+        $ids          = array_values(array_map('intval', $subscriberIds));
         $placeholders = implode(',', array_fill(0, count($ids), '?'));
         $sql          = 'SELECT subscriber_id, COUNT(*) AS campaigns_count,'
             . ' COUNT(opened_at) AS opens_count, COALESCE(SUM(clicks_count), 0) AS clicks_count'
@@ -371,6 +379,25 @@ final class DbalCampaignRepository implements CampaignRepositoryInterface
             . ' FROM ' . VL_DB_PREFIX . 'newsletter_campaigns' . " c WHERE c.status IN ('queued', 'processing') OR (c.status = 'scheduled' AND c.scheduled_at <= ?)";
         $rows = $this->db->fetchAllAssociative($sql, [(new \DateTimeImmutable())->format('Y-m-d H:i:s')], [ParameterType::STRING]);
         return array_map(fn (array $row) => Campaign::fromRow($row), $rows);
+    }
+
+    public function isBatchClaimedElsewhere(int $campaignId, int $fromSubscriberId, int $toSubscriberId): bool
+    {
+        return $this->db->executeStatement(
+            'UPDATE ' . VL_DB_PREFIX . 'newsletter_campaigns SET last_subscriber_id = ?'
+            . ' WHERE id = ? AND COALESCE(last_subscriber_id, 0) = ?',
+            [$toSubscriberId, $campaignId, $fromSubscriberId],
+            [ParameterType::INTEGER, ParameterType::INTEGER, ParameterType::INTEGER],
+        ) === 0;
+    }
+
+    public function isUnknownTrackingToken(string $trackingToken): bool
+    {
+        return $this->db->fetchOne(
+            'SELECT 1 FROM ' . VL_DB_PREFIX . 'newsletter_campaign_recipients WHERE tracking_token = ?',
+            [$trackingToken],
+            [ParameterType::STRING],
+        ) === false;
     }
 
     /** @return Campaign[] */

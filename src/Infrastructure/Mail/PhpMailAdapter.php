@@ -14,6 +14,8 @@ use ValeApp\Infrastructure\Persistence\DbalSettingsRepository;
  */
 final class PhpMailAdapter implements MailInterface
 {
+    use MailDeliveryTrait;
+
     private string $fromAddress;
     private string $fromName;
 
@@ -43,16 +45,16 @@ final class PhpMailAdapter implements MailInterface
      */
     public function sendBatch(array $messages): void
     {
-        foreach ($messages as $message) {
+        $this->sendEach($messages, function (MailMessage $message): void {
             $from    = $message->fromAddress ?? $this->fromAddress;
             $name    = $message->fromName    ?? $this->fromName;
 
             $headers  = "MIME-Version: 1.0\r\n";
-            $headers .= 'From: ' . $this->encodeHeader($name) . ' <' . $from . ">\r\n";
+            $headers .= 'From: ' . $this->formatFrom($name, $from) . "\r\n";
             $headers .= 'X-Mailer: Vale' . "\r\n";
 
             if ($message->replyTo !== null) {
-                $headers .= 'Reply-To: ' . $message->replyTo . "\r\n";
+                $headers .= 'Reply-To: ' . $this->stripLineBreaks($message->replyTo) . "\r\n";
             }
 
             if ($message->listUnsubscribeUrl !== null) {
@@ -75,7 +77,7 @@ final class PhpMailAdapter implements MailInterface
             if (!$sent) {
                 throw new \RuntimeException('php mail() returned false — check server sendmail configuration.');
             }
-        }
+        });
     }
 
     /**
@@ -89,16 +91,24 @@ final class PhpMailAdapter implements MailInterface
         $boundary = '----ValePhpMail' . bin2hex(random_bytes(16));
         $body     = '';
 
-        $body .= "--{$boundary}\r\n"
-            . "Content-Type: text/html; charset=UTF-8\r\n"
+        $html = "Content-Type: text/html; charset=UTF-8\r\n"
             . "Content-Transfer-Encoding: 8bit\r\n\r\n"
             . $message->htmlBody . "\r\n";
 
-        if ($message->textBody !== '') {
+        if ($message->textBody === '') {
+            $body .= "--{$boundary}\r\n" . $html;
+        } else {
+            // Two sibling parts of multipart/mixed are both displayed; the
+            // alternative container makes clients pick one (last = preferred).
+            $alternative = $boundary . 'alt';
             $body .= "--{$boundary}\r\n"
+                . "Content-Type: multipart/alternative; boundary=\"{$alternative}\"\r\n\r\n"
+                . "--{$alternative}\r\n"
                 . "Content-Type: text/plain; charset=UTF-8\r\n"
                 . "Content-Transfer-Encoding: 8bit\r\n\r\n"
-                . $message->textBody . "\r\n";
+                . $message->textBody . "\r\n"
+                . "--{$alternative}\r\n" . $html
+                . "--{$alternative}--\r\n";
         }
 
         foreach ($message->attachments as $att) {
@@ -114,12 +124,13 @@ final class PhpMailAdapter implements MailInterface
         return [$body . "--{$boundary}--\r\n", $boundary];
     }
 
-    private function encodeHeader(string $value): string
+    private function formatFrom(string $name, string $address): string
     {
-        if (preg_match('/[^\x20-\x7E]/', $value)) {
-            return '=?UTF-8?B?' . base64_encode($value) . '?=';
+        $name = $this->stripLineBreaks($name);
+        if (preg_match('/[^\x20-\x7E]/', $name)) {
+            return '=?UTF-8?B?' . base64_encode($name) . '?= <' . $this->stripLineBreaks($address) . '>';
         }
 
-        return $value;
+        return $this->formatAddress($name, $address);
     }
 }

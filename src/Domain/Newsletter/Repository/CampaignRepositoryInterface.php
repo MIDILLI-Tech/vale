@@ -65,6 +65,14 @@ interface CampaignRepositoryInterface
      */
     public function findDueForSending(): array;
 
+    /**
+     * Atomically reserves the subscribers up to $toSubscriberId for this run.
+     * Returns true when another run already moved the cursor.
+     */
+    public function isBatchClaimedElsewhere(int $campaignId, int $fromSubscriberId, int $toSubscriberId): bool;
+
+    public function isUnknownTrackingToken(string $trackingToken): bool;
+
     /** @return Campaign[] */
     public function findActiveRecurring(): array;
 }

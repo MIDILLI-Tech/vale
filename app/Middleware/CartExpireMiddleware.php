@@ -39,11 +39,8 @@ final class CartExpireMiddleware implements MiddlewareInterface
         $pIds = array_unique($pIds);
 
         $loadedProducts = [];
-        foreach ($pIds as $id) {
-            $p = $this->products->findById($id);
-            if ($p) {
-                $loadedProducts[$id] = $p;
-            }
+        foreach ($this->products->findByIds(array_values($pIds)) as $p) {
+            $loadedProducts[(int) $p->getId()] = $p;
         }
 
         $cartChanged = false;
@@ -66,6 +63,13 @@ final class CartExpireMiddleware implements MiddlewareInterface
 
         if ($cartChanged) {
             $this->session->set('cart', $cart);
+            // Without this the next session restores the removed items.
+            setcookie('vl_cart', $cart === [] ? '' : base64_encode((string) json_encode($cart)), [
+                'expires'  => $cart === [] ? time() - 3600 : time() + (7 * 24 * 60 * 60),
+                'path'     => '/',
+                'httponly' => true,
+                'samesite' => 'Lax',
+            ]);
             $this->session->flash('error', implode('<br>', $cartFlash));
         }
 

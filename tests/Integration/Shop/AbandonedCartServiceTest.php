@@ -87,13 +87,14 @@ final class AbandonedCartServiceTest extends TestCase
         return $settings;
     }
 
-    private function makeService(SettingsRepositoryInterface $settings): AbandonedCartService
+    private function makeService(SettingsRepositoryInterface $settings, ?\Closure $onSend = null): AbandonedCartService
     {
         $sent   = &$this->sent;
         $mailer = $this->createStub(MailInterface::class);
         $mailer->method('send')->willReturnCallback(
-            static function (MailMessage $message) use (&$sent): void {
+            static function (MailMessage $message) use (&$sent, $onSend): void {
                 $sent[] = $message;
+                $onSend?->__invoke();
             },
         );
         $mailer->method('getMaxBatchSize')->willReturn(50);
@@ -271,6 +272,36 @@ final class AbandonedCartServiceTest extends TestCase
         self::assertNotFalse($row);
         self::assertSame(1, (int) $row['reminder_count']);
         self::assertNotNull($row['last_reminded_at']);
+    }
+
+    public function testAReminderIsCountedBeforeItIsSent(): void
+    {
+        $settings = $this->makeSettings([
+            'abandoned_cart_enabled'                 => '1',
+            'abandoned_cart_delay_hours'             => '2',
+            'abandoned_cart_max_reminders'           => '3',
+            'abandoned_cart_reminder_interval_hours' => '24',
+        ]);
+        $second = $this->makeService($settings);
+        // A second cron run starts while the first is still talking to the
+        // mail server, which then rejects the address.
+        $first = $this->makeService($settings, static function () use ($second): void {
+            $second->processDue();
+            throw new \RuntimeException('Mailbox unavailable');
+        });
+
+        $lastActivity = date('Y-m-d H:i:s', time() - 10800);
+        $first->touchCart(null, 'guest@example.com', json_encode([['qty' => 2]]), 50.0, 'EUR');
+        self::$db->update(VL_DB_PREFIX . 'abandoned_carts', ['updated_at' => $lastActivity], ['email' => 'guest@example.com']);
+
+        $first->processDue();
+        $first->processDue();
+
+        self::assertCount(1, $this->sent);
+        $row = $this->findRow('guest@example.com');
+        self::assertNotFalse($row);
+        self::assertSame(1, (int) $row['reminder_count']);
+        self::assertSame($lastActivity, $row['updated_at']);
     }
 
     public function testProcessDueSkipsRecoveredCarts(): void

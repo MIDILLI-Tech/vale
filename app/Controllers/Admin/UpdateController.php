@@ -302,7 +302,7 @@ final class UpdateController
                 ->withHeader('Content-Disposition', 'attachment; filename="' . $filename . '"')
                 ->withBody($psrStream);
         } catch (\Throwable $e) {
-            $this->session->flash('error', $this->translator->get('Download failed: :message', [':message' => $e->getMessage()]));
+            $this->session->flash('error', $this->translator->get('Download failed: :message', [':message' => e($e->getMessage())]));
             return $response->withHeader('Location', '/admin/update?tab=backups')->withStatus(302);
         }
     }

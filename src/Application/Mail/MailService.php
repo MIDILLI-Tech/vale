@@ -80,12 +80,19 @@ final class MailService
         }
 
         try {
-            $custom = $this->settings->get('mail_template_' . $template, '');
+            // The admin screen stores overrides under the bare template name.
+            $custom = $this->settings->get('mail_template_' . $cleanTemplate, '')
+                ?: $this->settings->get('mail_template_' . $template, '');
+            $html   = null;
             if ($custom !== '' && $custom !== null) {
-                $html = $this->twig->getEnvironment()->createTemplate($custom)->render($context);
-            } else {
-                $html = $this->twig->getEnvironment()->render($template . '.twig', $context);
+                try {
+                    $html = $this->twig->getEnvironment()->createTemplate($custom)->render($context);
+                } catch (\Twig\Error\Error $e) {
+                    // A broken override must not stop password resets or order mails.
+                    error_log('[Mail] Custom template "' . $cleanTemplate . '" failed, using the default: ' . $e->getMessage());
+                }
             }
+            $html ??= $this->twig->getEnvironment()->render($template . '.twig', $context);
         } finally {
             if ($locale) {
                 $this->translator->setLocale($originalLocale);
@@ -104,6 +111,7 @@ final class MailService
                 )
             )
         );
+        $text = html_entity_decode($text, ENT_QUOTES | ENT_HTML5, 'UTF-8');
 
         $message = new MailMessage(
             to:          $to,

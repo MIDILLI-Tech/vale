@@ -37,6 +37,9 @@ final class ShopController
 {
     use CaptchaTrait;
 
+    private const MAX_PER_PAGE = 100;
+    private const MAX_CART_QTY = 9999;
+
     public function __construct(
         private readonly Twig $twig,
         private readonly ProductRepositoryInterface $products,
@@ -92,9 +95,10 @@ final class ShopController
 
     public function index(ServerRequestInterface $request, ResponseInterface $response): ResponseInterface
     {
-        $params      = $request->getQueryParams();
+        // Array-valued parameters (?search[]=x) are never valid here.
+        $params      = array_filter($request->getQueryParams(), 'is_scalar');
         $page        = max(1, (int) ($params['page'] ?? 1));
-        $perPage     = max(1, (int) ($params['per_page'] ?? 12));
+        $perPage     = min(self::MAX_PER_PAGE, max(1, (int) ($params['per_page'] ?? 12)));
         $filters     = ['status' => 'published', 'exclude_expired' => true];
         $contentLang = null;
         $fallback    = $this->settings->get('i18n_display_originals_fallback', '1') === '1';
@@ -107,7 +111,7 @@ final class ShopController
             }
         }
         if (!empty($params['category'])) {
-            $filters['category_slug'] = $params['category'];
+            $filters['category_slug'] = (string) $params['category'];
         }
         if (!empty($params['search'])) {
             $filters['search'] = $params['search'];
@@ -389,7 +393,9 @@ final class ShopController
         if ($product->isCommentsOpen()) {
             $productComments    = $this->comments->findByEntityPaginated('product', $product->getId(), new Pagination($cpage, $commentsPP), 'approved');
             $commentsTotal      = $this->comments->countByEntity('product', $product->getId(), 'approved');
-            $allProductComments = $this->comments->findByEntityPaginated('product', $product->getId(), new Pagination(1, 9999), 'approved');
+            $allProductComments = $cpage === 1 && $commentsTotal <= $commentsPP
+                ? $productComments
+                : $this->comments->findByEntityPaginated('product', $product->getId(), new Pagination(1, 9999), 'approved');
             $allCommentIds      = array_map(fn ($c) => $c->getId(), $allProductComments);
 
             // Build comment page map
@@ -444,19 +450,31 @@ final class ShopController
                 ? $this->unitPriceCalculator->resolve($variationUnit, $variationAmount, VariationPrice::resolve($v))
                 : null;
             $v['lowest_price_30'] = null;
-            if ($this->settings->get('compliance_price_history', '1') === '1' && !empty($v['sale_price'])) {
-                $saleStart = !empty($v['sale_price_start']) ? new \DateTimeImmutable((string) $v['sale_price_start']) : null;
-                $saleEnd   = !empty($v['sale_price_end']) ? new \DateTimeImmutable((string) $v['sale_price_end']) : null;
-                $saleNow   = new \DateTimeImmutable();
-                if (($saleStart === null || $saleNow >= $saleStart) && ($saleEnd === null || $saleNow < $saleEnd)) {
-                    $v['lowest_price_30'] = $this->priceHistory->lowestBetween(
-                        (int) $product->getId(),
-                        (int) $v['id'],
-                        new \DateTimeImmutable('-30 days'),
-                        $saleNow,
-                    );
-                }
+            if ($this->settings->get('compliance_price_history', '1') === '1' && VariationPrice::isOnSale($v)) {
+                $v['lowest_price_30'] = $this->lowestPriceBeforeReduction(
+                    (int) $product->getId(),
+                    (int) $v['id'],
+                    !empty($v['sale_price_start']) ? new \DateTimeImmutable((string) $v['sale_price_start']) : null,
+                );
             }
+
+            // Decide the sale window here, with the clock the cart uses; the
+            // page script would compare it in the visitor's time zone.
+            if (!VariationPrice::isOnSale($v)) {
+                $v['sale_price'] = null;
+            }
+            $v['sale_price_start'] = null;
+            $v['sale_price_end']   = null;
+
+            // The rows are embedded as JSON in the public page: the paid
+            // download location must never be part of them.
+            unset(
+                $v['download_url'],
+                $v['download_url_proxy'],
+                $v['download_file_id'],
+                $v['download_file_ids'],
+                $v['download_files'],
+            );
         }
         unset($v);
 
@@ -515,16 +533,15 @@ final class ShopController
         unset($manualDocument);
 
         $unitPrice = $this->settings->get('compliance_grundpreis', '1') === '1'
-            ? $this->unitPriceCalculator->resolve($product->getUnit(), $product->getBaseAmount(), (float) $product->getPrice())
+            ? $this->unitPriceCalculator->resolve($product->getUnit(), $product->getBaseAmount(), $product->getEffectivePrice())
             : null;
 
         $lowestPrice30 = null;
         if ($this->settings->get('compliance_price_history', '1') === '1' && $product->isSaleActive()) {
-            $lowestPrice30 = $this->priceHistory->lowestBetween(
+            $lowestPrice30 = $this->lowestPriceBeforeReduction(
                 (int) $product->getId(),
                 null,
-                new \DateTimeImmutable('-30 days'),
-                new \DateTimeImmutable(),
+                $product->getSalePriceStart(),
             );
         }
 
@@ -597,8 +614,6 @@ final class ShopController
         $this->seoState->set($seo, $product);
 
         if ($this->settings->get('multi_language_content', '0') === '1') {
-            $originalId     = $product->getTranslationOf() ?: $product->getId();
-            $translations   = $this->products->findTranslations($originalId);
             $translationMap = [];
             $shopPrefix     = $this->settings->get('routing_shop_prefix', '/shop');
             foreach ($translations as $t) {
@@ -681,13 +696,13 @@ final class ShopController
         }
 
         $product = $this->products->findBySlug($slug);
-        if ($product === null || !$product->isVoteEnabled()) {
+        if ($product === null || !$product->isVoteEnabled() || !$this->isPubliclyAvailable($product)) {
             return $response->withStatus(403);
         }
 
         $body      = (array) $request->getParsedBody();
-        $rating    = (int) ($body['rating'] ?? 0);
-        $review    = trim($body['review'] ?? '');
+        $rating    = is_scalar($body['rating'] ?? null) ? (int) $body['rating'] : 0;
+        $review    = is_scalar($body['review'] ?? null) ? trim((string) $body['review']) : '';
         $sessionId = $this->session->getId();
         $userId    = $this->session->get('user_id');
 
@@ -830,7 +845,6 @@ final class ShopController
         }
         $pIds = array_unique($pIds);
 
-        // Batch load products
         $loadedProducts = [];
         foreach ($pIds as $id) {
             $p = $this->products->findById($id);
@@ -838,6 +852,7 @@ final class ShopController
                 $loadedProducts[$id] = $p;
             }
         }
+        $variationsByProduct = $this->products->findVariationsByProductIds(array_keys($loadedProducts));
 
         $hydrated    = [];
         $cartChanged = false;
@@ -854,6 +869,20 @@ final class ShopController
 
             $product = $loadedProducts[$productId] ?? null;
             if ($product === null) {
+                // Deleted meanwhile: checkout would refuse the whole cart over it.
+                unset($cartItems[$cartKey]);
+                $cartChanged = true;
+                continue;
+            }
+
+            // Restored carts and direct POSTs can reference products that are
+            // not (or no longer) sold, or a variable product without a choice.
+            if (!$this->isPubliclyAvailable($product)
+                || ($variationId === 0 && ($variationsByProduct[$productId] ?? []) !== [])
+            ) {
+                unset($cartItems[$cartKey]);
+                $cartChanged = true;
+                $cartFlash[] = $this->translator->get('":name" is no longer available and was removed from your cart.', [':name' => htmlspecialchars($product->getName(), ENT_QUOTES, 'UTF-8')]);
                 continue;
             }
 
@@ -868,7 +897,7 @@ final class ShopController
             $price         = $product->getEffectivePrice();
             $variationRow  = null;
             if ($variationId > 0) {
-                $variationRow = $this->findVariationRow($productId, $variationId);
+                $variationRow = $this->pickVariationRow($variationsByProduct[$productId] ?? [], $variationId);
                 if ($variationRow === null || !$this->isVariationPurchasable($variationRow)) {
                     unset($cartItems[$cartKey]);
                     $cartChanged = true;
@@ -881,20 +910,7 @@ final class ShopController
                     is_array($variationData) ? $variationData : [],
                     is_array($selectedAttrs) ? $selectedAttrs : [],
                 );
-                $price = !empty($variationRow['sale_price']) && (!empty($variationRow['sale_price_start']) || !empty($variationRow['sale_price_end']))
-                    ? (function () use ($variationRow) {
-                        $now   = new \DateTimeImmutable();
-                        $start = !empty($variationRow['sale_price_start']) ? new \DateTimeImmutable($variationRow['sale_price_start']) : null;
-                        $end   = !empty($variationRow['sale_price_end']) ? new \DateTimeImmutable($variationRow['sale_price_end']) : null;
-                        if ($start !== null && $now < $start) {
-                            return (float) $variationRow['price'];
-                        }
-                        if ($end !== null && $now >= $end) {
-                            return (float) $variationRow['price'];
-                        }
-                        return (float) $variationRow['sale_price'];
-                    })()
-                    : (!empty($variationRow['sale_price']) ? (float) $variationRow['sale_price'] : (float) $variationRow['price']);
+                $price = VariationPrice::resolve($variationRow);
             }
 
             $maxQty = $this->resolveEffectiveMaxQty($product, $variationRow);
@@ -934,7 +950,9 @@ final class ShopController
         if ($cartChanged) {
             $this->session->set('cart', $cartItems);
             $this->syncCartCookie($cartItems);
-            $this->session->flash('error', implode('<br>', $cartFlash));
+            if ($cartFlash !== []) {
+                $this->session->flash('error', implode('<br>', $cartFlash));
+            }
         }
 
         return $hydrated;
@@ -945,16 +963,9 @@ final class ShopController
         $body          = (array) $request->getParsedBody();
         $productId     = (int) ($body['product_id'] ?? 0);
         $variationId   = (int) ($body['variation_id'] ?? 0);
-        $qty           = max(1, (int) ($body['qty'] ?? 1));
-        $customAttrs   = array_filter(array_map('trim', (array) ($body['custom_attrs'] ?? [])));
-        $selectedAttrs = [];
-        foreach ((array) ($body['selected_attrs'] ?? []) as $name => $value) {
-            $attrName  = trim((string) $name);
-            $attrValue = trim((string) $value);
-            if ($attrName !== '' && $attrValue !== '') {
-                $selectedAttrs[$attrName] = $attrValue;
-            }
-        }
+        $qty           = $this->clampQty($body['qty'] ?? 1);
+        $customAttrs   = $this->cleanAttributes($body['custom_attrs'] ?? []);
+        $selectedAttrs = $this->cleanAttributes($body['selected_attrs'] ?? []);
 
         $shopPrefix = $this->settings->get('routing_shop_prefix', '/shop');
         if ($productId < 1) {
@@ -963,7 +974,7 @@ final class ShopController
 
         // Server-side stock check — cannot be bypassed by disabling JS or direct POST
         $product = $this->products->findById($productId);
-        if ($product === null) {
+        if ($product === null || !$this->isPubliclyAvailable($product)) {
             $this->session->flash('error', $this->translator->get('Product not found.'));
             $referer = $request->getHeaderLine('Referer') ?: site_url($shopPrefix);
             return $response->withHeader('Location', $referer)->withStatus(302);
@@ -1005,6 +1016,12 @@ final class ShopController
                 $referer = $request->getHeaderLine('Referer') ?: site_url($shopPrefix);
                 return $response->withHeader('Location', $referer)->withStatus(302);
             }
+        } elseif ($this->products->findVariationsByProductId($productId) !== []) {
+            // Without a variation the (often empty) parent price would be charged.
+            $this->session->flash('error', $this->translator->get('Select a variation'));
+            return $response
+                ->withHeader('Location', site_url($shopPrefix . '/' . (string) $product->getSlug()))
+                ->withStatus(302);
         }
 
         $cartKey = $variationId > 0 ? $productId . '_' . $variationId : (string) $productId;
@@ -1021,7 +1038,7 @@ final class ShopController
         $cart     = $this->getCart();
         $existing = $cart[$cartKey] ?? null;
         $prevQty  = is_array($existing) ? (int) ($existing['qty'] ?? 0) : (int) ($existing ?? 0);
-        $newQty   = $prevQty + $qty;
+        $newQty   = $this->clampQty($prevQty + $qty);
 
         // Quantity-aware stock check: use min(product, variation) when both are tracked.
         $available = $this->resolveEffectiveMaxQty($product, $variationRow);
@@ -1055,8 +1072,8 @@ final class ShopController
     public function updateCart(ServerRequestInterface $request, ResponseInterface $response): ResponseInterface
     {
         $body    = (array) $request->getParsedBody();
-        $cartKey = (string) ($body['cart_key'] ?? '');
-        $qty     = max(1, (int) ($body['qty'] ?? 1));
+        $cartKey = is_scalar($body['cart_key'] ?? null) ? (string) $body['cart_key'] : '';
+        $qty     = $this->clampQty($body['qty'] ?? 1);
 
         $cart = $this->getCart();
         if (isset($cart[$cartKey])) {
@@ -1068,6 +1085,7 @@ final class ShopController
             if ($product === null || !$product->isInStock()) {
                 unset($cart[$cartKey]);
                 $this->session->set('cart', $cart);
+                $this->syncCartCookie($cart);
                 $this->session->flash('error', $this->translator->get('This item is out of stock and was removed from your cart.'));
                 return $response->withHeader('Location', site_url('/cart'))->withStatus(302);
             }
@@ -1078,6 +1096,7 @@ final class ShopController
                 if ($variationRow === null || !$this->isVariationPurchasable($variationRow)) {
                     unset($cart[$cartKey]);
                     $this->session->set('cart', $cart);
+                    $this->syncCartCookie($cart);
                     $this->session->flash('error', $this->translator->get('This variation is out of stock and was removed from your cart.'));
                     return $response->withHeader('Location', site_url('/cart'))->withStatus(302);
                 }
@@ -1202,6 +1221,8 @@ final class ShopController
             $this->seoState->setTranslations($translationMap);
         }
 
+        $taxPolicy = $this->getTaxPolicy();
+
         return $this->twig->render($response, 'shop/product.twig', [
             'product'          => $product,
             'seo'              => $seo,
@@ -1211,8 +1232,8 @@ final class ShopController
             'is_preview'       => true,
             'featured_image'   => $this->resolveProductImage($product->getFeaturedImageId()),
             'gallery_images'   => $galleryImages,
-            'tax_policy'       => $this->getTaxPolicy(),
-            'product_tax_rate' => $this->resolveProductVatRate($product, $this->getTaxPolicy()),
+            'tax_policy'       => $taxPolicy,
+            'product_tax_rate' => $this->resolveProductVatRate($product, $taxPolicy),
         ]);
     }
 
@@ -1415,13 +1436,62 @@ final class ShopController
     /** @return array<string,mixed>|null */
     private function findVariationRow(int $productId, int $variationId): ?array
     {
-        $rows = $this->products->findVariationsByProductId($productId);
+        return $this->pickVariationRow($this->products->findVariationsByProductId($productId), $variationId);
+    }
+
+    /**
+     * @param array<int, array<string,mixed>> $rows
+     * @return array<string,mixed>|null
+     */
+    private function pickVariationRow(array $rows, int $variationId): ?array
+    {
         foreach ($rows as $row) {
             if ((int) ($row['id'] ?? 0) === $variationId) {
                 return $row;
             }
         }
         return null;
+    }
+
+    private function isPubliclyAvailable(Product $product): bool
+    {
+        return in_array($product->getStatus(), ['published', 'unlisted'], true) && !$product->isExpired();
+    }
+
+    /**
+     * EU Omnibus (Directive 98/6/EC Art. 6a): the reference is the lowest price
+     * of the 30 days before the reduction was applied, not of the 30 days
+     * before today, which would include the reduced price itself.
+     */
+    private function lowestPriceBeforeReduction(int $productId, ?int $variationId, ?\DateTimeImmutable $saleStart): ?float
+    {
+        $now = new \DateTimeImmutable();
+
+        // The log can start after a back-dated sale; then today's window is
+        // the only one with data.
+        return ($saleStart !== null
+                ? $this->priceHistory->lowestBetween($productId, $variationId, $saleStart->modify('-30 days'), $saleStart)
+                : null)
+            ?? $this->priceHistory->lowestBetween($productId, $variationId, $now->modify('-30 days'), $now);
+    }
+
+    private function clampQty(mixed $qty): int
+    {
+        return min(self::MAX_CART_QTY, max(1, is_scalar($qty) ? (int) $qty : 1));
+    }
+
+    /** @return array<string, string> */
+    private function cleanAttributes(mixed $attributes): array
+    {
+        $clean = [];
+        foreach (is_array($attributes) ? $attributes : [] as $name => $value) {
+            $name  = trim((string) $name);
+            $value = is_scalar($value) ? trim((string) $value) : '';
+            if ($name !== '' && $value !== '') {
+                $clean[$name] = $value;
+            }
+        }
+        return $clean;
     }
 
     /** @param array<string,mixed> $variation */
@@ -1503,14 +1573,41 @@ final class ShopController
         if (empty($cart)) {
             $cookieData = $_COOKIE['vl_cart'] ?? '';
             if ($cookieData !== '') {
-                $decoded = json_decode(base64_decode($cookieData), true);
+                $decoded = is_string($cookieData) ? json_decode((string) base64_decode($cookieData), true) : null;
                 if (is_array($decoded)) {
-                    $cart = $decoded;
+                    $cart = $this->sanitizeRestoredCart($decoded);
                     $this->session->set('cart', $cart);
                 }
             }
         }
         return $cart;
+    }
+
+    /**
+     * The cart cookie is client-controlled: a negative quantity would lower
+     * the order total, and foreign keys or nested values break later readers.
+     *
+     * @param array<array-key, mixed> $cart
+     * @return array<array-key, array{qty: int, custom: array<string, string>, selected: array<string, string>}>
+     */
+    private function sanitizeRestoredCart(array $cart): array
+    {
+        $clean = [];
+        foreach ($cart as $key => $item) {
+            $qty = is_array($item) ? ($item['qty'] ?? 0) : $item;
+            if (!is_scalar($qty)
+                || (int) $qty < 1
+                || preg_match('/^[1-9]\d*(_\d+)?(_v[0-9a-f]{8})?(_c[0-9a-f]{8})?$/D', (string) $key) !== 1
+            ) {
+                continue;
+            }
+            $clean[$key] = [
+                'qty'      => $this->clampQty($qty),
+                'custom'   => $this->cleanAttributes(is_array($item) ? ($item['custom'] ?? []) : []),
+                'selected' => $this->cleanAttributes(is_array($item) ? ($item['selected'] ?? []) : []),
+            ];
+        }
+        return $clean;
     }
 
     private function syncCartCookie(array $cart): void

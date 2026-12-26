@@ -17,6 +17,7 @@ use ValeApp\Infrastructure\Persistence\DbalSettingsRepository;
 final class ResendAdapter implements MailInterface
 {
     use MailApiUrlTrait;
+    use MailDeliveryTrait;
     private const DEFAULT_API_URL = 'https://api.resend.com';
 
     private string $apiKey;
@@ -65,16 +66,13 @@ final class ResendAdapter implements MailInterface
         $batchEnabled = $this->settings->get('mail_batch_enabled', '1') !== '0';
 
         if (!$batchEnabled || count($messages) === 1) {
-            foreach ($messages as $message) {
-                $this->sendSingleMessage($message);
-            }
+            $this->sendEach($messages, $this->sendSingleMessage(...));
             return;
         }
 
         $batchPayload = [];
         foreach ($messages as $message) {
-            $from = ($message->fromName ?? $this->fromName)
-                . ' <' . ($message->fromAddress ?? $this->fromAddress) . '>';
+            $from = $this->formatAddress($message->fromName ?? $this->fromName, $message->fromAddress ?? $this->fromAddress);
 
             $item = [
                 'from'    => $from,
@@ -138,8 +136,7 @@ final class ResendAdapter implements MailInterface
 
     private function sendSingleMessage(MailMessage $message): void
     {
-        $from = ($message->fromName ?? $this->fromName)
-            . ' <' . ($message->fromAddress ?? $this->fromAddress) . '>';
+        $from = $this->formatAddress($message->fromName ?? $this->fromName, $message->fromAddress ?? $this->fromAddress);
 
         $payload = [
             'from'    => $from,

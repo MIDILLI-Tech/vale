@@ -53,7 +53,8 @@ final class PageCacheInvalidator
         $type = $post->getContentType();
 
         if ($type === 'page') {
-            $this->invalidate($this->pagePrefix() . '/' . $slug);
+            // Child pages live below their parents: /parent/child
+            $this->invalidate($this->pagePrefix() . '/' . ($this->posts?->buildPagePath($post) ?: $slug));
             return;
         }
 
@@ -162,7 +163,10 @@ final class PageCacheInvalidator
 
     private function invalidate(string $path): void
     {
+        // Cached pages are keyed after the locale prefix was stripped, while
+        // site_url() adds the prefix of whoever is editing right now.
         $this->cache->invalidate(site_url($path));
+        $this->cache->invalidate(__app_base_path() . $path);
     }
 
     private function prefixed(string $key, string $default): string

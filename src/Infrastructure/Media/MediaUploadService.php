@@ -226,6 +226,15 @@ class MediaUploadService
                 $destPath = $uploadDir . '/' . $existingMedia->getPath();
             }
 
+            // The upload is validated under a temporary name first: moving it
+            // straight over the existing file would destroy that file even
+            // when the new content is rejected a few lines further down.
+            $finalPath = null;
+            if ($existingMedia !== null) {
+                $finalPath = $destPath;
+                $destPath  = dirname($finalPath) . '/.replace-' . bin2hex(random_bytes(8)) . '.' . $ext;
+            }
+
             if (!$this->moveIntoPlace($file['tmp_name'], $destPath)) {
                 $last     = error_get_last();
                 $detail   = is_array($last) && isset($last['message']) ? (string) $last['message'] : '';
@@ -267,8 +276,9 @@ class MediaUploadService
                             $errors[] = ['file' => $originalName, 'error' => 'Subtitle conversion failed.'];
                             continue;
                         }
-                        $filename = $newFilename;
-                        $destPath = $newDestPath;
+                        $filename  = $newFilename;
+                        $destPath  = $newDestPath;
+                        $finalPath = null;
                     }
                     $originalName = pathinfo($originalName, PATHINFO_FILENAME) . '.vtt';
                     $ext          = 'vtt';
@@ -312,6 +322,15 @@ class MediaUploadService
                     $errors[] = ['file' => $originalName, 'error' => $e->getMessage()];
                     continue;
                 }
+            }
+
+            if ($finalPath !== null) {
+                if (!@rename($destPath, $finalPath)) {
+                    @unlink($destPath);
+                    $errors[] = ['file' => $originalName, 'error' => 'Failed to move uploaded file.'];
+                    continue;
+                }
+                $destPath = $finalPath;
             }
 
             // The new content is valid now: remove the replaced record's old
@@ -369,6 +388,12 @@ class MediaUploadService
                 if ($this->config['enable_webp'] ?? false) {
                     $webpFilename = pathinfo($filename, PATHINFO_FILENAME) . '.webp';
                     $webpPath     = $destAbsDir . '/' . $webpFilename;
+                    // With original file names "foo.webp" may be an upload of
+                    // its own, or the rendition of "foo.png" next to "foo.jpg".
+                    for ($n = 1; file_exists($webpPath); $n++) {
+                        $webpFilename = pathinfo($filename, PATHINFO_FILENAME) . '-' . $n . '.webp';
+                        $webpPath     = $destAbsDir . '/' . $webpFilename;
+                    }
                     if ($this->imageProcessor->convertToWebp($destPath, $webpPath)) {
                         $media->setThumbnails(array_merge($media->getThumbnails(), [
                             'webp' => $destRelDir . $webpFilename,
@@ -410,7 +435,10 @@ class MediaUploadService
                 $media->setThumbnails($relThumbs);
             }
 
-            $media->setTitle(pathinfo($originalName, PATHINFO_FILENAME));
+            // A replaced record keeps the title its editor gave it.
+            if ($existingMedia === null || (string) $existingMedia->getTitle() === '') {
+                $media->setTitle(pathinfo($originalName, PATHINFO_FILENAME));
+            }
             $this->mediaRepo->save($media);
 
             $uploaded[] = $media;

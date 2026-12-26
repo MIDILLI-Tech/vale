@@ -23,6 +23,11 @@ final class ExchangeRateService
     /** @var array<int, array{value?: string, api_url_template?: string}>|null */
     private ?array $providerCatalog = null;
 
+    private string $decodedJson = '';
+
+    /** @var array<string, float> */
+    private array $decodedRates = [];
+
     public function __construct(
         private readonly DbalSettingsRepository $settings,
     ) {
@@ -137,8 +142,35 @@ final class ExchangeRateService
         if ($json === '') {
             return [];
         }
-        $decoded = json_decode($json, true);
-        return is_array($decoded) ? $decoded : [];
+        // Called once per displayed price; the list has 150+ entries.
+        if ($json !== $this->decodedJson) {
+            $decoded            = json_decode($json, true);
+            $this->decodedRates = is_array($decoded) ? $decoded : [];
+            $this->decodedJson  = $json;
+        }
+        return $this->decodedRates;
+    }
+
+    /** False when getRate() could only answer with its 1:1 fallback. */
+    public function hasRate(string $from, string $to): bool
+    {
+        $from = strtoupper($from);
+        $to   = strtoupper($to);
+        if ($from === $to) {
+            return true;
+        }
+        if (($this->settings->get('fx_provider', 'none') ?? 'none') === 'none') {
+            return false;
+        }
+
+        $base  = strtoupper($this->settings->get(self::CACHE_BASE, '') ?? '');
+        $rates = $this->getCachedRates();
+        if ($base === '' || $rates === []) {
+            return false;
+        }
+
+        return ($from === $base || (float) ($rates[$from] ?? 0.0) > 0.0)
+            && ($to   === $base || (float) ($rates[$to] ?? 0.0)   > 0.0);
     }
 
     public function getUpdatedAt(): ?string
@@ -303,7 +335,8 @@ final class ExchangeRateService
         ]);
         $body = @file_get_contents($url, false, $ctx);
         if ($body === false) {
-            throw new \RuntimeException("HTTP request failed: {$url}");
+            // The URL carries the API key; the message is shown and logged.
+            throw new \RuntimeException('HTTP request failed: ' . parse_url($url, PHP_URL_HOST));
         }
         return $body;
     }

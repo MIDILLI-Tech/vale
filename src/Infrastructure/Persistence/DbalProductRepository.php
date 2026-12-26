@@ -86,17 +86,29 @@ final class DbalProductRepository implements ProductRepositoryInterface
 
     public function findAll(Pagination $pagination, array $filters = []): array
     {
-        [$where, $params, $types, $join] = $this->buildWhere($filters);
+        [$where, $params, $types] = $this->buildWhere($filters);
+
+        // Same rule as Product::isSaleActive(): a scheduled or expired sale
+        // price must not decide the position.
+        $effectivePrice = 'CASE WHEN p.sale_price IS NOT NULL AND p.sale_price > 0'
+            . ' AND (p.sale_price_start IS NULL OR p.sale_price_start <= ?)'
+            . ' AND (p.sale_price_end IS NULL OR p.sale_price_end > ?)'
+            . ' THEN p.sale_price ELSE p.price END';
 
         $sort = $filters['sort'] ?? null;
+        if ($sort === 'price_asc' || $sort === 'price_desc') {
+            $now    = (new \DateTimeImmutable())->format('Y-m-d H:i:s');
+            $params = [...$params, $now, $now];
+            $types  = [...$types, ParameterType::STRING, ParameterType::STRING];
+        }
         if ($sort === 'name_asc') {
             $orderBy = ' ORDER BY p.name ASC';
         } elseif ($sort === 'name_desc') {
             $orderBy = ' ORDER BY p.name DESC';
         } elseif ($sort === 'price_asc') {
-            $orderBy = ' ORDER BY CASE WHEN p.sale_price IS NOT NULL AND p.sale_price < p.price THEN p.sale_price ELSE p.price END ASC, p.id DESC';
+            $orderBy = ' ORDER BY ' . $effectivePrice . ' ASC, p.id DESC';
         } elseif ($sort === 'price_desc') {
-            $orderBy = ' ORDER BY CASE WHEN p.sale_price IS NOT NULL AND p.sale_price < p.price THEN p.sale_price ELSE p.price END DESC, p.id DESC';
+            $orderBy = ' ORDER BY ' . $effectivePrice . ' DESC, p.id DESC';
         } elseif ($sort === 'newest') {
             $orderBy = ' ORDER BY p.id DESC';
         } elseif ($pagination->sortBy === 'categories') {
@@ -111,7 +123,7 @@ final class DbalProductRepository implements ProductRepositoryInterface
             );
         }
 
-        $sql      = 'SELECT DISTINCT p.* FROM ' . VL_DB_PREFIX . 'products' . ' p' . $join . $where . $orderBy . ' LIMIT ? OFFSET ?';
+        $sql      = 'SELECT p.* FROM ' . VL_DB_PREFIX . 'products' . ' p' . $where . $orderBy . ' LIMIT ? OFFSET ?';
         $params[] = $pagination->perPage;
         $params[] = $pagination->offset;
         $types[]  = ParameterType::INTEGER;
@@ -122,8 +134,8 @@ final class DbalProductRepository implements ProductRepositoryInterface
 
     public function count(array $filters = []): int
     {
-        [$where, $params, $types, $join] = $this->buildWhere($filters);
-        return (int) $this->db->fetchOne('SELECT COUNT(DISTINCT p.id) FROM ' . VL_DB_PREFIX . 'products' . ' p' . $join . $where, $params, $types);
+        [$where, $params, $types] = $this->buildWhere($filters);
+        return (int) $this->db->fetchOne('SELECT COUNT(*) FROM ' . VL_DB_PREFIX . 'products' . ' p' . $where, $params, $types);
     }
 
     public function save(Product $product): Product
@@ -360,17 +372,19 @@ final class DbalProductRepository implements ProductRepositoryInterface
         if (empty($productIds)) {
             return [];
         }
-        $placeholders = implode(',', array_fill(0, count($productIds), '?'));
-        $types        = array_fill(0, count($productIds), ParameterType::INTEGER);
-        $rows         = $this->db->fetchAllAssociative(
-            'SELECT product_id, category_id FROM ' . VL_DB_PREFIX . 'product_to_categories'
-            . " WHERE product_id IN ($placeholders)",
-            $productIds,
-            $types,
-        );
         $map = [];
-        foreach ($rows as $row) {
-            $map[(int) $row['product_id']][] = (int) $row['category_id'];
+        // Unpaginated admin lists can exceed the drivers' bound-parameter limit.
+        foreach (array_chunk($productIds, 1000) as $chunk) {
+            $placeholders = implode(',', array_fill(0, count($chunk), '?'));
+            $rows         = $this->db->fetchAllAssociative(
+                'SELECT product_id, category_id FROM ' . VL_DB_PREFIX . 'product_to_categories'
+                . " WHERE product_id IN ($placeholders)",
+                $chunk,
+                array_fill(0, count($chunk), ParameterType::INTEGER),
+            );
+            foreach ($rows as $row) {
+                $map[(int) $row['product_id']][] = (int) $row['category_id'];
+            }
         }
         return $map;
     }
@@ -384,10 +398,26 @@ final class DbalProductRepository implements ProductRepositoryInterface
             [ParameterType::INTEGER],
         );
 
-        foreach ($rows as &$row) {
-            $variationId              = (int) ($row['id'] ?? 0);
-            $row['download_file_ids'] = $variationId > 0 ? $this->findVariationDownloadFileIds($variationId) : [];
+        if ($rows === []) {
+            return [];
         }
+
+        $files = $this->db->fetchAllAssociative(
+            'SELECT vdf.variation_id, vdf.media_id FROM ' . VL_DB_PREFIX . 'product_variation_download_files vdf'
+            . ' INNER JOIN ' . VL_DB_PREFIX . 'product_variations pv ON pv.id = vdf.variation_id'
+            . ' WHERE pv.product_id = ? ORDER BY vdf.sort_order ASC, vdf.id ASC',
+            [$productId],
+            [ParameterType::INTEGER],
+        );
+        $filesByVariation = [];
+        foreach ($files as $file) {
+            $filesByVariation[(int) $file['variation_id']][] = (int) $file['media_id'];
+        }
+
+        foreach ($rows as &$row) {
+            $row['download_file_ids'] = $filesByVariation[(int) ($row['id'] ?? 0)] ?? [];
+        }
+        unset($row);
 
         return $rows;
     }
@@ -416,8 +446,15 @@ final class DbalProductRepository implements ProductRepositoryInterface
 
     public function saveVariations(int $productId, array $variations): void
     {
-        // Delete removed variations (keep IDs that are still present)
-        $keepIds = array_filter(array_column($variations, 'id'));
+        $ownIds = array_map('intval', $this->db->fetchFirstColumn(
+            'SELECT id FROM ' . VL_DB_PREFIX . 'product_variations WHERE product_id = ?',
+            [$productId],
+            [ParameterType::INTEGER],
+        ));
+
+        // Delete removed variations (keep IDs that are still present). An id of
+        // another product is never updated: it would move that row over here.
+        $keepIds = array_values(array_intersect($ownIds, array_map('intval', array_column($variations, 'id'))));
         if ($keepIds) {
             $placeholders = implode(',', array_fill(0, count($keepIds), '?'));
             $types        = [ParameterType::INTEGER, ...array_fill(0, count($keepIds), ParameterType::INTEGER)];
@@ -476,7 +513,7 @@ final class DbalProductRepository implements ProductRepositoryInterface
             }
             $downloadFileIds = array_values(array_unique($downloadFileIds));
 
-            if (!empty($v['id'])) {
+            if (in_array((int) ($v['id'] ?? 0), $ownIds, true)) {
                 $variationId = (int) $v['id'];
                 $this->db->update(VL_DB_PREFIX . 'product_variations', $data, ['id' => $variationId]);
                 $this->saveVariationDownloadFileIds($variationId, $downloadFileIds);
@@ -717,30 +754,28 @@ final class DbalProductRepository implements ProductRepositoryInterface
             [$originalId, $originalId],
             [ParameterType::INTEGER, ParameterType::INTEGER]
         );
-        $products = [];
-        foreach ($rows as $row) {
-            $products[] = Product::fromRow($row, $this->fetchCategoryIds((int) $row['id']));
-        }
-        return $products;
+        return $this->hydrateProductRows($rows);
     }
 
-    /** @return array{0: string, 1: array<mixed>, 2: array<mixed>, 3: string} */
+    /** @return array{0: string, 1: array<mixed>, 2: array<mixed>} */
     private function buildWhere(array $filters): array
     {
         $conditions = [];
         $params     = [];
         $types      = [];
-        $join       = '';
 
+        // EXISTS instead of joins: no duplicate rows, so no DISTINCT is needed
+        // (PostgreSQL rejects DISTINCT together with ORDER BY expressions).
         if (!empty($filters['category_slug'])) {
-            $join     .= ' INNER JOIN ' . VL_DB_PREFIX . 'product_to_categories' . ' pc ON pc.product_id = p.id'
-                      . ' INNER JOIN ' . VL_DB_PREFIX . 'product_categories' . ' c ON c.id = pc.category_id AND c.slug = ?';
-            $params[]  = $filters['category_slug'];
-            $types[]   = ParameterType::STRING;
+            $conditions[] = 'EXISTS (SELECT 1 FROM ' . VL_DB_PREFIX . 'product_to_categories' . ' pc'
+                . ' INNER JOIN ' . VL_DB_PREFIX . 'product_categories' . ' c ON c.id = pc.category_id'
+                . ' WHERE pc.product_id = p.id AND c.slug = ?)';
+            $params[]     = $filters['category_slug'];
+            $types[]      = ParameterType::STRING;
         }
         if (!empty($filters['category_id'])) {
-            $join        .= ' INNER JOIN ' . VL_DB_PREFIX . 'product_to_categories' . ' pc2 ON pc2.product_id = p.id';
-            $conditions[] = 'pc2.category_id = ?';
+            $conditions[] = 'EXISTS (SELECT 1 FROM ' . VL_DB_PREFIX . 'product_to_categories' . ' pc2'
+                . ' WHERE pc2.product_id = p.id AND pc2.category_id = ?)';
             $params[]     = (int) $filters['category_id'];
             $types[]      = ParameterType::INTEGER;
         }
@@ -785,13 +820,13 @@ final class DbalProductRepository implements ProductRepositoryInterface
             $types[]      = ParameterType::STRING;
         }
         if (!empty($filters['search'])) {
-            $term         = '%' . $filters['search'] . '%';
+            $term         = '%' . strtr((string) $filters['search'], ['!' => '!!', '%' => '!%', '_' => '!_']) . '%';
             $ors          = [
-                'LOWER(p.name) LIKE LOWER(?)',
-                'LOWER(p.sku) LIKE LOWER(?)',
+                'LOWER(p.name) LIKE LOWER(?) ESCAPE \'!\'',
+                'LOWER(p.sku) LIKE LOWER(?) ESCAPE \'!\'',
                 'EXISTS (SELECT 1 FROM ' . VL_DB_PREFIX . 'product_to_categories' . ' ptc'
                 . ' JOIN ' . VL_DB_PREFIX . 'product_categories' . ' pcat ON pcat.id = ptc.category_id'
-                . ' WHERE ptc.product_id = p.id AND LOWER(pcat.name) LIKE LOWER(?))',
+                . ' WHERE ptc.product_id = p.id AND LOWER(pcat.name) LIKE LOWER(?) ESCAPE \'!\')',
             ];
             $params[]     = $term;
             $params[]     = $term;
@@ -800,8 +835,8 @@ final class DbalProductRepository implements ProductRepositoryInterface
             $types[]      = ParameterType::STRING;
             $types[]      = ParameterType::STRING;
             if (!empty($filters['search_body'])) {
-                $ors[]    = 'LOWER(COALESCE(p.description, \'\')) LIKE LOWER(?)';
-                $ors[]    = 'LOWER(COALESCE(p.short_description, \'\')) LIKE LOWER(?)';
+                $ors[]    = 'LOWER(COALESCE(p.description, \'\')) LIKE LOWER(?) ESCAPE \'!\'';
+                $ors[]    = 'LOWER(COALESCE(p.short_description, \'\')) LIKE LOWER(?) ESCAPE \'!\'';
                 $params[] = $term;
                 $params[] = $term;
                 $types[]  = ParameterType::STRING;
@@ -841,7 +876,7 @@ final class DbalProductRepository implements ProductRepositoryInterface
         }
 
         $where = $conditions ? ' WHERE ' . implode(' AND ', $conditions) : '';
-        return [$where, $params, $types, $join];
+        return [$where, $params, $types];
     }
 
     private function hydrateTranslatedLanguages(array $products, array $originalIds): void

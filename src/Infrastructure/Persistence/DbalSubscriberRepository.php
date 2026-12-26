@@ -27,7 +27,14 @@ final class DbalSubscriberRepository implements SubscriberRepositoryInterface
 
     public function findByEmail(string $email): ?Subscriber
     {
-        $row = $this->db->fetchAssociative('SELECT * FROM ' . VL_DB_PREFIX . 'newsletter_subscribers' . ' WHERE email = ?', [$email], [ParameterType::STRING]);
+        // PostgreSQL and SQLite compare case-sensitively: new rows are stored in
+        // lower case, older ones may carry the exact spelling that was entered.
+        $row = $this->db->fetchAssociative(
+            'SELECT * FROM ' . VL_DB_PREFIX . 'newsletter_subscribers' . ' WHERE email IN (?, ?)'
+            . ' ORDER BY CASE WHEN email = ? THEN 0 ELSE 1 END LIMIT 1',
+            [$email, strtolower($email), $email],
+            [ParameterType::STRING, ParameterType::STRING, ParameterType::STRING],
+        );
         if ($row === false) {
             return null;
         }
@@ -78,7 +85,7 @@ final class DbalSubscriberRepository implements SubscriberRepositoryInterface
         $types[]  = ParameterType::INTEGER;
         $types[]  = ParameterType::INTEGER;
         $rows     = $this->db->fetchAllAssociative($sql, $params, $types);
-        return array_map(fn (array $row) => Subscriber::fromRow($row, $this->fetchTags((int) $row['id'])), $rows);
+        return $this->hydrateAll($rows);
     }
 
     public function count(array $filters = []): int
@@ -108,7 +115,7 @@ final class DbalSubscriberRepository implements SubscriberRepositoryInterface
         // Deterministic ID order: queue resume logic skips by last processed subscriber ID.
         $sql .= ' ORDER BY s.id ASC';
         $rows = $this->db->fetchAllAssociative($sql, $params, $types);
-        return array_map(fn (array $row) => Subscriber::fromRow($row, $this->fetchTags((int) $row['id'])), $rows);
+        return $this->hydrateAll($rows);
     }
 
     public function countActive(
@@ -148,10 +155,14 @@ final class DbalSubscriberRepository implements SubscriberRepositoryInterface
         $types  = [ParameterType::STRING];
 
         if ($tag !== null) {
-            $join .= ' JOIN ' . VL_DB_PREFIX . 'newsletter_subscriber_tags' . ' t ON t.subscriber_id = s.id';
-            $wheres[] = 't.tag = ?';
-            $params[] = $tag;
-            $types[]  = ParameterType::STRING;
+            // The campaign form stores several tags comma-separated (any match).
+            $tagList  = array_values(array_filter(array_map('trim', explode(',', $tag)), static fn (string $t): bool => $t !== '')) ?: [$tag];
+            $wheres[] = 'EXISTS (SELECT 1 FROM ' . VL_DB_PREFIX . 'newsletter_subscriber_tags'
+                . ' t WHERE t.subscriber_id = s.id AND t.tag IN (' . implode(',', array_fill(0, count($tagList), '?')) . '))';
+            foreach ($tagList as $tagName) {
+                $params[] = $tagName;
+                $types[]  = ParameterType::STRING;
+            }
         }
         if ($sourceFormId !== null) {
             $wheres[] = 's.source_form_id = ?';
@@ -206,9 +217,21 @@ final class DbalSubscriberRepository implements SubscriberRepositoryInterface
 
     public function save(Subscriber $subscriber): Subscriber
     {
+        // Row and tags belong together: a failing tag insert must not leave
+        // the subscriber behind with all tags deleted.
+        $this->db->transactional(function () use ($subscriber): void {
+            $this->persist($subscriber);
+        });
+
+        return $subscriber;
+    }
+
+    private function persist(Subscriber $subscriber): void
+    {
+        $name = $subscriber->getName();
         $data = [
             'email'           => $subscriber->getEmail(),
-            'name'            => $subscriber->getName(),
+            'name'            => $name !== null ? mb_substr($name, 0, 255) : null,
             'status'          => $subscriber->getStatus(),
             'token'           => $subscriber->getToken(),
             'ip_address'      => $subscriber->getIpAddress(),
@@ -230,11 +253,17 @@ final class DbalSubscriberRepository implements SubscriberRepositoryInterface
         // Sync tags
         $id = $subscriber->getId();
         $this->db->delete(VL_DB_PREFIX . 'newsletter_subscriber_tags', ['subscriber_id' => $id]);
+        $stored = [];
         foreach ($subscriber->getTags() as $tag) {
+            $tag = mb_substr(trim((string) $tag), 0, 100);
+            // The unique index follows the column collation, which ignores case on MySQL.
+            $key = mb_strtolower($tag);
+            if ($tag === '' || isset($stored[$key])) {
+                continue;
+            }
+            $stored[$key] = true;
             $this->db->insert(VL_DB_PREFIX . 'newsletter_subscriber_tags', ['subscriber_id' => $id, 'tag' => $tag]);
         }
-
-        return $subscriber;
     }
 
     public function delete(int $id): void
@@ -251,8 +280,34 @@ final class DbalSubscriberRepository implements SubscriberRepositoryInterface
         return array_column($rows, 'tag');
     }
 
-    /** @return string[] */
+    /**
+     * @param array<int, array<string, mixed>> $rows
+     *
+     * @return Subscriber[]
+     */
+    private function hydrateAll(array $rows): array
+    {
+        $tags = [];
+        foreach (array_chunk($rows, 500) as $chunk) {
+            $ids     = array_map(static fn (array $row): int => (int) $row['id'], $chunk);
+            $tagRows = $this->db->fetchAllAssociative(
+                'SELECT subscriber_id, tag FROM ' . VL_DB_PREFIX . 'newsletter_subscriber_tags'
+                . ' WHERE subscriber_id IN (' . implode(',', array_fill(0, count($ids), '?')) . ') ORDER BY id ASC',
+                $ids,
+                array_fill(0, count($ids), ParameterType::INTEGER),
+            );
+            foreach ($tagRows as $tagRow) {
+                $tags[(int) $tagRow['subscriber_id']][] = $tagRow['tag'];
+            }
+        }
 
+        return array_map(
+            static fn (array $row): Subscriber => Subscriber::fromRow($row, $tags[(int) $row['id']] ?? []),
+            $rows,
+        );
+    }
+
+    /** @return string[] */
     private function fetchTags(int $subscriberId): array
     {
         $rows = $this->db->fetchAllAssociative(

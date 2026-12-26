@@ -20,6 +20,9 @@ use ValeApp\Domain\Shop\Repository\CouponRepositoryInterface;
 
 final class NewsletterService
 {
+    /** @var array<string, string> Rendered [latest_posts] blocks of the current campaign run */
+    private array $latestPostsCache = [];
+
     public function __construct(
         private readonly MailInterface $mail,
         private readonly CampaignRepositoryInterface $campaigns,
@@ -79,12 +82,17 @@ final class NewsletterService
             $instance->setStatus('queued');
             $instance->setScheduledAt($now);
 
-            $this->campaigns->save($instance);
-            $this->sendCampaign($instance);
-
+            // Marked before sending: a delivery error must not trigger another
+            // instance on every cron run. The queued instance is resumed instead.
             $template->setLastRecurringRunAt($now);
             $this->campaigns->save($template);
+            $this->campaigns->save($instance);
             $triggered++;
+            try {
+                $this->sendCampaign($instance);
+            } catch (\Throwable $e) {
+                error_log('[Newsletter] Recurring campaign batch failed: ' . $e->getMessage());
+            }
         }
 
         return $triggered;
@@ -100,10 +108,8 @@ final class NewsletterService
             $lastRunDay = $lastRun->format('Y-m-d');
             $today      = $now->format('Y-m-d');
 
-            if ($interval === 'daily' && $lastRunDay === $today) {
-                return false;
-            }
-            if ($interval === 'weekly' && $lastRun->format('W-Y') === $now->format('W-Y')) {
+            // Weekly templates may name several days ("1,4"), so only the day is compared.
+            if (in_array($interval, ['daily', 'weekly'], true) && $lastRunDay === $today) {
                 return false;
             }
             if ($interval === 'monthly' && $lastRun->format('m-Y') === $now->format('m-Y')) {
@@ -117,14 +123,17 @@ final class NewsletterService
 
         if ($interval === 'weekly') {
             $dayOfWeek   = (int) $now->format('N');
-            $allowedDays = array_filter(array_map('trim', explode(',', $c->getRecurringDay() ?? '1')));
+            $allowedDays = array_filter(array_map('trim', explode(',', $c->getRecurringDay() ?: '1')));
             if (!in_array((string)$dayOfWeek, $allowedDays, true)) {
                 return false;
             }
         } elseif ($interval === 'monthly') {
             $dayOfMonth  = (int) $now->format('j');
-            $allowedDays = array_filter(array_map('trim', explode(',', $c->getRecurringDay() ?? '1')));
-            if (!in_array((string)$dayOfMonth, $allowedDays, true)) {
+            $allowedDays = array_filter(array_map('trim', explode(',', $c->getRecurringDay() ?: '1')));
+            // Days a short month does not have fall on its last day.
+            $lastDay     = (int) $now->format('t');
+            $allowedDays = array_map(static fn (string $day): int => min((int) $day, $lastDay), $allowedDays);
+            if (!in_array($dayOfMonth, $allowedDays, true)) {
                 return false;
             }
         }
@@ -200,14 +209,6 @@ final class NewsletterService
             return 0;
         }
 
-        $totalSubscribers = count($activeList);
-        $campaign->setTotalCount($totalSubscribers);
-
-        if ($campaign->isDraft() || $campaign->isScheduled()) {
-            $campaign->setStatus('queued');
-            $this->campaigns->save($campaign);
-        }
-
         // Determine batch limit from driver or parameter
         $driverMax      = $this->mail->getMaxBatchSize();
         $maxDriverBatch = $driverMax  > 0 ? $driverMax : 100;
@@ -228,15 +229,48 @@ final class NewsletterService
             return 0;
         }
 
+        $currentChunk       = array_slice($remainingSubscribers, 0, $batchSize);
+        $lastProcessedSubId = max(array_map(static fn (Subscriber $s): int => (int) $s->getId(), $currentChunk));
+
+        // Overlapping runs (cron, page requests, "Send now") work from the same
+        // cursor; only the run that moves it may send this batch.
+        if ($this->campaigns->isBatchClaimedElsewhere((int) $campaign->getId(), $lastSubId, $lastProcessedSubId)) {
+            return 0;
+        }
+
+        // Audience members can leave while the campaign is running, so the total
+        // follows what was sent plus what is still to do.
+        $campaign->setTotalCount($campaign->getProcessedCount() + count($remainingSubscribers));
         $campaign->setStatus('processing');
+        $campaign->setLastSubscriberId($lastProcessedSubId);
         $this->campaigns->save($campaign);
 
-        // Process chunk
-        $currentChunk       = array_slice($remainingSubscribers, 0, $batchSize);
-        $messages           = [];
-        $lastProcessedSubId = $lastSubId;
+        try {
+            $sentInChunk = $this->dispatchChunk($campaign, $currentChunk);
+        } catch (\Throwable $e) {
+            // Release the batch so the next run retries it.
+            $campaign->setLastSubscriberId($lastSubId);
+            $this->campaigns->save($campaign);
+            throw $e;
+        }
 
-        foreach ($currentChunk as $subscriber) {
+        $campaign->setProcessedCount($campaign->getProcessedCount() + $sentInChunk);
+        if (count($remainingSubscribers) <= count($currentChunk)) {
+            $campaign->markSent();
+        }
+
+        $this->campaigns->save($campaign);
+
+        return $sentInChunk;
+    }
+
+    /** @param Subscriber[] $chunk */
+    private function dispatchChunk(Campaign $campaign, array $chunk): int
+    {
+        $messages               = [];
+        $this->latestPostsCache = [];
+
+        foreach ($chunk as $subscriber) {
             $tracking = $campaign->getTrackingEnabled();
             $unsubUrl = $this->appUrl . '/newsletter/unsubscribe/' . $subscriber->getToken();
 
@@ -286,8 +320,6 @@ final class NewsletterService
                 fromName: $fromName,
                 listUnsubscribeUrl: $unsubUrl,
             );
-
-            $lastProcessedSubId = max($lastProcessedSubId, $subscriber->getId());
         }
 
         // Dispatch batch
@@ -295,18 +327,7 @@ final class NewsletterService
             $this->mail->sendBatch($messages);
         }
 
-        $sentInChunk    = count($messages);
-        $newProcessed   = $campaign->getProcessedCount() + $sentInChunk;
-        $campaign->setProcessedCount($newProcessed);
-        $campaign->setLastSubscriberId($lastProcessedSubId);
-
-        if ($newProcessed >= $totalSubscribers || count($remainingSubscribers) <= count($currentChunk)) {
-            $campaign->markSent();
-        }
-
-        $this->campaigns->save($campaign);
-
-        return $sentInChunk;
+        return count($messages);
     }
 
     /**
@@ -320,7 +341,6 @@ final class NewsletterService
         ?string $contextLanguage = null,
     ): string {
         // Static replacements
-        $emailEscaped    = htmlspecialchars($subscriber->getEmail(), ENT_QUOTES, 'UTF-8');
         $unsubUrlEscaped = htmlspecialchars($unsubUrl, ENT_QUOTES, 'UTF-8');
         $unsubHeader     = '<script type="application/ld+json">{"@context":"http://schema.org","@type":"EmailMessage","potentialAction":{"@type":"UnsubscribeAction","name":"Unsubscribe","target":"' . $unsubUrlEscaped . '"}}</script>';
 
@@ -328,35 +348,27 @@ final class NewsletterService
             $body .= "\n" . $unsubHeader;
         }
 
-        $body = str_replace(
-            ['[unsubscribe_url]', '[open_pixel]', '[email]'],
-            [$unsubUrl, $openPixelHtml, $emailEscaped],
-            $body
-        );
+        $body = str_replace(['[unsubscribe_url]', '[open_pixel]'], [$unsubUrl, $openPixelHtml], $body);
 
-        // [subscriber_name] (with optional |Fallback text)
-        $body = preg_replace_callback(
-            '/\[subscriber_name(?:\|([^\]]*))?\]/',
-            static function (array $m) use ($subscriber): string {
-                $name = $subscriber->getName();
-                if ($name !== null && $name !== '') {
-                    return htmlspecialchars($name, ENT_QUOTES, 'UTF-8');
-                }
-                $fallback = !empty($m[1]) ? trim($m[1]) : '';
-                return htmlspecialchars($fallback !== '' ? $fallback : 'Valued Customer', ENT_QUOTES, 'UTF-8');
-            },
-            $body
-        ) ?? $body;
+        // [email] and [subscriber_name] (with optional |Fallback text)
+        $personalPattern = '\[email\]|\[subscriber_name(?:\|([^\]]*))?\]';
+        $personalValue   = static function (array $m) use ($subscriber): string {
+            if ($m[0] === '[email]') {
+                return $subscriber->getEmail();
+            }
+            $name = (string) $subscriber->getName();
+            return $name !== '' ? $name : (trim($m[1] ?? '') ?: 'Valued Customer');
+        };
 
         // [generate_coupon attr="value" ...]
         $body = preg_replace_callback(
-            '/\[generate_coupon([^\]]*)\]/',
-            function (array $m) use ($subscriber): string {
+            '/\[generate_coupon((?:\[(?:email|subscriber_name)[^\]]*\]|[^\]])*)\]/',
+            function (array $m) use ($subscriber, $personalPattern, $personalValue): string {
                 $attrStr = $m[1];
                 $attrs   = [];
                 preg_match_all('/([\w-]+)="([^"]*)"/', $attrStr, $pairs, PREG_SET_ORDER);
                 foreach ($pairs as $p) {
-                    $attrs[$p[1]] = $p[2];
+                    $attrs[$p[1]] = preg_replace_callback('/' . $personalPattern . '/', $personalValue, $p[2]) ?? $p[2];
                 }
 
                 $prefix = strtoupper(preg_replace('/[^A-Z0-9]/i', '', $attrs['prefix'] ?? 'CAMP'));
@@ -413,6 +425,11 @@ final class NewsletterService
         $body = preg_replace_callback(
             '/\[latest_posts([^\]]*)\]/',
             function (array $m) use ($contextLanguage): string {
+                // Same block for every recipient: query and render it once per run.
+                $cacheKey = $contextLanguage . '|' . $m[1];
+                if (isset($this->latestPostsCache[$cacheKey])) {
+                    return $this->latestPostsCache[$cacheKey];
+                }
                 $attrStr = $m[1];
                 $attrs   = [];
                 preg_match_all('/([\w-]+)="([^"]*)"/', $attrStr, $pairs, PREG_SET_ORDER);
@@ -455,7 +472,7 @@ final class NewsletterService
                 $posts = $this->posts->findAll($pagination, $filters);
 
                 if (empty($posts)) {
-                    return '';
+                    return $this->latestPostsCache[$cacheKey] = '';
                 }
 
                 $html = '<style>
@@ -472,7 +489,7 @@ final class NewsletterService
                     if ($post->getFeaturedImageId()) {
                         $media = $this->media->findById($post->getFeaturedImageId());
                         if ($media) {
-                            $imgUrl = $this->appUrl . '/storage/media/' . $media->getFilename();
+                            $imgUrl = $this->appUrl . $media->getUrl();
                         }
                     }
 
@@ -503,12 +520,17 @@ final class NewsletterService
                 }
                 $html .= '</div>';
 
-                return $html;
+                return $this->latestPostsCache[$cacheKey] = $html;
             },
             $body
         ) ?? $body;
 
-        return $body;
+        // Last, so that subscriber-supplied text is never parsed as a shortcode.
+        return preg_replace_callback(
+            '/' . $personalPattern . '/',
+            static fn (array $m): string => htmlspecialchars($personalValue($m), ENT_QUOTES, 'UTF-8'),
+            $body
+        ) ?? $body;
     }
 
     private function wrapLinksForTracking(string $html, string $trackClickBase, string $unsubUrl): string
@@ -519,8 +541,7 @@ final class NewsletterService
                 if (str_starts_with($m[1], $unsubUrl)) {
                     return $m[0];
                 }
-                $encoded = urlencode($m[1]);
-                return 'href="' . $trackClickBase . '?url=' . $encoded . '"';
+                return 'href="' . ClickSignature::trackedHref($trackClickBase, $m[1]) . '"';
             },
             $html
         ) ?? $html;
