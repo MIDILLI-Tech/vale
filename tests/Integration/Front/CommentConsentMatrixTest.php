@@ -110,11 +110,13 @@ final class CommentConsentMatrixTest extends TestCase
         // Banner off: nothing is gated, a previous decision is irrelevant.
         $add('disqus', false, null, self::LOAD);
         $add('disqus', false, ['necessary', 'marketing'], self::LOAD);
-        $add('facebook', false, null, self::LOAD);
-        $add('facebook', false, ['necessary', 'marketing'], self::LOAD);
 
-        // Banner on: the two cookie-setting systems wait for marketing.
-        foreach (['disqus', 'facebook'] as $system) {
+        // Retired by Meta: a leftover setting renders nothing at all.
+        $add('facebook', false, null, self::NONE);
+        $add('facebook', true, ['necessary', 'marketing'], self::NONE);
+
+        // Banner on: the cookie-setting system waits for marketing.
+        foreach (['disqus'] as $system) {
             $add($system, true, null, self::CONSENT);
             $add($system, true, ['necessary', 'marketing'], self::LOAD);
 
@@ -166,7 +168,38 @@ final class CommentConsentMatrixTest extends TestCase
 
             // Nothing from the provider may leak into the blocked state.
             $this->assertHtmlNotContains('disqus.com/embed.js', $html, $case);
-            $this->assertHtmlNotContains('connect.facebook.net', $html, $case);
+        }
+    }
+
+    public function testExternalSystemsRenderOnlyWhenConfigured(): void
+    {
+        $consent = $this->createConsent(false, null, 'marketing');
+        $missing = [
+            'disqus'   => ['disqus_shortname' => ''],
+            'giscus'   => ['giscus_repo_id' => ''],
+            'facebook' => [],
+        ];
+
+        foreach (self::$partials as $theme => $path) {
+            foreach ($missing as $system => $override) {
+                $html = $this->render($path, $override + $this->context($system, false, $consent));
+                self::assertStringNotContainsString('<section', $html, $theme . '/' . $system);
+            }
+        }
+    }
+
+    public function testProvidersReceiveACleanUrlAndASupportedLanguage(): void
+    {
+        $consent = $this->createConsent(false, null, 'marketing');
+        $request = ['current_url' => 'https://example.test/post?utm_source=x', 'current_locale' => 'xx'];
+
+        foreach (self::$partials as $theme => $path) {
+            $disqus = $this->render($path, $request + $this->context('disqus', false, $consent));
+            self::assertStringNotContainsString('utm_source', $disqus, $theme);
+            self::assertStringContainsString('this.page.url', $disqus, $theme);
+
+            $giscus = $this->render($path, $request + $this->context('giscus', false, $consent));
+            self::assertStringContainsString('data-lang="en"', $giscus, $theme);
         }
     }
 
@@ -221,7 +254,6 @@ final class CommentConsentMatrixTest extends TestCase
             'comment_system'        => $system,
             'consent_enabled'       => $bannerOn,
             'disqus_shortname'      => 'demo',
-            'facebook_app_id'       => '1234567890',
             'giscus_repo'           => 'owner/repo',
             'giscus_repo_id'        => 'R_kgDO',
             'giscus_category'       => 'Announcements',

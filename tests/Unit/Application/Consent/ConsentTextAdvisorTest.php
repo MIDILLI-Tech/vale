@@ -131,7 +131,7 @@ final class ConsentTextAdvisorTest extends TestCase
 
     public function testCookieSettingCommentsImplyMarketingWithoutNamingTheProvider(): void
     {
-        $advisor = $this->advisor(['comment_system' => 'facebook']);
+        $advisor = $this->advisor(['comment_system' => 'disqus']);
 
         self::assertTrue($advisor->usesThirdPartyCommentAds());
         self::assertSame(['marketing'], $advisor->activeCategories());

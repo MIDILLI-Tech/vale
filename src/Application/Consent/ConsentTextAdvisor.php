@@ -52,7 +52,7 @@ final class ConsentTextAdvisor
     {
         $system = strtolower(trim((string) ($this->settings->get('comment_system', 'local') ?? 'local')));
 
-        return in_array($system, ['disqus', 'facebook'], true);
+        return $system === 'disqus';
     }
 
     /**

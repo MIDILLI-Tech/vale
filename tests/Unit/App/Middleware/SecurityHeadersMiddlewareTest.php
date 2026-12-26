@@ -85,7 +85,21 @@ final class SecurityHeadersMiddlewareTest extends TestCase
         self::assertStringContainsString("frame-src 'self'", $csp);
         self::assertStringContainsString('https://disqus.com https://*.disqus.com', $csp);
         self::assertStringContainsString('https://giscus.app', $csp);
-        self::assertStringContainsString('https://*.facebook.com', $csp);
+        self::assertStringNotContainsString('facebook.com', $csp);
+    }
+
+    public function testDisqusScriptHostsAreTrustedOnlyWhenDisqusIsSelected(): void
+    {
+        foreach (['local' => false, 'giscus' => false, 'disqus' => true] as $system => $trusted) {
+            $settings = $this->createStub(SettingsRepositoryInterface::class);
+            $settings->method('get')->willReturnCallback(
+                static fn (string $key, ?string $default = null): ?string => $key === 'comment_system' ? $system : $default,
+            );
+            $csp = $this->processRequest('http://localhost/', $settings)->getHeaderLine('Content-Security-Policy');
+            preg_match('/script-src ([^;]*)/', $csp, $match);
+
+            self::assertSame($trusted, str_contains($match[1] ?? '', 'https://*.disquscdn.com'), $system);
+        }
     }
 
     public function testCspFrameSourcesAllowMediaEmbedAndPaymentOrigins(): void

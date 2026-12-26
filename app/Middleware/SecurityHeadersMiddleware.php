@@ -134,8 +134,12 @@ final class SecurityHeadersMiddleware implements MiddlewareInterface
         // own hosts after the nonced loader runs. List those exact origins
         // instead of falling back to a blanket `https:` scheme.
         $catalog = self::$catalog ?? [];
-        foreach (['captcha_urls', 'payment_api'] as $group) {
-            foreach ($catalog[$group] ?? [] as $provider) {
+        $groups  = [$catalog['captcha_urls'] ?? [], $catalog['payment_api'] ?? []];
+        if ($this->usesDisqus()) {
+            $groups[] = [$catalog['media_embeds']['disqus'] ?? []];
+        }
+        foreach ($groups as $providers) {
+            foreach ($providers as $provider) {
                 if (!is_array($provider) || empty($provider['script_src'])) {
                     continue;
                 }
@@ -153,6 +157,16 @@ final class SecurityHeadersMiddleware implements MiddlewareInterface
         }
 
         return $sources;
+    }
+
+    /** Only sites that chose Disqus have to trust its script hosts. */
+    private function usesDisqus(): bool
+    {
+        try {
+            return $this->settings?->get('comment_system', 'local') === 'disqus';
+        } catch (\Throwable) {
+            return false;
+        }
     }
 
     private function hasOperatorAuthoredScripts(): bool

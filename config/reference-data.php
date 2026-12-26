@@ -703,15 +703,12 @@ return [
         ],
         'disqus' => [
             'script_suffix' => '.disqus.com/embed.js',
+            // embed.js pulls further scripts from the CDN host.
+            'script_src'    => 'https://*.disqus.com https://*.disquscdn.com',
             'frame_src'     => 'https://disqus.com https://*.disqus.com',
         ],
         'giscus' => [
             'frame_src'     => 'https://giscus.app',
-        ],
-        'facebook_comments' => [
-            'sdk_url'   => 'https://connect.facebook.net/{locale}/sdk.js'
-                . '#xfbml=1&version=v25.0&appId={app_id}&autoLogAppEvents=1',
-            'frame_src' => 'https://*.facebook.com',
         ],
     ],
     /*

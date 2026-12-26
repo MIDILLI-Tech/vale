@@ -28,6 +28,8 @@ final class CommentController
 {
     use CaptchaTrait;
 
+    private const MAX_LENGTH = 10000;
+
     public function __construct(
         private readonly CommentRepositoryInterface $comments,
         private readonly PostRepositoryInterface $posts,
@@ -49,6 +51,11 @@ final class CommentController
     public function store(ServerRequestInterface $request, ResponseInterface $response): ResponseInterface
     {
         $body          = (array) $request->getParsedBody();
+        foreach (['entity_type', 'content', 'author_name', 'author_email'] as $field) {
+            if (isset($body[$field]) && !is_string($body[$field])) {
+                unset($body[$field]);
+            }
+        }
         $entityType    = $body['entity_type'] ?? 'post';
         $entityId      = (int) ($body['entity_id'] ?? 0);
         $parentId      = isset($body['parent_id']) ? (int) $body['parent_id'] : null;
@@ -80,6 +87,17 @@ final class CommentController
             if ($contentTypeInfo === null || !in_array('comments', $contentTypeInfo->getSupports(), true)) {
                 return $response->withHeader('Location', $referer)->withStatus(302);
             }
+        }
+
+        // The form is hidden for these, but the endpoint is public.
+        if (!$this->acceptsComments($entityType, $entityId)) {
+            $this->session->flash('error', $this->translator->get('Comments are closed.'));
+            return $response->withHeader('Location', $referer)->withStatus(302);
+        }
+
+        if (mb_strlen($authorName) > 100 || mb_strlen($authorEmail) > 191 || mb_strlen($content) > self::MAX_LENGTH) {
+            $this->session->flash('error', $this->translator->get('Your comment is too long.'));
+            return $response->withHeader('Location', $referer)->withStatus(302);
         }
 
         // Captcha validation (skip for logged-in users)
@@ -136,6 +154,10 @@ final class CommentController
             $comment->setUserId((int) $currentUserId);
         }
         if ($parentId !== null && $parentId > 0) {
+            $parent = $this->comments->findById($parentId);
+            if ($parent === null || $parent->getEntityType() !== $entityType || $parent->getEntityId() !== $entityId) {
+                return $response->withHeader('Location', $referer)->withStatus(302);
+            }
             $maxDepth    = (int) $this->settings->get('comment_max_depth', '2');
             $parentDepth = $this->comments->calculateDepth($parentId);
             if ($parentDepth < $maxDepth) {
@@ -167,8 +189,6 @@ final class CommentController
         if ($moderationEnabled === '0') {
             $comment->approve();
         } elseif ($this->session->get('user_id') !== null) {
-            $comment->approve();
-        } elseif ($comment->isVerified()) {
             $comment->approve();
         }
 
@@ -231,7 +251,7 @@ final class CommentController
             return $response->withHeader('Location', $request->getHeaderLine('Referer') ?: '/')->withStatus(302);
         }
 
-        $body    = (array) $request->getParsedBody();
+        $body    = array_filter((array) $request->getParsedBody(), 'is_scalar');
         $content = trim($body['content'] ?? '');
         if ($content === '') {
             $this->session->flash('error', $this->translator->get('Comment cannot be empty.'));
@@ -241,6 +261,7 @@ final class CommentController
         $comment->setBody($content);
         $comment->setNotifyReplies(($body['notify_replies'] ?? '0') === '1');
         $this->comments->save($comment);
+        $this->pageCacheInvalidator?->forComment($comment->getEntityType(), $comment->getEntityId());
 
         // Update vote rating if product review
         if ($comment->getEntityType() === 'product') {
@@ -310,14 +331,56 @@ final class CommentController
         if ($this->comments->hasChildren($id)) {
             $comment->setBody($this->translator->get('[Comment deleted by author]'));
             $comment->setAuthorName($this->translator->get('Deleted'));
+            $comment->setAuthorEmail('');
+            $comment->setAuthorUrl(null);
+            $comment->setAuthorIp(null);
+            $comment->setNotifyReplies(false);
             $comment->setUserId(null);
             $this->comments->save($comment);
         } else {
             $this->comments->delete($id);
         }
+        $this->pageCacheInvalidator?->forComment($comment->getEntityType(), $comment->getEntityId());
 
         $this->session->flash('success', $this->translator->get('Your comment has been deleted.'));
         return $response->withHeader('Location', $request->getHeaderLine('Referer') ?: '/#comments')->withStatus(302);
+    }
+
+    /** Same rules as partials/comments.twig, plus: the entry must be public. */
+    private function acceptsComments(string $entityType, int $entityId): bool
+    {
+        if ($entityType === 'product') {
+            $product = $this->products->findById($entityId);
+
+            return $product !== null
+                && match ($product->getCommentStatus()) {
+                    'disabled'   => false,
+                    'use_global' => $this->settings->get('product_reviews_enabled', '1') === '1',
+                    default      => true,
+                }
+            && in_array($product->getStatus(), ['published', 'unlisted'], true)
+            && !$product->isExpired();
+        }
+
+        // Same rule as the template: blog posts may use an external service.
+        if ($entityType === 'post' && ($this->settings->get('comment_system', 'local') ?: 'local') !== 'local') {
+            return false;
+        }
+
+        $post = $this->posts->findById($entityId);
+        if ($post === null
+            || $post->getContentType() !== $entityType
+            || !($post->isPublished() || $post->isUnlisted())
+            || $post->isExpired()
+        ) {
+            return false;
+        }
+
+        return match ($post->getCommentStatus()) {
+            'enabled', 'open' => true,
+            'use_global'      => $this->settings->get('comments_enabled', '1') === '1',
+            default           => false,
+        };
     }
 
     private function sendAdminNotification(string $entityType, int $entityId, string $authorName, string $authorEmail, string $content, array $body): void

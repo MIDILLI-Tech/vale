@@ -84,6 +84,16 @@ final class ConsentServiceTest extends TestCase
         self::assertFalse($service->isAllowed('marketing'));
     }
 
+    public function testAnUnusableConsentIdInTheCookieIsReplaced(): void
+    {
+        $service = $this->service(['consent_enabled' => '1', 'consent_version' => '1']);
+
+        $state = $service->resolve($this->cookie('1', ['analytics'], str_repeat('a', 65)));
+
+        self::assertTrue($state->decided);
+        self::assertNull($state->consentId);
+    }
+
     public function testANewPolicyVersionInvalidatesTheDecision(): void
     {
         $service = $this->service(['consent_enabled' => '1', 'consent_version' => '2']);

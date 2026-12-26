@@ -25,7 +25,7 @@
         {# ── Comment System ── #}
         <p class="text-xs font-semibold uppercase tracking-wider text-gray-400 dark:text-gray-500">{{ __('Comment System') }}</p>
 
-        <div {{ vl.attrs('discussion', __('Comment System'), 'comment_system', '', __('Comment System'), 'disqus giscus facebook local') }} x-data="{ commentSystem: '{{ settings.comment_system|default('local') }}' }">
+        <div {{ vl.attrs('discussion', __('Comment System'), 'comment_system', '', __('Comment System'), 'disqus giscus local') }} x-data="{ commentSystem: '{{ settings.comment_system|default('local') }}' }">
             <div class="mb-4">
                 <div class="flex flex-wrap gap-4">
                     <label class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300 cursor-pointer">
@@ -42,11 +42,6 @@
                         <input type="radio" name="comment_system" value="giscus" x-model="commentSystem"
                                class="text-gray-900 focus:ring-gray-500 border-gray-300 dark:border-gray-700">
                         {{ __('Giscus (GitHub)') }}
-                    </label>
-                    <label class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300 cursor-pointer">
-                        <input type="radio" name="comment_system" value="facebook" x-model="commentSystem"
-                               class="text-gray-900 focus:ring-gray-500 border-gray-300 dark:border-gray-700">
-                        Facebook
                     </label>
                 </div>
             </div>
@@ -216,23 +211,11 @@
                 </div>
             </div>
 
-            {# ── Facebook Config ── #}
-            <div x-show="commentSystem === 'facebook'" class="space-y-4 pb-3" x-cloak>
-                <div class="bg-blue-50 dark:bg-blue-900/20 border border-blue-100 dark:border-blue-800 rounded-lg p-3 text-xs text-blue-800 dark:text-blue-300 mb-2">
-                    <p class="font-bold mb-1">{{ __('How to setup Facebook Comments:') }}</p>
-                    <ul class="list-disc ml-4 space-y-0.5">
-                        <li>{{ __('Go to') }} <a href="https://developers.facebook.com/" target="_blank" class="underline font-medium">developers.facebook.com</a> {{ __('and create an App.') }}</li>
-                        <li>{{ __('Copy the "App ID" and paste it below.') }}</li>
-                        <li>{{ __('Make sure your domain is whitelisted in the App settings.') }}</li>
-                    </ul>
-                </div>
-                <div {{ vl.attrs('discussion', 'Facebook App ID', 'facebook_app_id', '', __('Comment System'), 'facebook comments plugin') }}>
-                    <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ __('Facebook App ID') }}</label>
-                    <input type="text" name="facebook_app_id" value="{{ settings.facebook_app_id|default('') }}"
-                           class="w-full max-w-md rounded-lg border-gray-300 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100 text-sm">
-                    <p class="mt-1 text-xs text-gray-400 dark:text-gray-500">{{ __('Your Facebook App ID for the Comments plugin.') }}</p>
-                </div>
-            </div>
+            {% if settings.comment_system|default('local') == 'facebook' %}
+            <p x-show="commentSystem === 'facebook'" class="rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-900/20 p-3 text-xs text-amber-800 dark:text-amber-300">
+                {{ __('Facebook discontinued its comments plugin for websites on 10 February 2026. Comments are hidden until you choose another system.') }}
+            </p>
+            {% endif %}
         </div>
 
     </form>

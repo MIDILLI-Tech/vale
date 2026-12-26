@@ -27,7 +27,7 @@ final class DbalCommentRepository implements CommentRepositoryInterface
     public function findByEntity(string $entityType, int $entityId, string $status = 'approved'): array
     {
         $rows = $this->db->fetchAllAssociative(
-            'SELECT * FROM ' . VL_DB_PREFIX . 'comments' . ' WHERE entity_type = ? AND entity_id = ? AND status = ? ORDER BY created_at ASC',
+            'SELECT * FROM ' . VL_DB_PREFIX . 'comments' . ' WHERE entity_type = ? AND entity_id = ? AND status = ? ORDER BY created_at ASC, id ASC',
             [$entityType, $entityId, $status],
             [ParameterType::STRING, ParameterType::INTEGER, ParameterType::STRING],
         );
@@ -37,7 +37,7 @@ final class DbalCommentRepository implements CommentRepositoryInterface
     /** @return Comment[] */
     public function findByEntityPaginated(string $entityType, int $entityId, Pagination $pagination, string $status = 'approved'): array
     {
-        $sql  = 'SELECT * FROM ' . VL_DB_PREFIX . 'comments' . ' WHERE entity_type = ? AND entity_id = ? AND status = ? ORDER BY created_at DESC LIMIT ? OFFSET ?';
+        $sql  = 'SELECT * FROM ' . VL_DB_PREFIX . 'comments' . ' WHERE entity_type = ? AND entity_id = ? AND status = ? ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?';
         $rows = $this->db->fetchAllAssociative($sql, [
             $entityType, $entityId, $status, $pagination->perPage, $pagination->offset,
         ], [
@@ -52,7 +52,7 @@ final class DbalCommentRepository implements CommentRepositoryInterface
 
     public function findTopLevelByEntityPaginated(string $entityType, int $entityId, Pagination $pagination, string $status = 'approved'): array
     {
-        $sql  = 'SELECT * FROM ' . VL_DB_PREFIX . 'comments' . ' WHERE entity_type = ? AND entity_id = ? AND status = ? AND parent_id IS NULL ORDER BY created_at DESC LIMIT ? OFFSET ?';
+        $sql  = 'SELECT * FROM ' . VL_DB_PREFIX . 'comments' . ' WHERE entity_type = ? AND entity_id = ? AND status = ? AND parent_id IS NULL ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?';
         $rows = $this->db->fetchAllAssociative($sql, [
             $entityType, $entityId, $status, $pagination->perPage, $pagination->offset,
         ], [
@@ -68,7 +68,7 @@ final class DbalCommentRepository implements CommentRepositoryInterface
     public function findAllChildrenByEntity(string $entityType, int $entityId, string $status = 'approved'): array
     {
         $rows = $this->db->fetchAllAssociative(
-            'SELECT * FROM ' . VL_DB_PREFIX . 'comments' . ' WHERE entity_type = ? AND entity_id = ? AND status = ? AND parent_id IS NOT NULL ORDER BY created_at ASC',
+            'SELECT * FROM ' . VL_DB_PREFIX . 'comments' . ' WHERE entity_type = ? AND entity_id = ? AND status = ? AND parent_id IS NOT NULL ORDER BY created_at ASC, id ASC',
             [$entityType, $entityId, $status],
             [ParameterType::STRING, ParameterType::INTEGER, ParameterType::STRING],
         );
@@ -145,6 +145,18 @@ final class DbalCommentRepository implements CommentRepositoryInterface
 
     public function delete(int $id): void
     {
+        // Replies would point at a missing parent: still counted, never shown.
+        // They move up to the parent of the removed comment instead.
+        $parentId = $this->db->fetchOne(
+            'SELECT parent_id FROM ' . VL_DB_PREFIX . 'comments WHERE id = ?',
+            [$id],
+            [ParameterType::INTEGER],
+        );
+        $this->db->update(
+            VL_DB_PREFIX . 'comments',
+            ['parent_id' => is_numeric($parentId) ? (int) $parentId : null],
+            ['parent_id' => $id],
+        );
         $this->db->delete(VL_DB_PREFIX . 'comments', ['id' => $id]);
     }
 
@@ -233,7 +245,7 @@ final class DbalCommentRepository implements CommentRepositoryInterface
     public function findByUserAndEntity(int $userId, string $entityType, int $entityId): ?Comment
     {
         $row = $this->db->fetchAssociative(
-            'SELECT * FROM ' . VL_DB_PREFIX . 'comments' . ' WHERE user_id = ? AND entity_type = ? AND entity_id = ? ORDER BY created_at DESC LIMIT 1',
+            'SELECT * FROM ' . VL_DB_PREFIX . 'comments' . ' WHERE user_id = ? AND entity_type = ? AND entity_id = ? ORDER BY created_at DESC, id DESC LIMIT 1',
             [$userId, $entityType, $entityId],
             [ParameterType::INTEGER, ParameterType::STRING, ParameterType::INTEGER],
         );
@@ -259,19 +271,21 @@ final class DbalCommentRepository implements CommentRepositoryInterface
             $types[]      = ParameterType::STRING;
         }
         if (!empty($filters['search'])) {
-            $conditions[] = '(LOWER(author_name) LIKE LOWER(?) OR LOWER(author_email) LIKE LOWER(?) OR LOWER(body) LIKE LOWER(?)'
+            $conditions[] = '(LOWER(author_name) LIKE LOWER(?)' . LikePattern::ESCAPE
+                . ' OR LOWER(author_email) LIKE LOWER(?)' . LikePattern::ESCAPE
+                . ' OR LOWER(body) LIKE LOWER(?)' . LikePattern::ESCAPE
                 . ' OR EXISTS (SELECT 1 FROM ' . VL_DB_PREFIX . 'posts' . ' po'
                 . ' WHERE po.id = ' . VL_DB_PREFIX . 'comments' . '.entity_id'
                 . ' AND ' . VL_DB_PREFIX . 'comments' . ".entity_type <> 'product'"
-                . ' AND LOWER(po.title) LIKE LOWER(?))'
+                . ' AND LOWER(po.title) LIKE LOWER(?)' . LikePattern::ESCAPE . ')'
                 . ' OR EXISTS (SELECT 1 FROM ' . VL_DB_PREFIX . 'products' . ' pr'
                 . ' WHERE pr.id = ' . VL_DB_PREFIX . 'comments' . '.entity_id'
                 . ' AND ' . VL_DB_PREFIX . 'comments' . ".entity_type = 'product'"
-                . ' AND LOWER(pr.name) LIKE LOWER(?))'
+                . ' AND LOWER(pr.name) LIKE LOWER(?)' . LikePattern::ESCAPE . ')'
                 . ' OR EXISTS (SELECT 1 FROM ' . VL_DB_PREFIX . 'comments' . ' pc'
                 . ' WHERE pc.id = ' . VL_DB_PREFIX . 'comments' . '.parent_id'
-                . ' AND LOWER(pc.author_name) LIKE LOWER(?)))';
-            $term     = '%' . trim((string) $filters['search']) . '%';
+                . ' AND LOWER(pc.author_name) LIKE LOWER(?)' . LikePattern::ESCAPE . '))';
+            $term     = LikePattern::contains(trim((string) $filters['search']));
             $params[] = $term;
             $params[] = $term;
             $params[] = $term;

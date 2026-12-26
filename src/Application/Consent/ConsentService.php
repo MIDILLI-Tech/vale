@@ -150,13 +150,14 @@ final class ConsentService
 
         $chosen = array_values(array_intersect(
             $this->optionalCategories(),
-            array_map('strval', (array) ($data['c'] ?? [])),
+            array_filter((array) ($data['c'] ?? []), 'is_string'),
         ));
 
-        $consentId = trim((string) ($data['id'] ?? ''));
+        // The cookie is visitor input and the ID goes into the consent log.
+        $consentId = $data['id'] ?? null;
 
         return new ConsentState(
-            $consentId === '' ? null : $consentId,
+            is_string($consentId) && preg_match('/^[A-Za-z0-9_-]{1,64}$/D', $consentId) === 1 ? $consentId : null,
             $this->version(),
             array_merge(['necessary'], $chosen),
             true,

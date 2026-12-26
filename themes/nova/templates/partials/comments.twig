@@ -39,7 +39,12 @@
 {% endif %}
 {% endmacro %}
 
-{% if effective_on %}
+{# An external service that is not configured (or was discontinued, like
+   Facebook's comment plugin) renders nothing instead of a dead button. #}
+{% set _external = entity_type == 'post' and comment_system|default('local') != 'local' %}
+{% set _external_ready = (comment_system|default('local') == 'disqus' and disqus_shortname|default('') matches '/^[A-Za-z0-9-]+$/')
+    or (comment_system|default('local') == 'giscus' and giscus_repo|default('') and giscus_repo_id|default('') and giscus_category_id|default('')) %}
+{% if effective_on and (not _external or _external_ready) %}
 <section class="mt-12" id="comments" x-data="{ replyTo: null, replyName: '' }"
          @vl-comment-reply.window="replyTo = $event.detail.id; replyName = $event.detail.name; document.getElementById('comment-form-box').scrollIntoView({behavior:'smooth'})"
          {% if comment_page_map is defined %}
@@ -49,14 +54,15 @@
          data-all-comment-ids="{{ all_comment_ids|json_encode|e('html_attr') }}"
          data-comments-per-page="{{ comments_per_page|default(5) }}"
          {% endif %}>
-    {% if entity_type == 'post' and comment_system|default('local') != 'local' %}
+    {% if _external %}
         <div class="mb-10">
             {% if comment_system == 'disqus' %}
                 {% set comments_inner %}
                 <div id="disqus_thread"></div>
                 <script nonce="{{ csp_nonce }}">
                     var disqus_config = function () {
-                        this.page.url = '{{ current_url }}';
+                        this.page.url = '{{ (current_url|split('?')|first)|e('js') }}';
+                        this.language = '{{ current_locale|e('js') }}';
                         this.page.identifier = 'post_{{ entity_id }}';
                     };
                     (function() {
@@ -69,6 +75,8 @@
                 {% endset %}
                 {{ _self.third_party_comments('Disqus', comments_inner, true) }}
             {% elseif comment_system == 'giscus' %}
+                {# Only languages Giscus ships; anything else falls back to English. #}
+                {% set giscus_lang = current_locale in ['de', 'en', 'es', 'fr', 'it', 'tr', 'nl', 'pl', 'pt', 'ro', 'ru', 'ar', 'id', 'ja', 'ko', 'uk', 'vi'] ? current_locale : 'en' %}
                 {% set comments_inner %}
                 <script nonce="{{ csp_nonce }}" src="https://giscus.app/client.js"
                         data-repo="{{ giscus_repo }}"
@@ -81,25 +89,12 @@
                         data-emit-metadata="0"
                         data-input-position="bottom"
                         data-theme="{{ giscus_theme|default('dark') }}"
-                        data-lang="{{ current_locale }}"
+                        data-lang="{{ giscus_lang }}"
                         crossorigin="anonymous"
                         async>
                 </script>
                 {% endset %}
                 {{ _self.third_party_comments('Giscus', comments_inner) }}
-            {% elseif comment_system == 'facebook' %}
-                {% set comments_inner %}
-                {% set fb_locales = {'tr': 'tr_TR', 'de': 'de_DE', 'fr': 'fr_FR', 'es': 'es_ES'} %}
-                {% set fb_locale = fb_locales[current_locale]|default('en_US') %}
-                {% set fb_sdk_template = media_embeds.facebook_comments.sdk_url|default('') %}
-                {% if fb_sdk_template %}
-                    {% set fb_sdk_url = fb_sdk_template|replace({'{locale}': fb_locale, '{app_id}': facebook_app_id}) %}
-                    <div id="fb-root"></div>
-                    <script nonce="{{ csp_nonce }}" async defer crossorigin="anonymous" src="{{ fb_sdk_url }}"></script>
-                    <div class="fb-comments" data-href="{{ current_url }}" data-width="100%" data-numposts="5"></div>
-                {% endif %}
-                {% endset %}
-                {{ _self.third_party_comments('Facebook', comments_inner, true) }}
             {% endif %}
 
             <script nonce="{{ csp_nonce }}">
@@ -116,8 +111,6 @@
                     var holder = document.createElement('div');
                     holder.appendChild(template.content.cloneNode(true));
                     gate.replaceChildren(holder);
-
-                    if (window.FB && window.FB.XFBML) { window.FB.XFBML.parse(holder); }
                 });
             })();
             </script>
