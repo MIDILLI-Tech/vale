@@ -297,7 +297,7 @@ final class AccountController
         $body   = (array) $request->getParsedBody();
         // Never take the secret from the form: only the one shown on the setup
         // page of this session is known to belong to this account.
-        $secret = (string) $this->session->get(self::TWO_FACTOR_SETUP_SECRET, '');
+        $secret = (string) $this->session->get(self::TWO_FACTOR_SETUP_SESSION_KEY, '');
         $code   = trim($this->stringInput($body, 'code'));
 
         if ($user->isTwoFactorEnabled()) {
@@ -321,7 +321,7 @@ final class AccountController
 
         $slice = $secret !== '' ? $this->twoFactorService->verifyCodeSlice($secret, $code) : null;
         if ($slice !== null) {
-            $this->session->remove(self::TWO_FACTOR_SETUP_SECRET);
+            $this->session->remove(self::TWO_FACTOR_SETUP_SESSION_KEY);
             $codes = $this->twoFactorService->generateRecoveryCodes();
             $user->setTwoFactorSecret($secret);
             $user->setTwoFactorEnabled(true);
@@ -437,10 +437,10 @@ final class AccountController
         // Stable while this session sets it up, but never shared with another one:
         // a secret stored with the account could have been read by somebody who
         // was logged in earlier, and would stay valid after the owner enables it.
-        $secret = (string) $this->session->get(self::TWO_FACTOR_SETUP_SECRET, '');
+        $secret = (string) $this->session->get(self::TWO_FACTOR_SETUP_SESSION_KEY, '');
         if ($secret === '') {
             $secret = $this->twoFactorService->generateSecret();
-            $this->session->set(self::TWO_FACTOR_SETUP_SECRET, $secret);
+            $this->session->set(self::TWO_FACTOR_SETUP_SESSION_KEY, $secret);
         }
 
         $data = [
@@ -1325,7 +1325,7 @@ final class AccountController
      * Free-text PII stored on the user profile billing/shipping JSON that is
      * encrypted at rest. Plaintext: city, state, postcode, country.
      */
-    private const TWO_FACTOR_SETUP_SECRET = 'two_factor_setup_secret';
+    private const TWO_FACTOR_SETUP_SESSION_KEY = 'two_factor_setup_secret';
 
     private const USER_ADDRESS_ENCRYPTED_FIELDS = ['first_name', 'last_name', 'phone', 'company', 'address_1', 'address_2'];
 
