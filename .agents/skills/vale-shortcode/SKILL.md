@@ -84,7 +84,7 @@ private function renderMyBox(string $rawAttrs, string $inner): string
 Attribute-parsing notes (match existing helpers):
 - Always pass raw attr strings through `$this->decodeAttrs(...)` first (it runs `html_entity_decode` with `ENT_QUOTES | ENT_HTML5`, so both `&quot;` and `&apos;` decode).
 - Read attributes with `$this->parseAttributes()`, never `parse_str()` (that parses query strings and finds nothing in `color="red"`). It requires the closing quote to match the opening one (backreference), so apostrophes inside double-quoted values (`button="Get to know when it's out"`) are not mistaken for closing delimiters.
-- Whitelist/validate every attribute value before echoing; escape dynamic text with `htmlspecialchars`.
+- Whitelist/validate every attribute value before echoing; escape dynamic text with `htmlspecialchars`. Link targets from attributes go through `safeLinkHref()` (drops `javascript:` and `data:` addresses).
 - Set `$this->hadShortcodes = true` when the shortcode rendered something, like the existing renderers. The flag is only exposed through `hadShortcodes()`; no layout reads it today.
 - If you need repository data (posts, products, settings), constructor-inject the interface into `ShortcodeProcessor` and add it to its DI factory definition in `config/services.php`.
 

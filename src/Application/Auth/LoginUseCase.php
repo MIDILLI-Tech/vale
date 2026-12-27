@@ -23,6 +23,13 @@ final class LoginUseCase
     private const MAX_FAILURES   = 10;
     private const FAILURE_WINDOW = 900;
 
+    /**
+     * Failures of one account from all addresses together. Above it every client
+     * gets fewer guesses; locking the account would let anybody lock out its owner.
+     */
+    private const MAX_ACCOUNT_FAILURES   = 50;
+    private const MAX_FAILURES_IN_ATTACK = 2;
+
     /** @var array{enabled: bool, lifetime: int} */
     private readonly array $rememberConfig;
 
@@ -52,7 +59,9 @@ final class LoginUseCase
 
         // The per-IP limit is cleared by any successful login, so a valid account
         // could be used to keep guessing another one. This counter is per target.
-        if ($this->limiter->blocked('login_fail', $failureKey, self::MAX_FAILURES, self::FAILURE_WINDOW)) {
+        $underAttack = $this->limiter->blocked('login_fail_account', (string) $emailVo, self::MAX_ACCOUNT_FAILURES, self::FAILURE_WINDOW);
+        $maxFailures = $underAttack ? self::MAX_FAILURES_IN_ATTACK : self::MAX_FAILURES;
+        if ($this->limiter->blocked('login_fail', $failureKey, $maxFailures, self::FAILURE_WINDOW)) {
             throw ValidationException::withMessages(['email' => __('Too many attempts. Please try again later.')]);
         }
 
@@ -64,6 +73,7 @@ final class LoginUseCase
 
         if ($user === null || !$passwordOk) {
             $this->limiter->record('login_fail', $failureKey, self::FAILURE_WINDOW);
+            $this->limiter->record('login_fail_account', (string) $emailVo, self::FAILURE_WINDOW);
             throw ValidationException::withMessages(['email' => 'Invalid email or password.']);
         }
 

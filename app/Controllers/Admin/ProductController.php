@@ -32,6 +32,7 @@ use ValeApp\Infrastructure\Translation\Translator;
 final class ProductController
 {
     use AliasConflictTrait;
+    use UnfilteredHtmlTrait;
 
     public function __construct(
         private readonly Translator $translator,
@@ -411,7 +412,7 @@ final class ProductController
             ? $this->slugService->unique($slugText, VL_DB_PREFIX . 'products', 'slug', null, 'language = ?', [$lang])
             : $this->slugService->unique($name, VL_DB_PREFIX . 'products', 'slug', null, 'language = ?', [$lang]);
         $product = new Product($name, $slug);
-        $this->fillProduct($product, $body);
+        $this->fillProduct($product, $this->filteredDescriptions($request, $body, $product));
         $product->setCategoryIds(array_map('intval', (array) ($body['category_ids'] ?? [])));
 
         $variations = $this->parseVariations($body);
@@ -577,7 +578,7 @@ final class ProductController
         }
 
         $product->setName($name);
-        $this->fillProduct($product, $body);
+        $this->fillProduct($product, $this->filteredDescriptions($request, $body, $product));
 
         // Handle slug from form
         $slugText = trim($body['slug'] ?? '');
@@ -1117,6 +1118,21 @@ final class ProductController
         }
         sort($tags);
         return $tags;
+    }
+
+    /**
+     * @param array<string, mixed> $body
+     * @return array<string, mixed>
+     */
+    private function filteredDescriptions(Request $request, array $body, Product $product): array
+    {
+        foreach (['description' => $product->getDescription(), 'short_description' => $product->getShortDescription()] as $key => $stored) {
+            if (isset($body[$key])) {
+                $body[$key] = $this->filteredHtml($request, $body[$key], $stored);
+            }
+        }
+
+        return $body;
     }
 
     private function fillProduct(Product $product, array $body): void

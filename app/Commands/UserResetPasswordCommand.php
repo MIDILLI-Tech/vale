@@ -11,6 +11,7 @@ use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Question\Question;
 use ValeApp\Infrastructure\Auth\PasswordHasher;
+use ValeApp\Infrastructure\Security\ApiTokenGuard;
 
 final class UserResetPasswordCommand extends Command
 {
@@ -97,6 +98,7 @@ final class UserResetPasswordCommand extends Command
                 [$userId],
             );
             $this->connection->delete(VL_DB_PREFIX . 'password_resets', ['user_id' => $userId]);
+            ApiTokenGuard::revokeAll($this->connection, $userId);
         });
 
         $output->writeln("<info>Password reset successfully for '{$user['name']}' ({$user['email']}).</info>");

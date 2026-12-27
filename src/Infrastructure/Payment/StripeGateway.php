@@ -640,8 +640,15 @@ final class StripeGateway implements PaymentGatewayInterface
                 'user_id'        => (string) $userId,
                 'coupon_code'    => $couponCode !== '' ? $couponCode : null,
                 'discount_cents' => $discountCents > 0 ? (string) $discountCents : null,
+                // What was agreed at checkout; the plan may change until the return.
+                'trial_days'     => $mode === 'subscription' ? (string) max(0, (int) $trialDays) : null,
             ], static fn ($v) => $v !== null),
         ];
+
+        if ($couponCode !== '') {
+            // The coupon use is only held for this long (CouponHoldStore).
+            $params['expires_at'] = time() + 3600;
+        }
 
         if ($mode === 'subscription' && $trialDays !== null && $trialDays > 0) {
             $params['subscription_data'] = ['trial_period_days' => $trialDays];
@@ -775,6 +782,12 @@ final class StripeGateway implements PaymentGatewayInterface
                 'items'              => [array_merge(['id' => (string) $item['id']], $itemPayload)],
                 'proration_behavior' => $prorationBehavior,
             ];
+
+            if ($prorationBehavior === 'always_invoice') {
+                // The customer asked for the change: it only happens when the
+                // difference could be charged.
+                $params['payment_behavior'] = 'error_if_incomplete';
+            }
 
             if ($endTrialNow) {
                 // Ends the trial immediately so the first invoice is issued now.

@@ -128,7 +128,11 @@ final class RoleController
 
         $previousPermissionIds = $role->getPermissionIds();
         $permissionIds         = array_map('intval', (array) ($body['permission_ids'] ?? []));
-        if (!$this->mayGrant(array_diff($permissionIds, $previousPermissionIds), $request)) {
+        $changedIds            = [
+            ...array_diff($permissionIds, $previousPermissionIds),
+            ...array_diff($previousPermissionIds, $permissionIds),
+        ];
+        if (!$this->mayGrant($changedIds, $request)) {
             return $this->denyGrant($response, admin_url('/roles/' . $role->getId() . '/edit'));
         }
 
@@ -157,6 +161,9 @@ final class RoleController
     {
         $role = $this->roles->findById((int) $args['id']);
         if ($role !== null && !$role->isSystem()) {
+            if (!$this->mayGrant($role->getPermissionIds(), $request)) {
+                return $this->denyGrant($response, admin_url('/roles'));
+            }
             // Bump before delete — the pivot rows are gone after CASCADE
             $this->users->incrementSessionVersionForRole((int) $role->getId());
             $this->roles->delete((int) $role->getId());
@@ -172,7 +179,7 @@ final class RoleController
 
     /**
      * roles.manage alone must not be a way to every other permission: only
-     * permissions the acting user holds can be added to a role.
+     * permissions the acting user holds can be added to a role or taken from it.
      *
      * @param int[] $permissionIds
      */
@@ -197,7 +204,7 @@ final class RoleController
 
     private function denyGrant(Response $response, string $location): Response
     {
-        $this->session->set('flash_error', $this->translator->get('You can only grant permissions that you have yourself.'));
+        $this->session->set('flash_error', $this->translator->get('You can only grant or remove permissions that you have yourself.'));
 
         return $response->withHeader('Location', $location)->withStatus(302);
     }

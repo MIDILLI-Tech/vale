@@ -16,6 +16,7 @@ use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Server\MiddlewareInterface;
 use Psr\Http\Server\RequestHandlerInterface;
+use ValeApp\Infrastructure\Security\ApiTokenGuard;
 
 final class ApiAuthMiddleware implements MiddlewareInterface
 {
@@ -39,18 +40,8 @@ final class ApiAuthMiddleware implements MiddlewareInterface
             return $this->unauthorized('Bearer token required.');
         }
 
-        $hashed = hash('sha256', $plainToken);
-
-        // Join the owner so a deactivated account loses API access immediately
-        // instead of keeping a working token until it is deleted by hand.
-        $row = $this->db->fetchAssociative(
-            'SELECT t.id, t.user_id, t.abilities FROM ' . self::TABLE . ' t'
-            . ' INNER JOIN ' . VL_DB_PREFIX . 'users u ON u.id = t.user_id AND u.is_active = TRUE'
-            . ' WHERE t.token = ? AND (t.expires_at IS NULL OR t.expires_at > ?)',
-            [$hashed, date('Y-m-d H:i:s')],
-        );
-
-        if ($row === false) {
+        $row = (new ApiTokenGuard($this->db))->find($plainToken);
+        if ($row === null) {
             return $this->unauthorized('Invalid or expired token.');
         }
 

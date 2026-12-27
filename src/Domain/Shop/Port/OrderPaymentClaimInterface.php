@@ -16,4 +16,7 @@ interface OrderPaymentClaimInterface
 
     /** Move a still pending order to "failed"; false when it was paid or closed meanwhile. */
     public function claimPaymentFailure(int $orderId): bool;
+
+    /** Change the status only if nobody else changed it since it was read. */
+    public function claimStatus(int $orderId, string $from, string $to): bool;
 }

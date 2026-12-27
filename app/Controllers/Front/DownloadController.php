@@ -46,6 +46,10 @@ final class DownloadController
             return $this->error($response, 410, 'This download link has been revoked.');
         }
 
+        if (($grant['order_status'] ?? '') === 'refund_requested') {
+            return $this->error($response, 403, 'Downloads are paused while the refund request is open.');
+        }
+
         if ($grant['expires_at'] !== null) {
             $expiresAt = new \DateTimeImmutable($grant['expires_at']);
             if ($expiresAt < new \DateTimeImmutable()) {

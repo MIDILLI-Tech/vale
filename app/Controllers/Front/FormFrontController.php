@@ -29,6 +29,7 @@ use ValeApp\Domain\User\Repository\UserRepositoryInterface;
 use ValeApp\Infrastructure\Analytics\UserAgentParser;
 use ValeApp\Infrastructure\Content\CaptchaUrls;
 use ValeApp\Infrastructure\Persistence\DbalSettingsRepository;
+use ValeApp\Infrastructure\Security\ApiTokenGuard;
 use ValeApp\Infrastructure\Security\IpAnonymizer;
 use ValeApp\Infrastructure\Session\SessionManager;
 use ValeApp\Infrastructure\Translation\Translator;
@@ -304,14 +305,8 @@ final class FormFrontController
             $tokenProvided = true;
             $plainToken    = trim(substr($authHeader, 7));
             if ($plainToken !== '') {
-                $hashed = hash('sha256', $plainToken);
-                $row    = $this->db->fetchAssociative(
-                    'SELECT t.id, t.abilities FROM ' . VL_DB_PREFIX . 'api_tokens t'
-                    . ' INNER JOIN ' . VL_DB_PREFIX . 'users u ON u.id = t.user_id AND u.is_active = TRUE'
-                    . ' WHERE t.token = ? AND (t.expires_at IS NULL OR t.expires_at > ?)',
-                    [$hashed, date('Y-m-d H:i:s')],
-                );
-                if ($row !== false) {
+                $row = (new ApiTokenGuard($this->db))->find($plainToken);
+                if ($row !== null) {
                     $rowAbilities = trim((string) ($row['abilities'] ?? ''));
                     $hasAbility   = $rowAbilities === '*' || in_array('submit:forms', array_map('trim', explode(',', $rowAbilities)), true);
                     if (!$hasAbility) {

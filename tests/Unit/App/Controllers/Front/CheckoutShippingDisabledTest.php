@@ -109,6 +109,7 @@ final class CheckoutShippingDisabledTest extends TestCase
 
         $physicalProduct = $this->createStub(Product::class);
         $physicalProduct->method('getId')->willReturn(1);
+        $physicalProduct->method('getStatus')->willReturn('published');
         $physicalProduct->method('getName')->willReturn('Physical Item');
         $physicalProduct->method('isDigital')->willReturn(false);
         $physicalProduct->method('getEffectivePrice')->willReturn(20.0);
@@ -275,6 +276,7 @@ final class CheckoutShippingDisabledTest extends TestCase
 
         $physicalProduct = $this->createStub(Product::class);
         $physicalProduct->method('getId')->willReturn(1);
+        $physicalProduct->method('getStatus')->willReturn('published');
         $physicalProduct->method('getName')->willReturn('Physical Item');
         $physicalProduct->method('isDigital')->willReturn(false);
         $physicalProduct->method('getEffectivePrice')->willReturn(20.0);

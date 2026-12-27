@@ -28,6 +28,7 @@ use ValeApp\Infrastructure\Payment\Money;
 use ValeApp\Infrastructure\Payment\PaymentConfirmation;
 use ValeApp\Infrastructure\Payment\PayPalGateway;
 use ValeApp\Infrastructure\Payment\StripeGateway;
+use ValeApp\Infrastructure\Persistence\CouponHoldStore;
 use ValeApp\Infrastructure\Persistence\DbalSettingsRepository;
 use ValeApp\Infrastructure\Session\SessionManager;
 
@@ -68,6 +69,11 @@ final class MembershipCheckoutController
                 $sub['plan']        = $plan;
                 $activeSubscription = $sub;
             }
+
+            $plans = array_map(
+                fn (MembershipPlan $plan): MembershipPlan => $this->subscriptionService->planForUser($plan, (int) $userId),
+                $plans,
+            );
         }
 
         $stripeKey = $this->settings->get('stripe_publishable_key', '');
@@ -138,7 +144,7 @@ final class MembershipCheckoutController
         $paypalLabel        = $this->settings->get('paypal_label', 'PayPal');
 
         return $this->twig->render($response, 'membership/checkout.twig', [
-            'plan'             => $plan,
+            'plan'             => $this->subscriptionService->planForUser($plan, (int) $userId),
             'stripe_key'       => $stripeKey,
             'stripe_enabled'   => $stripeEnabled,
             'paypal_enabled'   => $paypalEnabled,
@@ -183,6 +189,8 @@ final class MembershipCheckoutController
             return $response->withHeader('Location', $this->membershipPrefix())->withStatus(302);
         }
 
+        $plan = $this->subscriptionService->planForUser($plan, (int) $userId);
+
         $paymentMethod = is_string($body['payment_method'] ?? null) && $body['payment_method'] !== ''
             ? $body['payment_method']
             : (string) $plan->getGateway();
@@ -216,7 +224,9 @@ final class MembershipCheckoutController
             }
 
             $allowedEmails = $coupon->getAllowedEmails();
-            if (!empty($allowedEmails) && !in_array($userEmail, $allowedEmails, true)) {
+            if (!empty($allowedEmails)
+                && (!in_array($userEmail, $allowedEmails, true) || !$this->hasConfirmedEmail((int) $userId))
+            ) {
                 return $this->couponRedirectError(
                     $response,
                     $planId,
@@ -235,6 +245,10 @@ final class MembershipCheckoutController
                 }
             }
 
+            if (!$this->holdCoupon($coupon, (int) $userId, $paymentMethod)) {
+                return $this->couponRedirectError($response, $planId, __('This coupon has no uses left at the moment.'));
+            }
+
             $discount = $coupon->calculateDiscount((float) $plan->getPrice());
             $duration = $coupon->getMembershipDuration();
         }
@@ -242,6 +256,7 @@ final class MembershipCheckoutController
         $this->session->set('membership_coupon_code_' . $planId, $couponCode ?: null);
         $this->session->set('membership_discount_amount_' . $planId, $discount > 0 ? $discount : null);
         $this->session->set('membership_coupon_duration_' . $planId, $duration);
+        $this->session->set('membership_trial_days_' . $planId, $plan->getTrialDays());
 
         return match ($paymentMethod) {
             'stripe' => $this->createStripeSubscription($request, $response, $plan, $subscriber, $user, $discount, $duration, $couponCode),
@@ -291,6 +306,9 @@ final class MembershipCheckoutController
                 throw new \RuntimeException('Payment not completed.');
             }
             $this->assertOwnStripeSession($session, $sessionId, $planId, (int) $userId);
+
+            $grantedTrial = $session['metadata']['trial_days'] ?? null;
+            $plan         = SubscriptionService::withTrialDays($plan, is_numeric($grantedTrial) ? (int) $grantedTrial : null);
 
             $stripeSubId = $session['subscription'] ?? ('LIFETIME-' . ($session['payment_intent'] ?? $sessionId));
 
@@ -435,6 +453,17 @@ final class MembershipCheckoutController
             if ($expectedAgreement !== '' && !hash_equals($expectedAgreement, $agreementToken)) {
                 throw new \RuntimeException('The payment agreement does not belong to this checkout.');
             }
+
+            // Nothing is charged before this call, so a coupon that was used up
+            // while the customer was at PayPal can still be refused.
+            $couponCode = (string) ($this->session->get('membership_coupon_code_' . $planId) ?? '');
+            $coupon     = $couponCode !== '' ? $this->coupons?->findByCode($couponCode) : null;
+            if ($coupon !== null && !$this->holdCoupon($coupon, (int) $userId, 'paypal')) {
+                return $this->couponRedirectError($response, $planId, __('This coupon has no uses left at the moment.'));
+            }
+
+            $grantedTrial = $this->session->get('membership_trial_days_' . $planId);
+            $plan         = SubscriptionService::withTrialDays($plan, is_numeric($grantedTrial) ? (int) $grantedTrial : null);
 
             $agreement = $this->paypal->executeBillingAgreement($agreementToken);
 
@@ -1232,7 +1261,9 @@ final class MembershipCheckoutController
                 return $this->jsonResponse($response, ['valid' => false, 'message' => 'This coupon is restricted. Please log in first.']);
             }
             $user = $this->users->findById((int) $userId);
-            if ($user === null || !in_array(strtolower((string) $user->getEmail()), $allowedEmails, true)) {
+            if ($user === null || $user->getEmailVerifiedAt() === null
+                               || !in_array(strtolower((string) $user->getEmail()), $allowedEmails, true)
+            ) {
                 return $this->jsonResponse($response, ['valid' => false, 'message' => 'This coupon is not valid for your email address.']);
             }
         }
@@ -1351,6 +1382,22 @@ final class MembershipCheckoutController
         if ($cEntity !== null && !$this->coupons->incrementUsesIfAvailable((int) $cEntity->getId())) {
             error_log('[Membership] Coupon usage limit reached during stamping: ' . $couponCode);
         }
+        (new CouponHoldStore($this->db))->release((string) $couponCode, (int) $this->session->get('user_id'));
+    }
+
+    /** Anybody can type a foreign address into the profile. */
+    private function hasConfirmedEmail(int $userId): bool
+    {
+        return $this->users->findById($userId)?->getEmailVerifiedAt() !== null;
+    }
+
+    private function holdCoupon(Coupon $coupon, int $userId, string $gateway): bool
+    {
+        return (new CouponHoldStore($this->db))->hold(
+            $coupon,
+            $userId,
+            $gateway === 'paypal' ? CouponHoldStore::PAYPAL_SECONDS : CouponHoldStore::STRIPE_SECONDS,
+        );
     }
 
     private function clearMembershipCouponSession(int $planId): void
@@ -1358,6 +1405,7 @@ final class MembershipCheckoutController
         $this->session->set('membership_coupon_code_' . $planId, null);
         $this->session->set('membership_discount_amount_' . $planId, null);
         $this->session->set('membership_coupon_duration_' . $planId, null);
+        $this->session->set('membership_trial_days_' . $planId, null);
         $this->session->set('membership_setup_fee_' . $planId, null);
         $this->session->set('membership_charge_currency_' . $planId, null);
     }

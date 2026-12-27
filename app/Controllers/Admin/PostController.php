@@ -36,6 +36,8 @@ use ValeApp\Infrastructure\Translation\Translator;
 final class PostController
 {
     use RevisionControllerTrait;
+    use SchedulesPublicationTrait;
+    use UnfilteredHtmlTrait;
     use AliasConflictTrait;
     use ContentPaginationTrait;
 
@@ -419,7 +421,10 @@ final class PostController
             }
         }
 
-        if (in_array($body['status'] ?? 'draft', ['published', 'scheduled', 'unlisted'], true) && $role !== 'super_admin') {
+        if (
+            $role !== 'super_admin'
+            && (in_array($body['status'] ?? 'draft', ['published', 'scheduled', 'unlisted'], true) || $this->schedulesPublication($body))
+        ) {
             $permissions       = (array) $request->getAttribute('user_permissions', $this->session->get('user_permissions', []));
             $publishPermission = match ($contentType) {
                 'post'  => 'posts.publish',
@@ -463,7 +468,7 @@ final class PostController
                 $this->assertRequiredFields($type, (array) ($body['meta'] ?? []));
             }
 
-            $post = $this->savePost->execute($body);
+            $post = $this->savePost->execute($this->filteredContent($request, $body));
             if ($hasSeo) {
                 $this->saveSeo->execute('post', $post->getId(), $seoData);
             }
@@ -692,7 +697,8 @@ final class PostController
 
         $oldStatus = $existing->getStatus() ?? 'draft';
         $newStatus = $body['status']        ?? $oldStatus;
-        if (in_array($newStatus, ['published', 'scheduled', 'unlisted'], true) && $newStatus !== $oldStatus && $role !== 'super_admin') {
+        $publishes = in_array($newStatus, ['published', 'scheduled', 'unlisted'], true) && $newStatus !== $oldStatus;
+        if ($role !== 'super_admin' && ($publishes || $this->schedulesPublication($body, $existing))) {
             $permissions       = (array) $request->getAttribute('user_permissions', $this->session->get('user_permissions', []));
             $publishPermission = match ($existing->getContentType()) {
                 'post'  => 'posts.publish',
@@ -717,7 +723,10 @@ final class PostController
                 $this->assertRequiredFields($type, (array) ($body['meta'] ?? []));
             }
 
-            $updated = $this->savePost->execute($body, $id);
+            $updated = $this->savePost->execute(
+                $this->filteredContent($request, $body, $existing->getBody(), $existing->getMeta()),
+                $id,
+            );
             if ($hasSeo) {
                 $this->saveSeo->execute('post', $id, $seoData);
             }
@@ -1219,13 +1228,15 @@ final class PostController
             return $response->withStatus(403);
         }
 
-        $data = [
+        // The list shows titles only; other people's drafts stay closed.
+        $mayRead = $post->isPublished() || $this->mayActOn($request, $post, 'edit');
+        $data    = [
             'id'      => $post->getId(),
             'title'   => $post->getTitle(),
-            'body'    => $post->getBody(),
-            'excerpt' => $post->getExcerpt(),
+            'body'    => $mayRead ? $post->getBody() : '',
+            'excerpt' => $mayRead ? $post->getExcerpt() : '',
             'slug'    => (string) $post->getSlug(),
-            'meta'    => $post->getMeta(),
+            'meta'    => $mayRead ? $post->getMeta() : [],
         ];
 
         // Public address (parent chain included) — used by record pickers to

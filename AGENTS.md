@@ -473,7 +473,11 @@ composer test:unit
 - Doctrine DBAL prepared statements (SQL injection prevention)
 - Twig auto-escape (XSS prevention)
 - File upload MIME + extension whitelist
-- Rate limiting (file-based)
+- Rate limiting (file-based); the client IP always comes from `vl_client_ip()`, which believes `CF-*` headers only with `TRUST_CLOUDFLARE=1` behind a `TRUSTED_PROXIES` address (`vl_behind_cloudflare()`)
+- Stored HTML that is printed with `|raw` (post/page/product/plan texts, meta fields): admin controllers pass it through `UnfilteredHtmlTrait` (`filteredHtml()` / `filteredContent()`), so only `super_admin` / `settings.edit` can store scripts (`HtmlSanitizer`)
+- API tokens are looked up and revoked only through `ApiTokenGuard`
+- An address with `email_verified_at IS NULL` proves nothing: never match guest data or address-bound coupons against it
+- Everything that publishes later (`set_schedule`, `swap_post_id`) needs the publish permission: `SchedulesPublicationTrait`
 - bcrypt cost:12
 - OpenSSL AES-256-CBC credential encryption
 - Session regeneration on login/logout

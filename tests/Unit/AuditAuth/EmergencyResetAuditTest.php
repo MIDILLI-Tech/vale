@@ -53,6 +53,8 @@ final class EmergencyResetAuditTest extends TestCase
             'CREATE TABLE vl_password_resets (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, token_hash TEXT NOT NULL,'
             . ' expires_at TEXT NOT NULL, created_at TEXT NULL, used_at TEXT NULL)'
         );
+        $db->executeStatement('CREATE TABLE vl_api_tokens (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL)');
+        $db->insert('vl_api_tokens', ['user_id' => 3]);
         $db->insert('vl_users', [
             'id'       => 3,
             'name'     => 'Admin',

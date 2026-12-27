@@ -42,6 +42,16 @@ final class FormFrontControllerAuditTest extends TestCase
             'CREATE TABLE vl_api_tokens (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, name TEXT NULL, token TEXT NOT NULL,'
             . ' abilities TEXT NULL, expires_at TEXT NULL, last_used_at TEXT NULL, created_at TEXT NULL)'
         );
+        foreach ([
+            'CREATE TABLE vl_roles (id INTEGER PRIMARY KEY, slug TEXT)',
+            'CREATE TABLE vl_user_roles (user_id INTEGER, role_id INTEGER)',
+            'CREATE TABLE vl_role_permissions (role_id INTEGER, permission_id INTEGER)',
+            'CREATE TABLE vl_permissions (id INTEGER PRIMARY KEY, slug TEXT)',
+        ] as $table) {
+            $db->executeStatement($table);
+        }
+        $db->insert('vl_roles', ['id' => 1, 'slug' => 'super_admin']);
+        $db->insert('vl_user_roles', ['user_id' => 5, 'role_id' => 1]);
         $db->insert('vl_users', ['id' => 5, 'email' => 'former@example.com', 'is_active' => 0]);
         $db->insert('vl_api_tokens', [
             'user_id'   => 5,

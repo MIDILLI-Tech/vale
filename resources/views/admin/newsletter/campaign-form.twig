@@ -92,9 +92,8 @@
                         {% include 'admin/newsletter/_template_vars.twig' %}
                         {% endif %}
                         {% if readonly %}
-                        <div class="w-full rounded-lg border border-gray-200 bg-white dark:bg-gray-900 p-4 text-sm prose max-w-none overflow-auto" style="min-height:24rem">
-                            {{ campaign.bodyHtml|default('')|raw }}
-                        </div>
+                        <iframe sandbox srcdoc="{{ campaign.bodyHtml|default('') }}" title="{{ __('Email Body') }}"
+                                class="w-full rounded-lg border border-gray-200 dark:border-gray-700 bg-white" style="height:24rem"></iframe>
                         {% else %}
                         <textarea name="body_html" rows="16" data-editor
                                   class="w-full rounded-lg border-gray-300 dark:border-gray-700 shadow-xs text-sm focus:border-gray-600 focus:ring-gray-500">{{ campaign.bodyHtml|default('') }}</textarea>
@@ -116,9 +115,8 @@
                         {% include 'admin/newsletter/_template_vars.twig' %}
                         {% endif %}
                         {% if readonly %}
-                        <div class="w-full rounded-lg border border-gray-200 bg-white dark:bg-gray-900 p-4 text-sm prose max-w-none overflow-auto" style="min-height:24rem">
-                            {{ campaign.bodyHtmlB|default('')|raw }}
-                        </div>
+                        <iframe sandbox srcdoc="{{ campaign.bodyHtmlB|default('') }}" title="{{ __('Email Body') }}"
+                                class="w-full rounded-lg border border-gray-200 dark:border-gray-700 bg-white" style="height:24rem"></iframe>
                         {% else %}
                         <textarea name="body_html_b" rows="16" data-editor
                                   class="w-full rounded-lg border-gray-300 dark:border-gray-700 shadow-xs text-sm focus:border-gray-600 focus:ring-gray-500">{{ campaign.bodyHtmlB|default('') }}</textarea>

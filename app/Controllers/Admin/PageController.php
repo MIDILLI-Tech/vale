@@ -30,6 +30,8 @@ use ValeApp\Infrastructure\Translation\Translator;
 final class PageController
 {
     use RevisionControllerTrait;
+    use SchedulesPublicationTrait;
+    use UnfilteredHtmlTrait;
     use ContentPaginationTrait;
     use AliasConflictTrait;
 
@@ -244,7 +246,10 @@ final class PageController
         $body['access_tags']  = !empty($body['access_tags']) ? (array) $body['access_tags'] : [];
 
         $role = $request->getAttribute('user_role', $this->session->get('user_role', 'subscriber'));
-        if (in_array($body['status'] ?? 'draft', ['published', 'scheduled', 'unlisted'], true) && $role !== 'super_admin') {
+        if (
+            $role !== 'super_admin'
+            && (in_array($body['status'] ?? 'draft', ['published', 'scheduled', 'unlisted'], true) || $this->schedulesPublication($body))
+        ) {
             $permissions = $request->getAttribute('user_permissions', $this->session->get('user_permissions', []));
             if (!in_array('pages.publish', $permissions, true)) {
                 return $response->withStatus(403);
@@ -256,7 +261,7 @@ final class PageController
         $body['clear_schedule'] = empty($body['set_schedule']);
 
         try {
-            $post = $this->savePost->execute($body);
+            $post = $this->savePost->execute($this->filteredContent($request, $body));
             $this->saveSeo->execute('page', $post->getId(), $seoData);
             $this->events->doAction('post.created', $post);
             if ($post->getStatus() === 'published') {
@@ -380,7 +385,8 @@ final class PageController
         $role      = $request->getAttribute('user_role', $this->session->get('user_role', 'subscriber'));
         $oldStatus = $existing->getStatus() ?? 'draft';
         $newStatus = $body['status']        ?? $oldStatus;
-        if (in_array($newStatus, ['published', 'scheduled', 'unlisted'], true) && $newStatus !== $oldStatus && $role !== 'super_admin') {
+        $publishes = in_array($newStatus, ['published', 'scheduled', 'unlisted'], true) && $newStatus !== $oldStatus;
+        if ($role !== 'super_admin' && ($publishes || $this->schedulesPublication($body, $existing))) {
             $permissions = $request->getAttribute('user_permissions', $this->session->get('user_permissions', []));
             if (!in_array('pages.publish', $permissions, true)) {
                 return $response->withStatus(403);
@@ -392,7 +398,10 @@ final class PageController
         $body['clear_schedule'] = empty($body['set_schedule']);
 
         try {
-            $post = $this->savePost->execute($body, $id);
+            $post = $this->savePost->execute(
+                $this->filteredContent($request, $body, $existing->getBody(), $existing->getMeta()),
+                $id,
+            );
             $this->saveSeo->execute('page', $id, $seoData);
             $this->events->doAction('post.updated', $post);
             if ($oldStatus !== 'published' && $post->getStatus() === 'published') {
@@ -474,11 +483,14 @@ final class PageController
             return $response->withStatus(404);
         }
 
-        $data = [
+        $mayRead = $page->isPublished()
+            || $request->getAttribute('user_role', $this->session->get('user_role', 'subscriber')) === 'super_admin'
+            || in_array('pages.edit', (array) $request->getAttribute('user_permissions', $this->session->get('user_permissions', [])), true);
+        $data    = [
             'id'      => $page->getId(),
             'title'   => $page->getTitle(),
-            'body'    => $page->getBody(),
-            'excerpt' => $page->getExcerpt(),
+            'body'    => $mayRead ? $page->getBody() : '',
+            'excerpt' => $mayRead ? $page->getExcerpt() : '',
         ];
 
         $response->getBody()->write(json_encode($data, JSON_THROW_ON_ERROR));

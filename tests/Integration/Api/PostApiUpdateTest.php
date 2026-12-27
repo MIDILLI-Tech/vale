@@ -55,12 +55,20 @@ final class PostApiUpdateTest extends TestCase
         $_SESSION  = [];
         $this->app = require dirname(__DIR__, 3) . '/bootstrap/app.php';
         $this->db  = $this->app->getContainer()->get(Connection::class);
-        foreach (['posts', 'users', 'api_tokens'] as $table) {
+        foreach (['posts', 'user_roles', 'users', 'api_tokens'] as $table) {
             $this->db->executeStatement('DELETE FROM ' . VL_DB_PREFIX . $table);
         }
         $this->db->insert(VL_DB_PREFIX . 'users', [
             'id' => 1, 'email' => 'a@example.com', 'password' => 'x', 'name' => 'Author', 'is_active' => 1,
         ]);
+        if ($this->db->fetchOne('SELECT id FROM ' . VL_DB_PREFIX . "roles WHERE slug = 'super_admin'") === false) {
+            $this->db->insert(VL_DB_PREFIX . 'roles', ['slug' => 'super_admin', 'name' => 'Super Admin', 'created_at' => date('Y-m-d H:i:s')]);
+        }
+        $this->db->executeStatement(
+            'INSERT INTO ' . VL_DB_PREFIX . 'user_roles (user_id, role_id, created_at) SELECT ?, id, CURRENT_TIMESTAMP FROM '
+            . VL_DB_PREFIX . "roles WHERE slug = 'super_admin'",
+            [1],
+        );
         $this->db->insert(VL_DB_PREFIX . 'api_tokens', [
             'user_id' => 1, 'name' => 'CI', 'token' => hash('sha256', 'ci-token'), 'abilities' => 'write:posts,delete:posts',
         ]);
@@ -129,6 +137,42 @@ final class PostApiUpdateTest extends TestCase
     public function testAnUnknownTokenChangesNothing(): void
     {
         self::assertSame(401, $this->send('PUT', ['body' => 'x'], 'wrong')->getStatusCode());
+        self::assertSame('<p>1.0</p>', $this->row()['body']);
+    }
+
+    public function testAReadingTokenDoesNotGetMembersOnlyText(): void
+    {
+        $this->db->insert(VL_DB_PREFIX . 'api_tokens', [
+            'user_id' => 1, 'name' => 'Reader', 'token' => hash('sha256', 'reader'), 'abilities' => 'read:posts',
+        ]);
+        $get = function (string $path, string $token): array {
+            $request = (new ServerRequestFactory())
+                ->createServerRequest('GET', $path, ['REMOTE_ADDR' => '198.51.100.7'])
+                ->withHeader('Authorization', 'Bearer ' . $token);
+
+            return json_decode((string) $this->app->handle($request)->getBody(), true)['data'];
+        };
+
+        foreach ([$get('/api/v1/posts/downloads', 'reader'), $get('/api/v1/posts', 'reader')[0]] as $post) {
+            self::assertTrue($post['restricted']);
+            self::assertNull($post['body']);
+        }
+
+        $this->db->update(VL_DB_PREFIX . 'api_tokens', ['abilities' => 'read:posts,write:posts'], ['name' => 'Reader']);
+        self::assertSame('<p>1.0</p>', $get('/api/v1/posts/downloads', 'reader')['body']);
+
+        $this->db->update(VL_DB_PREFIX . 'api_tokens', ['abilities' => 'read:posts'], ['name' => 'Reader']);
+        $this->db->update(VL_DB_PREFIX . 'posts', ['access_tags' => '[]'], ['id' => 1]);
+        $public = $get('/api/v1/posts/downloads', 'reader');
+        self::assertFalse($public['restricted']);
+        self::assertSame('<p>1.0</p>', $public['body']);
+    }
+
+    public function testATokenEndsWithTheRightsOfItsOwner(): void
+    {
+        $this->db->executeStatement('DELETE FROM ' . VL_DB_PREFIX . 'user_roles WHERE user_id = 1');
+
+        self::assertSame(401, $this->send('PUT', ['body' => 'x'])->getStatusCode());
         self::assertSame('<p>1.0</p>', $this->row()['body']);
     }
 

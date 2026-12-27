@@ -16,6 +16,8 @@ use ValeApp\Infrastructure\Translation\Translator;
 
 final class MembershipController
 {
+    use UnfilteredHtmlTrait;
+
     public function __construct(
         private readonly Translator $translator,
         private readonly Twig $twig,
@@ -159,7 +161,7 @@ final class MembershipController
         $plan = new MembershipPlan(
             $name,
             $slug,
-            trim($body['description'] ?? '') ?: null,
+            $this->filteredHtml($request, trim($body['description'] ?? '')) ?: null,
             str_replace(',', '.', (string) ($body['price'] ?? '0.00')),
             (string) ($body['interval'] ?? 'monthly'),
             (string) ($body['gateway'] ?? 'stripe'),
@@ -210,7 +212,7 @@ final class MembershipController
         if ($rawSlug !== '') {
             $plan->setSlug((string) $this->slugService->unique($rawSlug, VL_DB_PREFIX . 'membership_plans', 'slug', $plan->getId()));
         }
-        $plan->setDescription(trim($body['description'] ?? '') ?: null);
+        $plan->setDescription($this->filteredHtml($request, trim($body['description'] ?? ''), $plan->getDescription()) ?: null);
         $plan->setPrice(str_replace(',', '.', (string) ($body['price'] ?? '0.00')));
         $plan->setInterval((string) ($body['interval'] ?? $plan->getInterval()));
         if (array_key_exists('gateway', $body) && $body['gateway'] !== '') {

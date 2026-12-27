@@ -67,7 +67,7 @@
             </table>
         </div>
         <div class="mt-4 flex items-center justify-between text-sm account-table-muted" x-show="filteredOrders.length > perPage">
-            <span x-data="{ rangeLabel: {{ __('Showing :from-:to of :total')|json_encode|raw }} }}"
+            <span x-data="{ rangeLabel: {{ __('Showing :from-:to of :total')|json_encode }} }}"
                   x-text="rangeLabel.replace(':from', ((page - 1) * perPage) + 1).replace(':to', Math.min(page * perPage, filteredOrders.length)).replace(':total', filteredOrders.length)"></span>
             <div class="flex items-center gap-2">
                 <button @click="page = Math.max(1, page - 1)" :disabled="page === 1"

@@ -551,6 +551,15 @@
       </div>
 
       <div class="field-group">
+        <label for="TRUST_CLOUDFLARE">Behind Cloudflare (TRUST_CLOUDFLARE)</label>
+        <p class="hint">Set to 1 only when every request reaches the server through Cloudflare. The client IP is then read from <code>CF-Connecting-IP</code>. Needs Trusted Proxies.</p>
+        <select id="TRUST_CLOUDFLARE" name="TRUST_CLOUDFLARE">
+          <option value="0" selected>0 (No)</option>
+          <option value="1">1 (Yes)</option>
+        </select>
+      </div>
+
+      <div class="field-group">
         <label for="TRUSTED_OUTBOUND_HOSTS">Trusted Outbound Hosts (TRUSTED_OUTBOUND_HOSTS)</label>
         <p class="hint">Comma-separated hostnames allowed to resolve to a private or LAN IP address without being blocked by the SSRF guard. Use only for trusted first-party endpoints. Exact host match; leave empty to block all private/local targets.</p>
         <input type="text" id="TRUSTED_OUTBOUND_HOSTS" name="TRUSTED_OUTBOUND_HOSTS" value="" placeholder="e.g. api.example.com, hooks.example.com">
@@ -840,6 +849,7 @@
       var rateLimitProbe = val('RATE_LIMIT_PROBE') || '60';
       var rateLimitProbeWindow = val('RATE_LIMIT_PROBE_WINDOW') || '600';
       var trustedProxies = val('TRUSTED_PROXIES');
+      var trustCloudflare = val('TRUST_CLOUDFLARE') || '0';
       var trustedOutboundHosts = val('TRUSTED_OUTBOUND_HOSTS');
       var healthDeepLimit = val('HEALTH_DEEP_LIMIT') || '30';
       var healthDeepWindow = val('HEALTH_DEEP_WINDOW') || '60';
@@ -886,6 +896,7 @@
         (trustedProxies !== ''
           ? { key: 'TRUSTED_PROXIES', val: trustedProxies, comment: 'Trusted proxy IPs (comma-separated) for X-Forwarded-For' }
           : { key: 'TRUSTED_PROXIES', val: '', comment: 'Trusted proxy IPs (comma-separated); leave empty to use REMOTE_ADDR' }),
+        { key: 'TRUST_CLOUDFLARE', val: trustCloudflare, comment: 'Set to 1 only behind Cloudflare: client IP from CF-Connecting-IP (needs TRUSTED_PROXIES)' },
         (trustedOutboundHosts !== ''
           ? { key: 'TRUSTED_OUTBOUND_HOSTS', val: trustedOutboundHosts, comment: 'Comma-separated hostnames exempt from the SSRF private-network guard' }
           : { key: 'TRUSTED_OUTBOUND_HOSTS', val: '', comment: 'Comma-separated hostnames exempt from the SSRF private-network guard; leave empty to block private/local targets' }),

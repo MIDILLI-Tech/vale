@@ -425,7 +425,8 @@ class AuthController
         $user      = $this->users->findById((int) $userId);
         $startedAt = (int) $this->session->get('two_factor_started_at', 0);
         if (
-            $user === null || !$user->isTwoFactorEnabled() || !$user->isActive() || $user->getEmailVerifiedAt() === null
+            $user === null || !$user->isTwoFactorEnabled() || !$user->isActive()
+                           || ($user->getEmailVerifiedAt() === null && $this->settings->get('registration_verify_email', '1') === '1')
                            || time() - $startedAt > self::TWO_FACTOR_CHALLENGE_TTL
                            || (int) $this->session->get('two_factor_session_version', 0) !== $user->getSessionVersion()
         ) {
@@ -795,13 +796,17 @@ class AuthController
                     $this->session->flash('error', __('An account with this email already exists. Please log in with your password to link it.'));
                     return $response->withHeader('Location', site_url($this->loginPath()))->withStatus(302);
                 }
-                if ($existingUser->getEmailVerifiedAt() === null && $existingUser->getLastLoginAt() === null) {
-                    // Somebody registered this address without ever confirming it.
-                    // The provider now proves the owner, so the password chosen by
-                    // that unknown person must not stay valid.
+                if ($existingUser->getEmailVerifiedAt() === null) {
+                    // Nobody ever confirmed this address, even if the account was
+                    // used. The provider now proves the owner, so the password of
+                    // the unknown person must not stay valid. An enabled second
+                    // factor stays: a mistyped address must not switch it off.
                     $existingUser->setPassword(password_hash(bin2hex(random_bytes(32)), PASSWORD_BCRYPT, ['cost' => 12]));
                     $existingUser->setEmailVerifiedAt(new \DateTimeImmutable());
-                    $existingUser->setIsActive(true);
+                    // Waiting for the confirmation is not a suspension.
+                    if ($existingUser->getVerificationToken() !== null && $existingUser->getLastLoginAt() === null) {
+                        $existingUser->setIsActive(true);
+                    }
                     $existingUser->setVerificationToken(null);
                     $existingUser->setVerificationTokenExpiresAt(null);
                     $existingUser->incrementSessionVersion();
@@ -865,12 +870,15 @@ class AuthController
             $user->setSsoProviderId($ssoProviderId);
             $user->setRoles([$this->defaultRole()]);
             $this->applySsoAvatar($user, $avatar);
-            // The provider authenticated this human; auto-verify new accounts
-            // so the login gate cannot lock them out. Account LINKING to an
-            // existing local user remains gated by $emailVerified above.
-            $user->setEmailVerifiedAt(new \DateTimeImmutable());
             $user->recordLogin();
-            $this->users->save($user);
+            if ($emailVerified) {
+                $user->setEmailVerifiedAt(new \DateTimeImmutable());
+                $this->users->save($user);
+            } else {
+                // The provider knows the person, but does not vouch for the
+                // address: the account works, the address has to be confirmed.
+                $this->issueVerification($user);
+            }
             $this->events?->doAction('user.registered', $user);
 
             // Send welcome email

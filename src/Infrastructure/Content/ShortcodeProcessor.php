@@ -2453,7 +2453,7 @@ final class ShortcodeProcessor
                 $type = $attrs['internal_type'] ?? ($attrs['data-vl-type'] ?? null);
                 $id   = isset($attrs['internal_id']) ? (int) $attrs['internal_id'] : (isset($attrs['data-vl-id']) ? (int) $attrs['data-vl-id'] : 0);
 
-                $href = $attrs['href'] ?? '';
+                $href = $this->safeLinkHref($attrs['href'] ?? '');
                 if ($type !== null && $id > 0) {
                     $resolved = $this->resolveInternalUrl($type, $id);
                     if ($resolved === null) {
@@ -2534,7 +2534,7 @@ final class ShortcodeProcessor
                         $type = $ba['internal_type'] ?? ($ba['data-vl-type'] ?? null);
                         $id   = isset($ba['internal_id']) ? (int) $ba['internal_id'] : (isset($ba['data-vl-id']) ? (int) $ba['data-vl-id'] : 0);
 
-                        $href = $ba['href'] ?? '';
+                        $href = $this->safeLinkHref($ba['href'] ?? '');
                         if ($type !== null && $id > 0) {
                             $resolved = $this->resolveInternalUrl($type, $id);
                             if ($resolved === null) {
@@ -2721,6 +2721,15 @@ final class ShortcodeProcessor
         }
 
         return ' style="color: ' . $match[1] . '"';
+    }
+
+    /** Link buttons accept every address except one that runs code. */
+    private function safeLinkHref(string $href): string
+    {
+        $plain = html_entity_decode($href, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        $plain = preg_replace('/[\x00-\x20\x7F]+/', '', $plain) ?? '';
+
+        return preg_match('/^(?:javascript|vbscript|data):/i', $plain) === 1 ? '' : $href;
     }
 
     private function isSafeCardHref(string $href): bool

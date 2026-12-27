@@ -9,6 +9,7 @@ use Psr\Http\Message\ServerRequestInterface as Request;
 use Slim\Views\Twig;
 use ValeApp\Application\Mail\MailService;
 use ValeApp\Domain\Mail\ValueObject\MailMessage;
+use ValeApp\Infrastructure\Mail\FileLoggingMailDecorator;
 use ValeApp\Infrastructure\Persistence\DbalSettingsRepository;
 use ValeApp\Infrastructure\Session\SessionManager;
 use ValeApp\Infrastructure\Theme\ColorValueValidator;
@@ -314,6 +315,14 @@ final class MailController
         $page    = max(1, (int) ($params['page'] ?? 1));
         $page    = min($page, max(1, (int) ceil($total / $perPage)));
         $sliced  = array_slice($filtered, ($page - 1) * $perPage, $perPage);
+
+        // The log driver and older entries keep the tokens in the file.
+        if ($request->getAttribute('user_role', $this->session->get('user_role')) !== 'super_admin') {
+            foreach ($sliced as &$entry) {
+                $entry['html_body'] = FileLoggingMailDecorator::withoutTokens((string) $entry['html_body']);
+            }
+            unset($entry);
+        }
 
         return $this->twig->render($response, 'admin/mail/logs.twig', [
             'logs'        => $sliced,

@@ -13,6 +13,7 @@
         "composer/semver": "^3.5",
         "doctrine/dbal": "^4.2",
         "dompdf/dompdf": "^3.0",
+        "masterminds/html5": "^2.0",
         "enshrined/svg-sanitize": "^1.0",
         "horstoeko/zugferd": "^1.0",
         "php-di/php-di": "^7.0",

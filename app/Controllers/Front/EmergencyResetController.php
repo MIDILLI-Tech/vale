@@ -11,6 +11,7 @@ use Slim\Views\Twig;
 use ValeApp\Application\Auth\PasswordPolicy;
 use ValeApp\Domain\Shared\ValueObject\Email;
 use ValeApp\Infrastructure\Auth\PasswordHasher;
+use ValeApp\Infrastructure\Security\ApiTokenGuard;
 use ValeApp\Infrastructure\Security\RateLimiter;
 
 final class EmergencyResetController
@@ -114,6 +115,8 @@ final class EmergencyResetController
             'UPDATE ' . VL_DB_PREFIX . 'users SET session_version = session_version + 1 WHERE id = ?',
             [$user['id']],
         );
+
+        ApiTokenGuard::revokeAll($this->db, (int) $user['id']);
 
         // Outstanding self-service reset links must not survive the emergency reset.
         $this->db->executeStatement(

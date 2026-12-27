@@ -113,6 +113,32 @@ final class LoginUseCaseTest extends TestCase
         self::assertFalse($hasher->verify('anything', $hasher->dummyHash()));
     }
 
+    public function testManyAddressesTogetherGetFewerGuesses(): void
+    {
+        $victim = new User(new Email('victim@example.com'), password_hash('secret123', PASSWORD_BCRYPT, ['cost' => 4]), 'V');
+        $victim->setTwoFactorEnabled(true);
+        $useCase = $this->useCaseFor(['victim@example.com' => $victim]);
+
+        $guess = static function (string $ip, string $password = 'guess') use ($useCase): string {
+            try {
+                $useCase->execute('victim@example.com', $password, false, $ip);
+
+                return '';
+            } catch (ValidationException $e) {
+                return implode(' ', (array) ($e->getErrors()['email'] ?? []));
+            }
+        };
+
+        for ($i = 0; $i < 50; $i++) {
+            self::assertStringContainsString('Invalid', $guess('198.51.100.' . $i));
+        }
+
+        self::assertStringContainsString('Invalid', $guess('203.0.113.9'));
+        self::assertStringContainsString('Invalid', $guess('203.0.113.9'));
+        self::assertStringContainsString('Too many', $guess('203.0.113.9'));
+        self::assertSame('', $guess('192.0.2.1', 'secret123'), 'The owner is not locked out.');
+    }
+
     /** @param array<string, User> $accounts */
     private function useCaseFor(array $accounts): LoginUseCase
     {

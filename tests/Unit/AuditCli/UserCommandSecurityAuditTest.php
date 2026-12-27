@@ -51,6 +51,8 @@ final class UserCommandSecurityAuditTest extends TestCase
         $db->executeStatement("CREATE TABLE {$p}roles (id INTEGER PRIMARY KEY, slug TEXT)");
         $db->executeStatement("CREATE TABLE {$p}user_roles (user_id INTEGER, role_id INTEGER, created_at TEXT)");
         $db->executeStatement("CREATE TABLE {$p}password_resets (id INTEGER PRIMARY KEY, user_id INTEGER, token TEXT, expires_at TEXT)");
+        $db->executeStatement("CREATE TABLE {$p}api_tokens (id INTEGER PRIMARY KEY, user_id INTEGER)");
+        $db->insert("{$p}api_tokens", ['user_id' => 7]);
         $db->executeStatement("CREATE TABLE {$p}comments (id INTEGER PRIMARY KEY, user_id INTEGER, author_name TEXT, author_ip TEXT, author_url TEXT)");
         $db->executeStatement("CREATE TABLE {$p}newsletter_subscribers (id INTEGER PRIMARY KEY, user_id INTEGER, email TEXT, status TEXT)");
         $db->executeStatement("CREATE TABLE {$p}orders (id INTEGER PRIMARY KEY, user_id INTEGER)");

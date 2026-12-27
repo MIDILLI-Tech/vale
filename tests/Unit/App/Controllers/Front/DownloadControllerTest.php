@@ -88,6 +88,26 @@ final class DownloadControllerTest extends TestCase
         }
     }
 
+    public function testDownloadsPauseWhileARefundRequestIsOpen(): void
+    {
+        foreach (['refund_requested' => 403, 'completed' => 302] as $orderStatus => $expected) {
+            $downloads = $this->createStub(DownloadRepositoryInterface::class);
+            $downloads->method('findGrantByToken')->willReturn(
+                ['order_status' => $orderStatus] + $this->grant(str_repeat('a', 64), self::PUBLIC_FILE_URL, false),
+            );
+            $twig = $this->createStub(Twig::class);
+            $twig->method('render')->willReturnArgument(0);
+
+            $response = (new DownloadController($downloads, $this->createStub(MediaRepositoryInterface::class), $twig))->serve(
+                $this->createStub(ServerRequestInterface::class),
+                new Response(),
+                ['token' => str_repeat('a', 64)],
+            );
+
+            self::assertSame($expected, $response->getStatusCode(), $orderStatus);
+        }
+    }
+
     private static function redirectingFetcher(string $location): SafeRemoteFetcher
     {
         return new SafeRemoteFetcher(static fn (string $url): array => [

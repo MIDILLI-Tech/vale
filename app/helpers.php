@@ -161,21 +161,33 @@ if (!function_exists('vl_is_trusted_proxy')) {
     }
 }
 
+if (!function_exists('vl_behind_cloudflare')) {
+    /**
+     * Whether the CF-* headers of this request can be believed: the operator
+     * confirmed Cloudflare and the request came in through a trusted proxy.
+     */
+    function vl_behind_cloudflare(ServerRequestInterface $request): bool
+    {
+        return filter_var(env('TRUST_CLOUDFLARE', false), FILTER_VALIDATE_BOOL)
+            && vl_is_trusted_proxy($request->getServerParams()['REMOTE_ADDR'] ?? '127.0.0.1');
+    }
+}
+
 if (!function_exists('vl_client_ip')) {
     /**
      * Resolve the real client IP for rate limiting and logging.
      *
      * Uses proxy headers ONLY when REMOTE_ADDR matches TRUSTED_PROXIES — an
      * untrusted connection must not let clients spoof their way past limits.
-     * Prefers CF-Connecting-IP (set by Cloudflare, not client-spoofable
-     * behind Cloudflare) over X-Forwarded-For.
+     * CF-Connecting-IP is only read with TRUST_CLOUDFLARE=1: any other proxy
+     * passes that header on unchanged, so clients could choose their address.
      */
     function vl_client_ip(ServerRequestInterface $request): string
     {
         $remoteAddr = $request->getServerParams()['REMOTE_ADDR'] ?? '127.0.0.1';
 
         if (vl_is_trusted_proxy($remoteAddr)) {
-            $connectingIp = trim($request->getHeaderLine('CF-Connecting-IP'));
+            $connectingIp = vl_behind_cloudflare($request) ? trim($request->getHeaderLine('CF-Connecting-IP')) : '';
             if ($connectingIp !== '' && filter_var($connectingIp, FILTER_VALIDATE_IP)) {
                 return $connectingIp;
             }

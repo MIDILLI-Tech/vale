@@ -6,6 +6,8 @@ namespace ValeApp\Application\Maintenance;
 
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\ParameterType;
+use Doctrine\DBAL\Platforms\SQLitePlatform;
+use Doctrine\DBAL\Schema\Column;
 use ValeApp\Domain\Shared\Repository\SettingsRepositoryInterface;
 
 final class ExportImportService
@@ -407,7 +409,8 @@ final class ExportImportService
 
     /**
      * @param array<string, mixed> $importData
-     * @param array<string, mixed> $options ['include_secrets' => bool, 'rewrite_urls' => bool]
+     * @param array<string, mixed> $options ['include_secrets' => bool, 'rewrite_urls' => bool,
+     *                                      'assignable_roles' => string[]|null (null: every role)]
      * @return array<string, mixed>
      */
     public function import(array $importData, bool $dryRun = false, array $options = []): array
@@ -461,6 +464,8 @@ final class ExportImportService
                         $dryRun,
                         $includeSecrets
                     );
+                } elseif ($type === 'users') {
+                    $typeResults = $this->importUsers($data[$type], $dryRun, $options['assignable_roles'] ?? null);
                 } else {
                     $typeResults = $this->$method($data[$type], $dryRun);
                 }
@@ -529,11 +534,13 @@ final class ExportImportService
         return ['imported' => $imported, 'skipped' => $skipped];
     }
 
-    private function importUsers(array $users, bool $dryRun = false): array
+    /** @param string[]|null $assignableRoles null: every role */
+    private function importUsers(array $users, bool $dryRun = false, ?array $assignableRoles = null): array
     {
         $imported     = 0;
         $skipped      = 0;
         $errors       = [];
+        $warnings     = [];
         $roleIdBySlug = $this->roleIdMap();
         foreach ($users as $user) {
             $oldId     = (int) ($user['id'] ?? 0);
@@ -554,6 +561,11 @@ final class ExportImportService
                 $userId = (int) $existing;
                 $skipped++;
             } else {
+                $refused = $assignableRoles === null ? [] : array_diff((array) $roleSlugs, $assignableRoles);
+                if ($refused !== []) {
+                    $roleSlugs  = array_values(array_diff((array) $roleSlugs, $refused)) ?: ['subscriber'];
+                    $warnings[] = 'User ' . $user['email'] . ': role not imported, because you may not assign it (' . implode(', ', array_map('strval', $refused)) . ').';
+                }
                 if (!$dryRun) {
                     try {
                         $this->insertFiltered('users', $user);
@@ -582,7 +594,7 @@ final class ExportImportService
             }
             $this->idMapping['users'][$oldId] = $userId;
         }
-        return ['imported' => $imported, 'skipped' => $skipped, 'errors' => $errors];
+        return ['imported' => $imported, 'skipped' => $skipped, 'errors' => $errors, 'warnings' => $warnings];
     }
 
     /**
@@ -1825,6 +1837,20 @@ final class ExportImportService
         $this->db->update(VL_DB_PREFIX . $table, $this->filterToColumns($table, $data), $criteria);
     }
 
+    /** @return string[] lower-case names */
+    private function columnNames(string $table): array
+    {
+        // DBAL cannot read the type names Phinx gives SQLite columns ("json_text").
+        if ($this->db->getDatabasePlatform() instanceof SQLitePlatform) {
+            return array_map('strtolower', $this->db->fetchFirstColumn('SELECT name FROM pragma_table_info(?)', [$table]));
+        }
+
+        return array_map(
+            static fn (Column $column): string => strtolower($column->getName()),
+            array_values($this->db->createSchemaManager()->listTableColumns($table)),
+        );
+    }
+
     /**
      * Drop keys that do not exist as columns (cross-version exports).
      *
@@ -1835,12 +1861,7 @@ final class ExportImportService
     {
         if (!isset($this->columnCache[$table])) {
             try {
-                $columns = $this->db->createSchemaManager()->listTableColumns(VL_DB_PREFIX . $table);
-                $names   = [];
-                foreach ($columns as $column) {
-                    $names[strtolower($column->getName())] = true;
-                }
-                $this->columnCache[$table] = $names;
+                $this->columnCache[$table] = array_fill_keys($this->columnNames(VL_DB_PREFIX . $table), true);
             } catch (\Exception) {
                 return $row;
             }

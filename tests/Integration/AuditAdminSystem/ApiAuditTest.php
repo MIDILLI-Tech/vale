@@ -81,6 +81,14 @@ final class ApiAuditTest extends TestCase
             'is_active' => 1,
         ]);
         $userId = (int) $this->db->lastInsertId();
+        if ($this->db->fetchOne('SELECT id FROM ' . VL_DB_PREFIX . "roles WHERE slug = 'super_admin'") === false) {
+            $this->db->insert(VL_DB_PREFIX . 'roles', ['slug' => 'super_admin', 'name' => 'Super Admin', 'created_at' => date('Y-m-d H:i:s')]);
+        }
+        $this->db->executeStatement(
+            'INSERT INTO ' . VL_DB_PREFIX . 'user_roles (user_id, role_id, created_at) SELECT ?, id, CURRENT_TIMESTAMP FROM '
+            . VL_DB_PREFIX . "roles WHERE slug = 'super_admin'",
+            [$userId],
+        );
 
         $this->db->insert(VL_DB_PREFIX . 'api_tokens', [
             'user_id'   => $userId,

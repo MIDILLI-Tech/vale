@@ -35,6 +35,13 @@ final class MediaController
     ) {
     }
 
+    /** Overwriting destroys the old file, so it needs the same right as deleting it. */
+    private function mayReplaceForeignMedia(Request $request): bool
+    {
+        return $request->getAttribute('user_role', $this->session->get('user_role', 'subscriber')) === 'super_admin'
+            || in_array('media.delete', (array) $request->getAttribute('user_permissions', $this->session->get('user_permissions', [])), true);
+    }
+
     private const MEDIA_SEARCH_NAMESPACE = 'media_search';
     private const MEDIA_SEARCH_TTL       = 120;
 
@@ -191,7 +198,7 @@ final class MediaController
         if ($fileArrays !== []) {
             try {
                 $conflictMode     = $request->getParsedBody()['conflict_mode'] ?? null;
-                $result           = $this->uploadMedia->executeBatch($fileArrays, $userId, $conflictMode);
+                $result           = $this->uploadMedia->executeBatch($fileArrays, $userId, $conflictMode, $this->mayReplaceForeignMedia($request));
                 $uploadedCount    = count($result['uploaded']);
                 $skippedCount     = count($result['skipped'] ?? []);
                 $overwrittenCount = count($result['overwritten'] ?? []);
@@ -436,7 +443,7 @@ final class MediaController
 
         try {
             $conflictMode = $request->getParsedBody()['conflict_mode'] ?? null;
-            $result       = $this->uploadMedia->executeBatch($fileArrays, $userId, $conflictMode);
+            $result       = $this->uploadMedia->executeBatch($fileArrays, $userId, $conflictMode, $this->mayReplaceForeignMedia($request));
             if ($result['uploaded'] !== [] || ($result['overwritten'] ?? []) !== []) {
                 $this->searchCache->bump(self::MEDIA_SEARCH_NAMESPACE);
             }

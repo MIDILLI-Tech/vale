@@ -2102,6 +2102,36 @@ final class SettingsController
             ->withStatus(200);
     }
 
+    /**
+     * The same rule as on the user screen: nobody hands out more than they hold.
+     *
+     * @return string[]|null null: every role
+     */
+    private function assignableRoles(Request $request): ?array
+    {
+        $current = (string) $request->getAttribute('user_role', $this->session->get('user_role', 'subscriber'));
+        if ($current === 'super_admin') {
+            return null;
+        }
+
+        $held  = (array) $request->getAttribute('user_permissions', $this->session->get('user_permissions', []));
+        $slugs = [];
+        foreach ($this->roles->findAllPermissions() as $permission) {
+            $slugs[(int) $permission->getId()] = $permission->getSlug();
+        }
+
+        $assignable = [];
+        foreach ($this->roles->findAll() as $role) {
+            $needed = array_map(static fn (int $id): string => $slugs[$id] ?? '', array_map('intval', $role->getPermissionIds()));
+            $slug   = (string) $role->getSlug();
+            if ($slug !== 'super_admin' && ($slug !== 'admin' || $current === 'admin') && ($slug === $current || array_diff($needed, $held) === [])) {
+                $assignable[] = $slug;
+            }
+        }
+
+        return $assignable;
+    }
+
     public function importSiteData(Request $request, Response $response): Response
     {
         $files = $request->getUploadedFiles();
@@ -2158,7 +2188,8 @@ final class SettingsController
         $body     = (array) $request->getParsedBody();
         $dryRun   = !empty($body['dry_run']);
         $results  = $this->exportImportService->import($data, $dryRun, [
-            'include_secrets' => !empty($body['include_secrets']),
+            'include_secrets'  => !empty($body['include_secrets']),
+            'assignable_roles' => $this->assignableRoles($request),
         ]);
 
         if ($results['success']) {

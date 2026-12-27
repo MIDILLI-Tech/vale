@@ -124,8 +124,13 @@ final class B2bCheckoutService
         return true;
     }
 
-    public function reverseChargeApplies(?VatValidation $validation, string $customerCountry): bool
-    {
+    /** @param string|null $deliveryCountry destination of physical goods, null for digital orders */
+    public function reverseChargeApplies(
+        ?VatValidation $validation,
+        string $customerCountry,
+        ?VatNumber $vatNumber = null,
+        ?string $deliveryCountry = null,
+    ): bool {
         if ($validation === null) {
             return false;
         }
@@ -134,6 +139,8 @@ final class B2bCheckoutService
             $validation,
             (string) ($this->settings->get('shop_country', '') ?? ''),
             $customerCountry,
+            $vatNumber?->country(),
+            $deliveryCountry,
         );
     }
 

@@ -46,6 +46,9 @@ final class AuthControllerAuditTest extends TestCase
 
     protected function setUp(): void
     {
+        // site_url() reads the last repository another test has built.
+        (new \ReflectionClass(DbalSettingsRepository::class))->setStaticPropertyValue('instance', null);
+
         $this->sessionData  = [];
         $this->mailContexts = [];
         $this->renders      = [];

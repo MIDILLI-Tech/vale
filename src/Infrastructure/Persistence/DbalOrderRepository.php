@@ -286,7 +286,7 @@ final class DbalOrderRepository implements OrderRepositoryInterface, OrderPaymen
         $now      = (new \DateTimeImmutable())->format('Y-m-d H:i:s');
         $affected = $this->db->executeStatement(
             'UPDATE ' . VL_DB_PREFIX . 'orders SET status = ?, transaction_id = ?, paid_at = ?, updated_at = ?'
-            . ' WHERE id = ? AND status IN (?)',
+            . " WHERE id = ? AND status IN (?) AND (status <> 'on-hold' OR paid_at IS NULL)",
             [$newStatus, $transactionId !== '' ? $transactionId : null, $now, $now, $orderId, $payableStatuses],
             [
                 ParameterType::STRING,
@@ -310,6 +310,14 @@ final class DbalOrderRepository implements OrderRepositoryInterface, OrderPaymen
         );
 
         return $affected > 0;
+    }
+
+    public function claimStatus(int $orderId, string $from, string $to): bool
+    {
+        return $this->db->executeStatement(
+            'UPDATE ' . VL_DB_PREFIX . 'orders SET status = ?, updated_at = ? WHERE id = ? AND status = ?',
+            [$to, (new \DateTimeImmutable())->format('Y-m-d H:i:s'), $orderId, $from],
+        ) > 0;
     }
 
     /** LIKE pattern (escape character "!") matching the billing JSON of one email address. */

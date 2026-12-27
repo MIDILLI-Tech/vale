@@ -7,6 +7,7 @@ import { Node, mergeAttributes } from '@tiptap/core';
 
 import { makeDuplicateButton } from '../ui/duplicate.js';
 import { subtitleTracksFromHtml } from '../converters.js';
+import { withoutScripts } from '../escape.js';
 import { openVideoSettings } from '../settings/video-settings.js';
 
 const VideoEmbed = Node.create({
@@ -159,7 +160,7 @@ const VideoEmbed = Node.create({
 // Display-only: wrap a bare <iframe>/<video> in the 16:9 box so inline
 // height:100% styles cannot blow up the editor canvas. Storage untouched.
 function constrainVideoHtml(html) {
-  html = html || '';
+  html = withoutScripts(html);
   if (html && !html.includes('vl-video-embed') && /<(iframe|video)[\s>]/i.test(html)) {
     return `<div class="vl-video-embed" style="position:relative;padding-bottom:56.25%;height:0;overflow:hidden;max-width:100%;margin:0">${html}</div>`;
   }

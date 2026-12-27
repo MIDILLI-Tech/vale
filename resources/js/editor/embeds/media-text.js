@@ -8,6 +8,7 @@ import { openLinkDialog } from '../ui/link-dialog.js';
 import { openMediaTextSettings } from '../settings/media-text-settings.js';
 import { makeDuplicateButton } from '../ui/duplicate.js';
 import { setEditingBlock } from '../collaboration.js';
+import { withoutScripts } from '../escape.js';
 
 /**
  * htmlToVideoEmbed() turns every stored player into a data-video-html
@@ -144,7 +145,7 @@ const MediaText = Node.create({
     const textCol = document.createElement('div');
     textCol.setAttribute('data-mt-col', '1');
     textCol.style.cssText = 'flex:1;min-width:0';
-    textCol.innerHTML = node.attrs.content || '';
+    textCol.innerHTML = withoutScripts(node.attrs.content);
 
     wrap.appendChild(imgCol);
     wrap.appendChild(textCol);
@@ -342,7 +343,7 @@ const MediaText = Node.create({
         if (empty && textCol.innerHTML !== '') textCol.innerHTML = '';
       }
 
-      textCol.innerHTML = node.attrs.content || '';
+      textCol.innerHTML = withoutScripts(node.attrs.content);
       syncPlaceholder();
 
       let isEditing = false;
@@ -659,7 +660,7 @@ const MediaText = Node.create({
           if (!isEditing) {
             const newContent = updatedNode.attrs.content || '';
             if (textCol.innerHTML !== newContent) {
-              textCol.innerHTML = newContent;
+              textCol.innerHTML = withoutScripts(newContent);
               syncPlaceholder();
             }
           }

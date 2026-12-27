@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace ValeApp\App\Middleware;
 
+use Doctrine\DBAL\Connection;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Server\MiddlewareInterface;
@@ -21,13 +22,46 @@ final class TwoFactorForcedMiddleware implements MiddlewareInterface
     public function __construct(
         private readonly SessionManager $session,
         private readonly DbalSettingsRepository $settings,
+        private readonly Connection $db,
     ) {
+    }
+
+    /**
+     * The login marks the session, but sessions opened before the setting was
+     * switched on (remember-me lasts for weeks) have to follow it as well.
+     */
+    private function setupIsPending(): bool
+    {
+        if ($this->session->get('two_factor_pending') === true) {
+            return true;
+        }
+
+        $userId = (int) $this->session->get('user_id', 0);
+        if ($userId <= 0
+            || $this->session->get('two_factor_checked') === $userId
+            || $this->settings->get('two_factor_forced_global', '0') !== '1'
+        ) {
+            return false;
+        }
+
+        $enabled = (bool) $this->db->fetchOne(
+            'SELECT two_factor_enabled FROM ' . VL_DB_PREFIX . 'users WHERE id = ?',
+            [$userId],
+        );
+        // Switching 2FA off ends every session, so the answer stays valid.
+        if ($enabled) {
+            $this->session->set('two_factor_checked', $userId);
+        } else {
+            $this->session->set('two_factor_pending', true);
+        }
+
+        return !$enabled;
     }
 
     public function process(ServerRequestInterface $request, RequestHandlerInterface $handler): ResponseInterface
     {
         // Only enforce if the user is logged in but pending 2FA setup.
-        if ($this->session->get('two_factor_pending') !== true) {
+        if (!$this->setupIsPending()) {
             return $handler->handle($request);
         }
 

@@ -24,6 +24,7 @@ use ValeApp\Infrastructure\Payment\Money;
 use ValeApp\Infrastructure\Payment\PaymentConfirmation;
 use ValeApp\Infrastructure\Payment\PaymentSettlement;
 use ValeApp\Infrastructure\Payment\PayPalGateway;
+use ValeApp\Infrastructure\Persistence\CouponHoldStore;
 
 /**
  * Stripe, PayPal & Mollie webhook endpoints.
@@ -231,6 +232,9 @@ final class WebhookController
             if ($plan === null || $subscriber === null) {
                 return;
             }
+
+            $grantedTrial = $metadata['trial_days'] ?? null;
+            $plan         = SubscriptionService::withTrialDays($plan, is_numeric($grantedTrial) ? (int) $grantedTrial : null);
 
             $hasTrial    = $plan->getTrialDays() > 0 && $plan->getInterval() !== 'one_time';
             $trialEndsAt = $hasTrial
@@ -543,6 +547,7 @@ final class WebhookController
         if ($cEntity !== null && !$this->coupons->incrementUsesIfAvailable((int) $cEntity->getId())) {
             error_log('[Webhook] Coupon usage limit reached during stamping: ' . $couponCode);
         }
+        (new CouponHoldStore($this->db))->release($couponCode, (int) ($metadata['user_id'] ?? 0));
     }
 
     /** @param array<string, mixed> $data */

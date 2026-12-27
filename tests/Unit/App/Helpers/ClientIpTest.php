@@ -73,13 +73,21 @@ final class ClientIpTest extends TestCase
     public function testClientIpParsesHeadersFromTrustedConnection(): void
     {
         $_ENV['TRUSTED_PROXIES'] = '10.0.0.0/8';
+        unset($_ENV['TRUST_CLOUDFLARE'], $_SERVER['TRUST_CLOUDFLARE']);
 
         $request1 = $this->createStubRequest('10.0.0.1', [
             'CF-Connecting-IP' => '198.51.100.10',
             'X-Forwarded-For'  => '198.51.100.20',
         ]);
-        // Prefers CF-Connecting-IP
+        // Any other proxy passes the client's own CF-Connecting-IP on unchanged.
+        self::assertSame('198.51.100.20', vl_client_ip($request1));
+
+        $_ENV['TRUST_CLOUDFLARE'] = '1';
         self::assertSame('198.51.100.10', vl_client_ip($request1));
+
+        $_ENV['TRUSTED_PROXIES'] = '172.16.0.0/12';
+        self::assertSame('10.0.0.1', vl_client_ip($request1), 'The variable alone must not open the header to everybody.');
+        $_ENV['TRUSTED_PROXIES'] = '10.0.0.0/8';
 
         $request2 = $this->createStubRequest('10.0.0.1', [
             'X-Forwarded-For' => '198.51.100.20, 10.0.0.1',

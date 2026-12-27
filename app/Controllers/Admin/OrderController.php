@@ -27,6 +27,7 @@ use ValeApp\Domain\Shop\Entity\Order;
 use ValeApp\Domain\Shop\Entity\OrderLog;
 use ValeApp\Domain\Shop\Entity\Product;
 use ValeApp\Domain\Shop\OrderStatus;
+use ValeApp\Domain\Shop\Port\OrderPaymentClaimInterface;
 use ValeApp\Domain\Shop\Repository\CountryTaxRateRepositoryInterface;
 use ValeApp\Domain\Shop\Repository\CouponRepositoryInterface;
 use ValeApp\Domain\Shop\Repository\DownloadRepositoryInterface;
@@ -500,13 +501,20 @@ final class OrderController
             return $response->withHeader('Location', admin_url('/orders/' . $args['id']))->withStatus(302);
         }
 
-        $newStatus     = 'cancelled';
         $paymentMethod = (string) ($order->getPaymentMethod() ?? '');
-        if (in_array($paymentMethod, $this->registeredGatewayNames(), true)) {
+        $viaGateway    = in_array($paymentMethod, $this->registeredGatewayNames(), true);
+        $newStatus     = $viaGateway ? 'refunded' : 'cancelled';
+
+        // Two clicks at the same time must not send two partial refunds.
+        if (!$this->claimRefundRequest($order, $newStatus)) {
+            $this->session->flash('error', $this->translator->get('Order has no pending refund request.'));
+            return $response->withHeader('Location', admin_url('/orders/' . $args['id']))->withStatus(302);
+        }
+
+        if ($viaGateway) {
             try {
                 $refundResult = $this->performGatewayRefund($order, $refundAmount, $adminNote);
                 $refundId     = trim((string) ($refundResult['refund_id'] ?? ''));
-                $newStatus    = 'refunded';
                 if ($refundId !== '') {
                     $this->orderLogs->add(
                         $order->getId(),
@@ -526,6 +534,9 @@ final class OrderController
                     );
                 }
             } catch (\Throwable $e) {
+                if ($this->orders instanceof OrderPaymentClaimInterface) {
+                    $this->orders->claimStatus((int) $order->getId(), $newStatus, 'refund_requested');
+                }
                 $this->session->flash('error', $this->translator->get(':gateway refund failed: :message', [':gateway' => ucfirst($paymentMethod), ':message' => htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8')]));
                 return $response->withHeader('Location', admin_url('/orders/' . $args['id']))->withStatus(302);
             }
@@ -585,6 +596,12 @@ final class OrderController
         return $response->withHeader('Location', admin_url('/orders/' . $args['id']))->withStatus(302);
     }
 
+    private function claimRefundRequest(Order $order, string $newStatus): bool
+    {
+        return !$this->orders instanceof OrderPaymentClaimInterface
+            || $this->orders->claimStatus((int) $order->getId(), 'refund_requested', $newStatus);
+    }
+
     /** POST /admin/orders/{id}/refund/reject */
     public function rejectRefundRequest(Request $request, Response $response, array $args): Response
     {
@@ -602,6 +619,11 @@ final class OrderController
         $reason = trim((string) ($body['reject_reason'] ?? ''));
         if ($reason === '') {
             $this->session->flash('error', $this->translator->get('Please provide a rejection reason.'));
+            return $response->withHeader('Location', admin_url('/orders/' . $args['id']))->withStatus(302);
+        }
+
+        if (!$this->claimRefundRequest($order, 'refund_rejected')) {
+            $this->session->flash('error', $this->translator->get('Order has no pending refund request.'));
             return $response->withHeader('Location', admin_url('/orders/' . $args['id']))->withStatus(302);
         }
 

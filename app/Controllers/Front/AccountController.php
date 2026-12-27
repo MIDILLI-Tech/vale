@@ -296,8 +296,8 @@ final class AccountController
 
         $body   = (array) $request->getParsedBody();
         // Never take the secret from the form: only the one shown on the setup
-        // page is known to belong to this account.
-        $secret = (string) $user->getTwoFactorSecret();
+        // page of this session is known to belong to this account.
+        $secret = (string) $this->session->get(self::TWO_FACTOR_SETUP_SECRET, '');
         $code   = trim($this->stringInput($body, 'code'));
 
         if ($user->isTwoFactorEnabled()) {
@@ -319,8 +319,9 @@ final class AccountController
             return $response->withHeader('Location', site_url($this->accountPrefix() . '/two-factor/setup'))->withStatus(302);
         }
 
-        $slice = $this->twoFactorService->verifyCodeSlice($secret, $code);
+        $slice = $secret !== '' ? $this->twoFactorService->verifyCodeSlice($secret, $code) : null;
         if ($slice !== null) {
+            $this->session->remove(self::TWO_FACTOR_SETUP_SECRET);
             $codes = $this->twoFactorService->generateRecoveryCodes();
             $user->setTwoFactorSecret($secret);
             $user->setTwoFactorEnabled(true);
@@ -433,13 +434,13 @@ final class AccountController
             return $response->withHeader('Location', site_url($this->accountPrefix() . '/profile'))->withStatus(302);
         }
 
-        // Use existing secret if available (e.g. provisioned by admin or from previous failed attempt)
-        // If not, generate and SAVE it immediately so it remains stable during setup.
-        $secret = $user->getTwoFactorSecret();
-        if (!$secret) {
+        // Stable while this session sets it up, but never shared with another one:
+        // a secret stored with the account could have been read by somebody who
+        // was logged in earlier, and would stay valid after the owner enables it.
+        $secret = (string) $this->session->get(self::TWO_FACTOR_SETUP_SECRET, '');
+        if ($secret === '') {
             $secret = $this->twoFactorService->generateSecret();
-            $user->setTwoFactorSecret($secret);
-            $this->users->save($user);
+            $this->session->set(self::TWO_FACTOR_SETUP_SECRET, $secret);
         }
 
         $data = [
@@ -578,14 +579,12 @@ final class AccountController
 
             $previousEmail = (string) $user->getEmail();
             $user->setEmail($emailVo);
-            // Login refuses unverified addresses, so without a verification mail
-            // the owner would be locked out for good.
-            if ($this->settings->get('registration_verify_email', '1') === '1') {
-                $user->setEmailVerifiedAt(null);
-                $user->setVerificationToken(bin2hex(random_bytes(32)));
-                $user->setVerificationTokenExpiresAt(new \DateTimeImmutable('+24 hours'));
-                $emailChanged = true;
-            }
+            // Also with the verification at sign-up switched off: a typed address
+            // proves nothing, and data stored under it may belong to somebody else.
+            $user->setEmailVerifiedAt(null);
+            $user->setVerificationToken(bin2hex(random_bytes(32)));
+            $user->setVerificationTokenExpiresAt(new \DateTimeImmutable('+24 hours'));
+            $emailChanged = true;
             // Reset links already sent to the previous address must die with it.
             $this->db->delete(VL_DB_PREFIX . 'password_resets', ['user_id' => $user->getId()]);
 
@@ -609,7 +608,7 @@ final class AccountController
                 }
             }
 
-            if ($this->settings->get('registration_verify_email', '1') === '1' && $this->mailer !== null) {
+            if ($this->mailer !== null) {
                 try {
                     $verifyUrl = $this->verifyEmailUrl((string) $user->getVerificationToken(), $user->getLocale());
                     $this->mailer->sendTemplate(
@@ -931,6 +930,9 @@ final class AccountController
     {
         $userId = $user->getId();
         $email  = (string) $user->getEmail();
+        // Records found by address only: an unconfirmed address may be typed in
+        // by anybody, so those records are left out until it is confirmed.
+        $ownEmail = $user->getEmailVerifiedAt() !== null ? $email : null;
 
         $data = [
             'profile' => [
@@ -1006,20 +1008,20 @@ final class AccountController
         // Comments
         $commentRows = $this->db->fetchAllAssociative(
             'SELECT body, entity_type, entity_id, status, created_at FROM ' . VL_DB_PREFIX . 'comments WHERE user_id = ? OR LOWER(author_email) = LOWER(?)',
-            [$userId, $email]
+            [$userId, $ownEmail]
         );
         foreach ($commentRows as $cr) {
             $data['comments'][] = $cr;
         }
 
         // Form submissions (the email field or the stored answers may hold it)
-        $formRows = $this->db->fetchAllAssociative(
+        $formRows = $ownEmail === null ? [] : $this->db->fetchAllAssociative(
             'SELECT fs.id, fs.form_id, f.name AS form_name, fs.data, fs.submitter_email, fs.created_at'
             . ' FROM ' . VL_DB_PREFIX . 'form_submissions fs'
             . ' LEFT JOIN ' . VL_DB_PREFIX . 'forms f ON f.id = fs.form_id'
             . ' WHERE LOWER(fs.submitter_email) = LOWER(?) OR LOWER(fs.data) LIKE LOWER(?)'
             . ' ORDER BY fs.id DESC',
-            [$email, '%' . $email . '%'],
+            [$ownEmail, '%' . $ownEmail . '%'],
         );
         foreach ($formRows as $formRow) {
             $decoded = json_decode((string) ($formRow['data'] ?? ''), true);
@@ -1056,7 +1058,7 @@ final class AccountController
             . ' WHERE LOWER(customer_email) = LOWER(?)'
             . ' OR order_id IN (SELECT id FROM ' . VL_DB_PREFIX . 'orders WHERE user_id = ?)'
             . ' ORDER BY id DESC',
-            [$email, $userId],
+            [$ownEmail, $userId],
         );
         foreach ($withdrawalRows as $withdrawalRow) {
             $decoded = json_decode((string) ($withdrawalRow['items'] ?? ''), true);
@@ -1068,7 +1070,9 @@ final class AccountController
 
         // Newsletter
         if ($this->subscribers) {
-            $subscriber = $this->subscribers->findByEmail($email);
+            $subscriber = $ownEmail !== null
+                ? $this->subscribers->findByEmail($ownEmail)
+                : $this->subscribers->findByUserId((int) $userId);
             if ($subscriber) {
                 $data['newsletter'] = [
                     'status'     => $subscriber->getStatus(),
@@ -1133,7 +1137,7 @@ final class AccountController
             // A sign-up made before the account existed carries only the address.
             $subscriptions = [
                 $this->subscribers->findByUserId($userId),
-                $this->subscribers->findByEmail((string) $user->getEmail()),
+                $user->getEmailVerifiedAt() !== null ? $this->subscribers->findByEmail((string) $user->getEmail()) : null,
             ];
             foreach (array_filter($subscriptions) as $subscriber) {
                 $subscriber->setStatus('unsubscribed');
@@ -1321,6 +1325,8 @@ final class AccountController
      * Free-text PII stored on the user profile billing/shipping JSON that is
      * encrypted at rest. Plaintext: city, state, postcode, country.
      */
+    private const TWO_FACTOR_SETUP_SECRET = 'two_factor_setup_secret';
+
     private const USER_ADDRESS_ENCRYPTED_FIELDS = ['first_name', 'last_name', 'phone', 'company', 'address_1', 'address_2'];
 
     /**

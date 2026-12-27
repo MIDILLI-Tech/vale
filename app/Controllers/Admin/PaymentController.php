@@ -356,6 +356,15 @@ final class PaymentController
      *
      * @param array<string, mixed> $body
      */
+    private function isCheckoutComHost(string $baseUrl, bool $sandbox): bool
+    {
+        $host    = strtolower((string) parse_url($baseUrl, PHP_URL_HOST));
+        $default = strtolower((string) parse_url(PaymentApiUrls::fromFile()->checkoutComBase($sandbox), PHP_URL_HOST));
+
+        return strtolower((string) parse_url($baseUrl, PHP_URL_SCHEME)) === 'https'
+            && ($host === $default || str_ends_with($host, '.checkout.com'));
+    }
+
     private function persistProvider(string $provider, array $body, bool $partial = false): void
     {
         if ($provider === 'stripe') {
@@ -627,7 +636,11 @@ final class PaymentController
             $baseUrl      = $bodyBaseUrl !== '' ? $bodyBaseUrl
                      : ($savedBaseUrl !== '' ? $savedBaseUrl
                      : PaymentApiUrls::fromFile()->checkoutComBase($sandboxBool));
-            if ($secretKey) {
+            $usesStoredKey = $bodyKey === '' || $bodyKey === '••••••••';
+            if ($secretKey && $usesStoredKey && !$this->isCheckoutComHost($baseUrl, $sandboxBool)) {
+                // Whoever may run the test must not be able to read the stored key.
+                $errorDetail = 'The saved secret key is only sent to checkout.com. Enter the key again to test another address.';
+            } elseif ($secretKey) {
                 $http = HttpTransport::request(
                     'GET',
                     rtrim($baseUrl, '/') . '/workflows',

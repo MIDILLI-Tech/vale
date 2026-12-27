@@ -26,8 +26,8 @@ final class UploadMediaUseCase
      * @param array[] $files
      * @return array{uploaded: Media[], errors: array{file: string, error: string}[]}
      */
-    public function executeBatch(array $files, int $userId, ?string $conflictMode = null): array
+    public function executeBatch(array $files, int $userId, ?string $conflictMode = null, bool $mayReplaceForeign = true): array
     {
-        return $this->uploadService->uploadBatch($files, $userId, $conflictMode);
+        return $this->uploadService->uploadBatch($files, $userId, $conflictMode, $mayReplaceForeign);
     }
 }

@@ -43,6 +43,7 @@ Run checks with the shell tool. Collect results as a table: `Check | Status | Fi
 | System health | `php vale doctor` | no FAIL lines | follow doctor's own hints |
 | APP_KEY | inspect `.env` for non-empty `APP_KEY` | set | `php vale key:generate` |
 | ENCRYPT_PII | inspect `.env` for `ENCRYPT_PII` | present (`true`/`false`) with a comment | add `ENCRYPT_PII=false` (opt-in address encryption) to `.env`; see `developer/security` docs |
+| TRUST_CLOUDFLARE | inspect `.env` for `TRUST_CLOUDFLARE` | absent or `0`, unless every request comes through Cloudflare **and** `TRUSTED_PROXIES` is set | set `TRUST_CLOUDFLARE=1` only for that setup |
 | DB connectivity | covered by `php vale doctor` | DB section OK | fix `DB_*` vars in `.env` |
 | Pending migrations | `php vale migrate --dry-run` | no pending, or user approves running them | confirm, then `php vale migrate` |
 | Built assets exist | `Test-Path public\assets\build\app.css` | exists | see Goal 2 |

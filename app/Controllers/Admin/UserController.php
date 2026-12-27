@@ -26,6 +26,7 @@ use ValeApp\Infrastructure\Cache\PageCache;
 use ValeApp\Infrastructure\Media\AvatarStorage;
 use ValeApp\Infrastructure\Persistence\DbalSettingsRepository;
 use ValeApp\Infrastructure\Persistence\UserContentTransfer;
+use ValeApp\Infrastructure\Security\ApiTokenGuard;
 use ValeApp\Infrastructure\Session\SessionManager;
 use ValeApp\Infrastructure\Translation\Translator;
 
@@ -247,11 +248,16 @@ final class UserController
         $newPassword = is_string($body['password'] ?? null) ? $body['password'] : '';
 
         // Whoever controls the password, the address or the second factor
-        // controls the account and every permission it holds.
+        // controls the account and every permission it holds. Locking somebody
+        // out or taking their role away needs the same standing.
+        $isSelf       = (int) $user->getId() === (int) $request->getAttribute('user_id');
+        $changesRole  = is_string($body['role'] ?? null) && !in_array($body['role'], $user->getRoles(), true);
         $changesLogin = $newPassword                          !== ''
             || strcasecmp($email, (string) $user->getEmail()) !== 0
             || !empty($body['disable_2fa'])
-            || !empty($body['regenerate_2fa_codes']);
+            || !empty($body['regenerate_2fa_codes'])
+            || $changesRole
+            || (!$isSelf && $user->isActive() === empty($body['is_active']));
         if ($changesLogin && !$this->mayControlAccount($user, (string) $currentRole)) {
             return $this->denyPrivileged($response);
         }
@@ -307,7 +313,6 @@ final class UserController
         $user->setEmail(new Email($email));
         $wasActive = $user->isActive();
         // Nobody can lock themselves out by unticking their own account.
-        $isSelf = (int) $user->getId() === (int) $request->getAttribute('user_id');
         $user->setIsActive($isSelf || !empty($body['is_active']));
         $user->setLocale($body['locale'] ?? 'en');
 
@@ -372,6 +377,10 @@ final class UserController
         }
 
         $this->users->save($user);
+
+        if ($newPassword !== '' && !$isSelf) {
+            ApiTokenGuard::revokeAll($this->db, (int) $user->getId());
+        }
 
         if ($avatarChanged) {
             // Cached pages embed the previous avatar URL, whose file no longer exists.
@@ -674,6 +683,7 @@ final class UserController
         ], ['id' => $userId]);
 
         $this->db->delete(VL_DB_PREFIX . 'password_resets', ['user_id' => $userId]);
+        ApiTokenGuard::revokeAll($this->db, $userId);
 
         // Kill any active sessions for this user
         $this->db->executeStatement(

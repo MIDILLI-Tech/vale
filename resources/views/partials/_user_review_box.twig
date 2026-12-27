@@ -3,8 +3,8 @@
      x-data='{
        editing: false,
        deleting: false,
-       body: {{ user_comment.body|json_encode|raw }},
-       _orig: {{ user_comment.body|json_encode|raw }},
+       body: {{ user_comment.body|json_encode }},
+       _orig: {{ user_comment.body|json_encode }},
        rating: {{ _u_rating }},
        _orig_rating: {{ _u_rating }},
        hover: 0,

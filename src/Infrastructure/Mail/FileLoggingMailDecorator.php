@@ -34,6 +34,15 @@ final class FileLoggingMailDecorator implements MailInterface
     }
 
     /**
+     * Links to reset a password or to confirm an address carry a long hex token.
+     * Whoever can read the log must not be able to use them.
+     */
+    public static function withoutTokens(string $html): string
+    {
+        return preg_replace('/(?<![0-9a-f])[0-9a-f]{32,}(?![0-9a-f])/i', '[hidden]', $html) ?? '';
+    }
+
+    /**
      * @param MailMessage[] $messages
      */
     public function sendBatch(array $messages): void
@@ -65,7 +74,7 @@ final class FileLoggingMailDecorator implements MailInterface
                 $entry .= "ERROR={$error}\n";
             }
             $entry .= "--- HTML BODY ---\n";
-            $entry .= $message->htmlBody . "\n";
+            $entry .= self::withoutTokens($message->htmlBody) . "\n";
             $entry .= $separator . "\n\n";
 
             @file_put_contents($logFile, $entry, FILE_APPEND | LOCK_EX);

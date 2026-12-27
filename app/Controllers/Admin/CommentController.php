@@ -133,6 +133,10 @@ final class CommentController
         $action  = $body['action'] ?? '';
         $comment = $this->comments->findById($id);
 
+        if ($comment !== null && !$this->mayManage($request, $comment)) {
+            return $response->withStatus(403);
+        }
+
         if ($comment !== null && in_array($action, ['approve', 'spam', 'trash', 'pending'], true)) {
             $wasAlreadyApproved = $comment->isApproved();
             match ($action) {
@@ -158,6 +162,9 @@ final class CommentController
     public function destroy(Request $request, Response $response, array $args): Response
     {
         $comment = $this->comments->findById((int) $args['id']);
+        if ($comment !== null && !$this->mayManage($request, $comment)) {
+            return $response->withStatus(403);
+        }
         $this->comments->delete((int) $args['id']);
         if ($comment !== null) {
             $this->pageCacheInvalidator?->forComment($comment->getEntityType(), (int) $comment->getEntityId());
@@ -188,7 +195,7 @@ final class CommentController
         foreach ($ids as $id) {
             $id      = (int) $id;
             $comment = $this->comments->findById($id);
-            if ($comment === null) {
+            if ($comment === null || !$this->mayManage($request, $comment)) {
                 continue;
             }
 
@@ -225,6 +232,9 @@ final class CommentController
         if ($comment === null) {
             return $response->withStatus(404);
         }
+        if (!$this->mayManage($request, $comment)) {
+            return $response->withStatus(403);
+        }
 
         $entityTitles = $this->buildEntityTitles([$comment]);
         $entityTitle  = $entityTitles[$comment->getEntityType()][$comment->getEntityId()] ?? null;
@@ -240,6 +250,9 @@ final class CommentController
         $comment = $this->comments->findById((int) $args['id']);
         if ($comment === null) {
             return $response->withStatus(404);
+        }
+        if (!$this->mayManage($request, $comment)) {
+            return $response->withStatus(403);
         }
 
         $body = (array) $request->getParsedBody();
@@ -276,6 +289,35 @@ final class CommentController
         }
         $this->session->set('flash_success', $this->translator->get('Comment updated.'));
         return $response->withHeader('Location', admin_url('/comments'))->withStatus(302);
+    }
+
+    /** Comments follow the rights on the entry they were written under. */
+    private function mayManage(Request $request, Comment $comment): bool
+    {
+        if ($request->getAttribute('user_role', $this->session->get('user_role', 'subscriber')) === 'super_admin') {
+            return true;
+        }
+
+        $permissions = (array) $request->getAttribute('user_permissions', $this->session->get('user_permissions', []));
+        if ($comment->getEntityType() === 'product') {
+            return in_array('products.edit', $permissions, true);
+        }
+
+        $entry = $this->db->fetchAssociative(
+            'SELECT author_id, content_type FROM ' . VL_DB_PREFIX . 'posts WHERE id = ?',
+            [(int) $comment->getEntityId()],
+        );
+        if ($entry === false) {
+            return in_array('posts.edit_others', $permissions, true);
+        }
+
+        $isOwn = (int) $entry['author_id'] === (int) $this->session->get('user_id');
+
+        return match ($entry['content_type']) {
+            'post'  => $isOwn || in_array('posts.edit_others', $permissions, true),
+            'page'  => in_array('pages.edit', $permissions, true),
+            default => $isOwn || in_array('cpt.' . $entry['content_type'] . '.edit', $permissions, true),
+        };
     }
 
     /**

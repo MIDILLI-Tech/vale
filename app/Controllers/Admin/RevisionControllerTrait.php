@@ -215,7 +215,7 @@ trait RevisionControllerTrait
         $this->revisions->deleteOldestByPostId($postId, $this->getMaxRevisions());
 
         $post->setTitle($rev->getTitle());
-        $post->setBody($rev->getBody());
+        $post->setBody($this->filteredHtml($request, $rev->getBody(), $post->getBody()));
         $post->setExcerpt($rev->getExcerpt());
         $this->posts->save($post);
         $this->events?->doAction('post.updated', $post);

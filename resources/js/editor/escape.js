@@ -43,7 +43,8 @@ export function withoutScripts(html) {
   body.querySelectorAll('*').forEach((el) => {
     Array.from(el.attributes).forEach(({ name, value }) => {
       const url = value.replace(/[\u0000-\u0020]/g, '');
-      if (/^on/i.test(name) || name === 'srcdoc' || /^(javascript|vbscript):/i.test(url)) el.removeAttribute(name);
+      // The admin runs Alpine, which executes x-*, @event and :binding attributes.
+      if (/^(on|x-|@|:)/i.test(name) || name === 'srcdoc' || /^(javascript|vbscript):/i.test(url)) el.removeAttribute(name);
     });
   });
   return body.innerHTML;

@@ -21,7 +21,8 @@ final class PaymentConfirmation
 
     public static function isPayable(Order $order): bool
     {
-        return in_array($order->getStatus(), self::PAYABLE_STATUSES, true);
+        return in_array($order->getStatus(), self::PAYABLE_STATUSES, true)
+            && !($order->getStatus() === 'on-hold' && $order->getPaidAt() !== null);
     }
 
     /**

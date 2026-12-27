@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace ValeApp\Tests\Unit\AuditAuth;
 
+use Doctrine\DBAL\Connection;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Server\RequestHandlerInterface;
@@ -46,7 +47,7 @@ final class TwoFactorForcedMiddlewareAuditTest extends TestCase
             $request = (new ServerRequestFactory())
                 ->createServerRequest('POST', 'http://example.com/vale/account/two-factor/enable');
 
-            $response = (new TwoFactorForcedMiddleware($session, $settings))->process($request, $handler);
+            $response = (new TwoFactorForcedMiddleware($session, $settings, $this->createStub(Connection::class)))->process($request, $handler);
 
             self::assertSame(200, $response->getStatusCode());
         } finally {

@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "4d71dbfa8e4e49609f582deee492c38f",
+    "content-hash": "9f0254b261a5dbe2f013fe99053feb2d",
     "packages": [
         {
             "name": "cakephp/chronos",

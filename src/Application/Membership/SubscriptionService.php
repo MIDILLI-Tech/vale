@@ -14,6 +14,7 @@ use ValeApp\Domain\Newsletter\Repository\SubscriberRepositoryInterface;
 use ValeApp\Infrastructure\Payment\Money;
 use ValeApp\Infrastructure\Payment\PayPalGateway;
 use ValeApp\Infrastructure\Payment\StripeGateway;
+use ValeApp\Infrastructure\Persistence\CouponHoldStore;
 
 final class SubscriptionService
 {
@@ -229,6 +230,7 @@ final class SubscriptionService
                     . ' WHERE code = ? AND (max_uses IS NULL OR uses_count < max_uses)',
                     [(string) $order['coupon_code']],
                 );
+                (new CouponHoldStore($this->db))->release((string) $order['coupon_code'], (int) $order['user_id']);
             }
 
             $userId = (int) $order['user_id'];
@@ -284,6 +286,38 @@ final class SubscriptionService
         }
 
         return $orderId;
+    }
+
+    /** The plan as this customer can buy it: a trial is granted once per account. */
+    public function planForUser(MembershipPlan $plan, int $userId): MembershipPlan
+    {
+        return $plan->getTrialDays() > 0 && $this->hasUsedTrial($userId) ? self::withTrialDays($plan, 0) : $plan;
+    }
+
+    /** @param int|null $days days agreed at checkout, null when they were not stored */
+    public static function withTrialDays(MembershipPlan $plan, ?int $days): MembershipPlan
+    {
+        if ($days === null || $days === $plan->getTrialDays()) {
+            return $plan;
+        }
+
+        $copy = clone $plan;
+        $copy->setTrialDays($days);
+
+        return $copy;
+    }
+
+    private function hasUsedTrial(int $userId): bool
+    {
+        $prefix = VL_DB_PREFIX;
+
+        return $this->db->fetchOne(
+            "SELECT 1 FROM {$prefix}user_subscriptions WHERE user_id = ? AND trial_ends_at IS NOT NULL LIMIT 1",
+            [$userId],
+        ) !== false || $this->db->fetchOne(
+            "SELECT 1 FROM {$prefix}orders WHERE user_id = ? AND order_type = 'subscription' AND transaction_id LIKE 'trial:%' LIMIT 1",
+            [$userId],
+        ) !== false;
     }
 
     /** Whether a payment with this reference was recorded already. */
@@ -780,9 +814,8 @@ final class SubscriptionService
     /**
      * Switch a running Stripe subscription to another recurring plan.
      *
-     * The change applies immediately; Stripe prorates the unused time of the
-     * current period onto the next invoice, so no separate payment flow is
-     * needed here.
+     * Stripe charges the prorated difference at once and refuses the change when
+     * the payment fails, so the better plan is never handed out unpaid.
      */
     public function changePlan(int $userId, MembershipPlan $newPlan, int $amountCents, string $currency): void
     {
@@ -828,6 +861,7 @@ final class SubscriptionService
             $newPlan->getInterval(),
             $newPlan->getName(),
             $endTrialNow,
+            'always_invoice',
         );
 
         $now  = new \DateTimeImmutable();

@@ -47,7 +47,8 @@ final class DbalDownloadRepository implements DownloadRepositoryInterface, Downl
     public function findGrantByToken(string $token): ?array
     {
         $row = $this->db->fetchAssociative(
-            'SELECT * FROM ' . VL_DB_PREFIX . 'order_downloads' . ' WHERE token = ?',
+            'SELECT d.*, o.status AS order_status FROM ' . VL_DB_PREFIX . 'order_downloads d'
+            . ' LEFT JOIN ' . VL_DB_PREFIX . 'orders o ON o.id = d.order_id WHERE d.token = ?',
             [self::hashToken($token)],
             [ParameterType::STRING],
         );
@@ -67,7 +68,8 @@ final class DbalDownloadRepository implements DownloadRepositoryInterface, Downl
     {
         $affected = $this->db->executeStatement(
             'UPDATE ' . VL_DB_PREFIX . 'order_downloads SET download_count = download_count + 1'
-            . ' WHERE id = ? AND (download_limit <= 0 OR download_count < download_limit)',
+            . ' WHERE id = ? AND revoked = FALSE AND (download_limit <= 0 OR download_count < download_limit)'
+            . ' AND NOT EXISTS (SELECT 1 FROM ' . VL_DB_PREFIX . "orders o WHERE o.id = order_id AND o.status = 'refund_requested')",
             [$grantId],
             [ParameterType::INTEGER],
         );

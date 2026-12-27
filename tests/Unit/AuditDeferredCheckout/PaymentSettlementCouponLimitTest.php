@@ -30,7 +30,7 @@ final class PaymentSettlementCouponLimitTest extends TestCase
         return $order;
     }
 
-    public function testReturnedCouponThatReachedItsLimitIsStillCountedAndMarkerCleared(): void
+    public function testPaidOrderIsHeldWhenItsReturnedCouponHasNoUsesLeft(): void
     {
         $coupon = new Coupon('SAVE10', 'percent', 10.0);
         $coupon->setId(9);
@@ -74,11 +74,12 @@ final class PaymentSettlementCouponLimitTest extends TestCase
             'transaction_id' => 'tx-1',
         ], 'Payment confirmed.');
 
-        self::assertTrue($settled);
-        self::assertSame('completed', $order->getStatus());
-        self::assertSame(1, $unconditional, 'A paid order with a returned coupon must still consume one use.');
-        self::assertSame(1, $resets, 'The returned marker must be cleared once the paid order is counted.');
-        self::assertFalse($order->isCouponReturned());
+        self::assertFalse($settled);
+        self::assertSame('on-hold', $order->getStatus());
+        self::assertNotNull($order->getPaidAt());
+        self::assertSame(0, $unconditional, 'The limit must hold.');
+        self::assertSame(0, $resets, 'No use was taken, so the coupon stays returned.');
+        self::assertTrue($order->isCouponReturned());
         self::assertContains('coupon_limit_exceeded', array_column($logs, 0));
     }
 

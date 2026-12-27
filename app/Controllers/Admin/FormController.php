@@ -517,6 +517,12 @@ final class FormController
             'success_message' => $form->getSuccessMessage(),
             'enabled'         => $form->isEnabled(),
         ];
+        // The route is open to authors for the block editor.
+        if ($request->getAttribute('user_role', $this->session->get('user_role', 'subscriber')) !== 'super_admin'
+            && !in_array('forms.manage', (array) $request->getAttribute('user_permissions', $this->session->get('user_permissions', [])), true)
+        ) {
+            unset($data['settings'], $data['notify_email']);
+        }
 
         $response->getBody()->write(json_encode($data, JSON_THROW_ON_ERROR));
         return $response->withHeader('Content-Type', 'application/json');

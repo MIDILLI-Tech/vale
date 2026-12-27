@@ -28,6 +28,7 @@ use ValeApp\Domain\Shop\Entity\Coupon;
 use ValeApp\Domain\Shop\Entity\Order;
 use ValeApp\Domain\Shop\Entity\Product;
 use ValeApp\Domain\Shop\OrderStatus;
+use ValeApp\Domain\Shop\Port\OrderPaymentClaimInterface;
 use ValeApp\Domain\Shop\Port\PaymentGatewayInterface;
 use ValeApp\Domain\Shop\Repository\CountryTaxRateRepositoryInterface;
 use ValeApp\Domain\Shop\Repository\CouponRepositoryInterface;
@@ -545,7 +546,13 @@ final class CheckoutController
                     || array_key_exists($shippingCountry, $allowedCountries);
                 $shippable        = $shippingCountry === ''
                     || !$this->hasDoNotShipItems($items, $shippingCountry);
-                if (!$shippingAllowed) {
+                if ($shippingCountry === '') {
+                    // Without a country neither the shipping rules nor the price can be checked.
+                    $errors[$errKey] ??= $this->translator->get(
+                        ':field is required.',
+                        [':field' => $this->translator->get('Country')],
+                    );
+                } elseif (!$shippingAllowed) {
                     $errors[$errKey] = $this->translator->get(
                         'We do not sell to your country you selected.'
                     );
@@ -915,7 +922,12 @@ final class CheckoutController
 
         $reverseCharge = $isBusinessOrder
             && $this->b2b !== null
-            && $this->b2b->reverseChargeApplies($b2bValidation, (string) ($billing['country'] ?? ''));
+            && $this->b2b->reverseChargeApplies(
+                $b2bValidation,
+                (string) ($billing['country'] ?? ''),
+                $b2bVat,
+                $hasPhysicalItems ? $shippingCountry : null,
+            );
         if ($reverseCharge) {
             $net = (new ReverseChargeCalculator())->net($items, $shipping, $discount, $taxBreakdown, $discountLines);
             foreach ($net['items'] as $netIndex => $netItem) {
@@ -1332,11 +1344,12 @@ final class CheckoutController
         $taxAmount     = $this->calculateIncludedTaxFromItems($items, $shipping, $discount, $taxPolicy, $discountLines);
         $itemTaxAmount = $this->calculateIncludedTaxFromItems($items, 0.0, 0.0, $taxPolicy);
 
-        $isBusiness     = ($this->b2b?->isEnabled() ?? false) && !empty($body['is_business']);
-        $reverseCharge  = false;
-        $b2bStatus      = 'not_applicable';
-        $b2bMessage     = '';
-        $b2bResult      = null;
+        $isBusiness      = ($this->b2b?->isEnabled() ?? false) && !empty($body['is_business']);
+        $deliveryCountry = $this->hasPhysicalItems($items) ? $shippingCountry : null;
+        $reverseCharge   = false;
+        $b2bStatus       = 'not_applicable';
+        $b2bMessage      = '';
+        $b2bResult       = null;
         if ($isBusiness) {
             if (trim((string) ($body['company_name'] ?? '')) === '') {
                 $b2bStatus  = 'invalid';
@@ -1350,16 +1363,23 @@ final class CheckoutController
                 } elseif ($b2bResult['warning'] !== null) {
                     $b2bStatus  = 'warning';
                     $b2bMessage = $b2bResult['warning'];
-                } elseif ($this->b2b->reverseChargeApplies($b2bResult['validation'], $country)) {
+                } elseif ($this->b2b->reverseChargeApplies(
+                    $b2bResult['validation'],
+                    $country,
+                    $b2bResult['vat_number'],
+                    $deliveryCountry,
+                )) {
                     $reverseCharge = true;
                     $b2bStatus     = 'applied';
                     $b2bMessage    = $this->translator->get('VAT number verified. Reverse charge applied: VAT is not charged.');
                 } else {
                     $shopCountry = strtoupper(trim((string) ($this->settings->get('shop_country', '') ?? '')));
                     $b2bStatus   = 'domestic';
-                    $b2bMessage  = $shopCountry !== '' && $shopCountry === $country
-                        ? $this->translator->get('VAT number verified. VAT applies because the delivery country is the same as the shop country.')
-                        : $this->translator->get('VAT number verified. Reverse charge does not apply because the shop is outside the EU.');
+                    $b2bMessage  = match (true) {
+                        $shopCountry !== '' && $shopCountry === ($deliveryCountry ?? $country) => $this->translator->get('VAT number verified. VAT applies because the delivery country is the same as the shop country.'),
+                        !VatNumber::isEuCountry($shopCountry)                                  => $this->translator->get('VAT number verified. Reverse charge does not apply because the shop is outside the EU.'),
+                        default                                                                => $this->translator->get('VAT number verified. VAT applies because the VAT number, the billing address and the delivery address must all belong to another EU country.'),
+                    };
                 }
             }
         }
@@ -2117,6 +2137,16 @@ final class CheckoutController
             return $response->withHeader('Location', $this->checkoutUrl('/success', ['order' => $orderNumber]))->withStatus(302);
         }
 
+        // Claiming the request first blocks the download links, so a file cannot
+        // be fetched between the check below and the refund.
+        $claimedFrom = $order->getStatus();
+        if ($this->orders instanceof OrderPaymentClaimInterface
+            && !$this->orders->claimStatus((int) $order->getId(), $claimedFrom, 'refund_requested')
+        ) {
+            $this->session->set('flash_error', $this->translator->get('Refund request window is closed or this order cannot be requested right now.'));
+            return $response->withHeader('Location', $this->checkoutUrl('/success', ['order' => $orderNumber]))->withStatus(302);
+        }
+
         $summary                   = $this->analyzeOrderRefundability($order);
         $autoAcceptDigitalRefunds  = $this->settings->get('auto_accept_digital_refunds', '0') === '1';
         $isDigitalOnlyUndownloaded = $order->isAllItemsDigital($this->products) && !$summary['has_non_refundable'];
@@ -2234,6 +2264,14 @@ final class CheckoutController
 
         // Already paid — show success page
         if (in_array($order->getStatus(), [...OrderStatus::PAID, OrderStatus::REFUND_REQUESTED, OrderStatus::REFUND_REJECTED], true)) {
+            return $response->withHeader(
+                'Location',
+                $this->checkoutUrl('/success', ['order' => $order->getOrderNumber()])
+            )->withStatus(302);
+        }
+
+        // Paid, but waiting for a decision of the shop
+        if ($order->getStatus() === OrderStatus::ON_HOLD && $order->getPaidAt() !== null) {
             return $response->withHeader(
                 'Location',
                 $this->checkoutUrl('/success', ['order' => $order->getOrderNumber()])
@@ -2423,20 +2461,11 @@ final class CheckoutController
     /** Detect the visitor's country from request headers (no external service). */
     private function detectCountryFromRequest(Request $request): ?string
     {
-        $remoteAddr     = $request->getServerParams()['REMOTE_ADDR'] ?? '';
-        $trustedProxies = env('TRUSTED_PROXIES', '');
-
-        // 1. Cloudflare provides CF-IPCountry header (trust only when proxy is trusted or TRUSTED_PROXIES not restricted)
-        $cfCountry = trim($request->getHeaderLine('CF-IPCountry'));
-        if ($cfCountry === '') {
-            $cfCountry = trim((string) ($request->getServerParams()['HTTP_CF_IPCOUNTRY'] ?? ''));
-        }
-        if ($cfCountry !== '') {
-            if ($trustedProxies === '' || vl_is_trusted_proxy($remoteAddr, $trustedProxies)) {
-                $code = strtoupper($cfCountry);
-                if ($code !== 'XX' && preg_match('/^[A-Z]{2}$/', $code)) {
-                    return $code;
-                }
+        // 1. Anybody can send CF-IPCountry; it only counts when Cloudflare set it.
+        if (vl_behind_cloudflare($request)) {
+            $code = strtoupper(trim($request->getHeaderLine('CF-IPCountry')));
+            if ($code !== 'XX' && preg_match('/^[A-Z]{2}$/D', $code) === 1) {
+                return $code;
             }
         }
 
@@ -2961,8 +2990,21 @@ final class CheckoutController
             $variationId = isset($parts[1]) ? (int) $parts[1] : 0;
 
             $product = $this->products->findById($productId);
-            if ($product === null || in_array($product->getStatus(), ['draft', 'scheduled', 'trash'], true)) {
+            if ($product === null
+                || !in_array($product->getStatus(), ['published', 'unlisted'], true)
+                || $product->isExpired()
+            ) {
                 continue;
+            }
+
+            // The cart cookie decides the key: without a known variation the
+            // line would be charged at the parent product's price.
+            $variations = $this->variationRows($productId);
+            if ($variations !== [] || $variationId > 0) {
+                $variationIds = array_map(static fn (array $row): int => (int) $row['id'], $variations);
+                if (!in_array($variationId, $variationIds, true)) {
+                    continue;
+                }
             }
 
             $price         = $product->getEffectivePrice();
@@ -2970,7 +3012,6 @@ final class CheckoutController
             $variationRow  = null;
 
             if ($variationId > 0) {
-                $variations = $this->variationRows($productId);
                 foreach ($variations as $v) {
                     if ((int) $v['id'] === $variationId) {
                         $variationRow  = $v;

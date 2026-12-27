@@ -66,7 +66,7 @@ final class PostApiController
         $total = $this->posts->count($filters);
 
         return $this->json($response, [
-            'data' => array_map(fn (Post $p) => $this->serializePost($p), $posts),
+            'data' => array_map(fn (Post $p) => $this->withoutMembersOnlyBody($request, $p, $this->serializePost($p), self::WRITE_ABILITY), $posts),
             'meta' => [
                 'total'       => $total,
                 'page'        => $page,
@@ -304,7 +304,9 @@ final class PostApiController
             return $this->error($response, 404, 'Not Found');
         }
 
-        return $this->json($response, ['data' => $this->serializePost($post)]);
+        return $this->json($response, [
+            'data' => $this->withoutMembersOnlyBody($request, $post, $this->serializePost($post), self::WRITE_ABILITY),
+        ]);
     }
 
     /** GET /api/v1/pages */
@@ -335,7 +337,7 @@ final class PostApiController
         $total = $this->posts->count($filters);
 
         return $this->json($response, [
-            'data' => array_map(fn (Post $p) => $this->serializePage($p), $pages),
+            'data' => array_map(fn (Post $p) => $this->withoutMembersOnlyBody($request, $p, $this->serializePage($p), self::PAGE_WRITE_ABILITY), $pages),
             'meta' => [
                 'total'       => $total,
                 'page'        => $page,
@@ -366,7 +368,9 @@ final class PostApiController
             return $this->error($response, 404, 'Not Found');
         }
 
-        return $this->json($response, ['data' => $this->serializePage($page)]);
+        return $this->json($response, [
+            'data' => $this->withoutMembersOnlyBody($request, $page, $this->serializePage($page), self::PAGE_WRITE_ABILITY),
+        ]);
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────
@@ -397,6 +401,23 @@ final class PostApiController
     private function error(ResponseInterface $response, int $status, string $message): ResponseInterface
     {
         return $this->json($response->withStatus($status), ['error' => $message]);
+    }
+
+    /**
+     * The site shows this body to paying members only, so a token that merely
+     * reads public content does not get it either.
+     *
+     * @param array<string, mixed> $data
+     * @return array<string, mixed>
+     */
+    private function withoutMembersOnlyBody(ServerRequestInterface $request, Post $post, array $data, string $ability): array
+    {
+        $data['restricted'] = $post->getAccessTags() !== [];
+        if ($data['restricted'] && !ApiStatusFilter::tokenHasAbility($request->getAttribute('api_abilities', ''), $ability)) {
+            $data['body'] = null;
+        }
+
+        return $data;
     }
 
     /** @return array<string, mixed> */

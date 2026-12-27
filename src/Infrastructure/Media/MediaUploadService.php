@@ -32,7 +32,20 @@ class MediaUploadService
         return $result['uploaded'][0];
     }
 
-    public function uploadBatch(array $files, int $userId, ?string $conflictMode = null): array
+    /** The name itself, or the name with the first free "-n" suffix. */
+    private function freeFilename(string $directory, string $filename): string
+    {
+        $base = pathinfo($filename, PATHINFO_FILENAME);
+        $ext  = pathinfo($filename, PATHINFO_EXTENSION);
+        $free = $filename;
+        for ($n = 1; file_exists($directory . '/' . $free); $n++) {
+            $free = $base . '-' . $n . ($ext !== '' ? '.' . $ext : '');
+        }
+
+        return $free;
+    }
+
+    public function uploadBatch(array $files, int $userId, ?string $conflictMode = null, bool $mayReplaceForeign = true): array
     {
         $uploaded    = [];
         $errors      = [];
@@ -185,6 +198,7 @@ class MediaUploadService
 
             // ── Replace mode: find the record to update ─────────────────
             $existingMedia = null;
+            $mayReplace    = static fn (Media $media): bool => $mayReplaceForeign || $media->getUserId() === $userId;
 
             if ($conflictMode === 'replace') {
                 if ($this->config['use_original_filename'] ?? false) {
@@ -195,9 +209,10 @@ class MediaUploadService
                     // month would create a duplicate record instead of replacing.
                     $candidatePath = ($yearMonth !== '' ? $yearMonth . '/' : '') . $filename;
                     $existingMedia = $this->mediaRepo->findByPath($candidatePath);
-                    if ($existingMedia === null) {
+                    if ($existingMedia === null || !$mayReplace($existingMedia)) {
+                        $existingMedia = null;
                         foreach ($this->mediaRepo->findByOriginalName($originalName) as $byName) {
-                            if (basename($byName->getPath()) === $filename) {
+                            if (basename($byName->getPath()) === $filename && $mayReplace($byName)) {
                                 $existingMedia = $byName;
                                 break;
                             }
@@ -207,13 +222,22 @@ class MediaUploadService
                     // With random names, match the record the user originally
                     // named this way (typical re-upload), else the record with
                     // identical content.
-                    $byName = $this->mediaRepo->findByOriginalName($originalName);
+                    $byName = array_values(array_filter($this->mediaRepo->findByOriginalName($originalName), $mayReplace));
                     if ($byName !== []) {
                         $existingMedia = $byName[0];
                     } elseif ($contentHash !== '') {
-                        $existingMedia = $this->mediaRepo->findByContentHash($contentHash);
+                        $sameContent   = $this->mediaRepo->findByContentHash($contentHash);
+                        $existingMedia = $sameContent !== null && $mayReplace($sameContent) ? $sameContent : null;
                     }
                 }
+            }
+
+            // Somebody else's file stays; the upload gets its own name instead.
+            $keepsNames = $conflictMode !== 'replace';
+            if (!$keepsNames && !$mayReplaceForeign && $existingMedia === null) {
+                $keepsNames = true;
+                $filename   = $this->freeFilename(dirname($destPath), $filename);
+                $destPath   = dirname($destPath) . '/' . $filename;
             }
 
             // A replaced record keeps its own folder, so a re-upload in a later
@@ -269,6 +293,9 @@ class MediaUploadService
                     // over an existing .vtt record) — renaming a file onto
                     // itself is an error on Windows.
                     $newFilename = pathinfo($filename, PATHINFO_FILENAME) . '.vtt';
+                    if ($keepsNames && $existingMedia === null) {
+                        $newFilename = $this->freeFilename(dirname($destPath), $newFilename);
+                    }
                     if (strcasecmp($newFilename, $filename) !== 0) {
                         $newDestPath = dirname($destPath) . '/' . $newFilename;
                         if (!@rename($destPath, $newDestPath)) {

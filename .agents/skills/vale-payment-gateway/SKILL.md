@@ -178,6 +178,9 @@ Interface contract:
 - `verifyPayment()` — maps provider status to exactly one of `paid|failed|cancelled|pending`.
 - `handleWebhook()` — return `null` to ignore; **fail-closed** (no secret configured ⇒ reject).
 - `verifyPayment()` and paid `handleWebhook()` results must carry what was really paid: `order_number`, `amount` (minor units via `Money::toMinorUnits()`, never `* 100`) and `currency`. `PaymentConfirmation` compares them with the order; `PaymentSettlement` then marks the order as paid exactly once, whether the browser return or the webhook comes first. Never set a paid status on the order yourself.
+- An order can be paid and still `on-hold`: when a re-opened order pays with a coupon that is used up by now, `PaymentSettlement` records the payment, writes the `coupon_limit_exceeded` log entry and returns `false`. Never treat `on-hold` alone as unpaid; check `paid_at`.
+- Order status changes that must happen only once (settle, refund, cancel) claim the row first: `OrderRepositoryInterface::claimPayment()` / `claimStatus()`. Only the caller that gets `true` talks to the provider.
+- Membership coupons with a usage limit are reserved in `CouponHoldStore` while the customer pays. A gateway with subscription checkout must let its session expire before the hold does (Stripe: `expires_at`).
 - A temporary provider failure inside `handleWebhook()` must throw (→ HTTP 500, the provider retries); `null` acknowledges the event for good.
 - Never put a provider's raw error text into a customer-facing message; log it.
 

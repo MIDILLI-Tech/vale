@@ -314,6 +314,77 @@ final class AuthControllerSsoAuditTest extends TestCase
         self::assertArrayNotHasKey('two_factor_pending', $this->sessionData);
     }
 
+    private function googleLogin(UserRepositoryInterface $users, bool $emailVerified, array $settings = []): void
+    {
+        $controller = $this->controller($this->stubSettings($settings + [
+            'sso_registration_enabled' => '1',
+            'sso_reg_provider_google'  => '1',
+            'sso_google_client_id'     => 'client-id',
+            'sso_google_client_secret' => 'client-secret',
+        ]), $this->stubSession(['sso_state' => 'test_state', 'sso_provider' => 'google']), $users, [
+            'sub'            => 'google_123',
+            'email'          => 'existing@example.com',
+            'name'           => 'Existing User',
+            'email_verified' => $emailVerified,
+        ]);
+        $request = (new ServerRequestFactory())
+            ->createServerRequest('GET', '/auth/sso/callback/google')
+            ->withQueryParams(['state' => 'test_state', 'code' => 'valid_code']);
+
+        $controller->ssoCallback($request, new Response(), ['provider' => 'google']);
+    }
+
+    public function testPasswordOfAnUnconfirmedAccountEndsEvenIfTheAccountWasUsed(): void
+    {
+        $user = new User(new Email('existing@example.com'), 'password_of_a_stranger', 'Stranger');
+        $user->setId(10);
+        $user->recordLogin();
+        $version = $user->getSessionVersion();
+        $users   = $this->createStub(UserRepositoryInterface::class);
+        $users->method('findByEmail')->willReturn($user);
+
+        $this->googleLogin($users, true);
+
+        self::assertNotSame('password_of_a_stranger', $user->getPassword());
+        self::assertGreaterThan($version, $user->getSessionVersion());
+        self::assertNotNull($user->getEmailVerifiedAt());
+        self::assertSame(10, $this->sessionData['user_id'] ?? null);
+    }
+
+    public function testASuspendedUnconfirmedAccountStaysSuspended(): void
+    {
+        $user = new User(new Email('existing@example.com'), 'x', 'Suspended');
+        $user->setId(10);
+        $user->setIsActive(false);
+        $users = $this->createStub(UserRepositoryInterface::class);
+        $users->method('findByEmail')->willReturn($user);
+
+        $this->googleLogin($users, true);
+
+        self::assertFalse($user->isActive());
+        self::assertArrayNotHasKey('user_id', $this->sessionData);
+    }
+
+    public function testANewAccountIsOnlyConfirmedWhenTheProviderVouchesForTheAddress(): void
+    {
+        foreach ([true, false] as $verified) {
+            $saved = null;
+            $users = $this->createStub(UserRepositoryInterface::class);
+            $users->method('findByEmail')->willReturn(null);
+            $users->method('save')->willReturnCallback(static function (User $user) use (&$saved): User {
+                $user->setId(11);
+
+                return $saved = $user;
+            });
+
+            $this->googleLogin($users, $verified);
+
+            self::assertInstanceOf(User::class, $saved);
+            self::assertSame($verified, $saved->getEmailVerifiedAt() !== null);
+            self::assertSame($verified, $saved->getVerificationToken() === null);
+        }
+    }
+
     private function existingUser(): User
     {
         $user = new User(new Email('existing@example.com'), 'password_hash', 'Existing User');

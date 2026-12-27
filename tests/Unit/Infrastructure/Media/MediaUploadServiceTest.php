@@ -347,6 +347,27 @@ final class MediaUploadServiceTest extends TestCase
         return $repo->seed($media);
     }
 
+    public function testReplacingLeavesForeignFilesAloneWithoutTheRight(): void
+    {
+        foreach ([true, false] as $keepOriginalName) {
+            $repo    = new ArrayMediaRepository();
+            $service = $this->makeService($repo, $keepOriginalName);
+            $pngA    = self::pngBytes(self::PNG_A_RGB);
+            $pngB    = self::pngBytes(self::PNG_B_RGB);
+            $this->upload($service, 'logo.png', $pngA, 'replace');
+            $path = $this->uploadDir . '/' . $repo->findById(1)->getPath();
+
+            $result = $this->upload($service, 'logo.png', $pngB, 'replace', 2, false);
+            self::assertSame([], $result['errors']);
+            self::assertCount(2, $repo->all());
+            self::assertSame($pngA, file_get_contents($path));
+
+            $this->upload($service, 'logo.png', $pngB, 'replace', 1, false);
+            self::assertSame($pngB, file_get_contents($path), 'The own file can be replaced.');
+            array_map('unlink', glob($this->uploadDir . '/*.png') ?: []);
+        }
+    }
+
     /**
      * @return array{
      *     uploaded: Media[],
@@ -360,6 +381,8 @@ final class MediaUploadServiceTest extends TestCase
         string $name,
         string $bytes,
         string $mode,
+        int $userId = 1,
+        bool $mayReplaceForeign = true,
     ): array {
         $tmp = tempnam(sys_get_temp_dir(), 'vl_up_');
         file_put_contents($tmp, $bytes);
@@ -372,7 +395,7 @@ final class MediaUploadServiceTest extends TestCase
                 'size'     => strlen($bytes),
                 'error'    => UPLOAD_ERR_OK,
             ],
-        ], 1, $mode);
+        ], $userId, $mode, $mayReplaceForeign);
 
         @unlink($tmp);
         return $result;

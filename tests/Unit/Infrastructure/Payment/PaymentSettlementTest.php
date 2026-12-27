@@ -81,13 +81,19 @@ final class PaymentSettlementTest extends TestCase
 
         self::assertTrue($downloads->claimDownload(1));
         self::assertFalse($downloads->claimDownload(1));
+
+        $db->insert(VL_DB_PREFIX . 'orders', ['id' => 7, 'status' => 'refund_requested']);
+        $db->insert(VL_DB_PREFIX . 'order_downloads', ['id' => 2, 'order_id' => 7, 'download_limit' => 0, 'download_count' => 0]);
+        self::assertFalse($downloads->claimDownload(2), 'Paused while the refund request is open.');
+        $db->update(VL_DB_PREFIX . 'orders', ['status' => 'completed'], ['id' => 7]);
+        self::assertTrue($downloads->claimDownload(2));
     }
 
     private function database(): Connection
     {
         $db = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]);
         $db->executeStatement('CREATE TABLE ' . VL_DB_PREFIX . 'orders (id INTEGER PRIMARY KEY, status TEXT, transaction_id TEXT, paid_at TEXT, updated_at TEXT)');
-        $db->executeStatement('CREATE TABLE ' . VL_DB_PREFIX . 'order_downloads (id INTEGER PRIMARY KEY, download_limit INTEGER, download_count INTEGER)');
+        $db->executeStatement('CREATE TABLE ' . VL_DB_PREFIX . 'order_downloads (id INTEGER PRIMARY KEY, order_id INTEGER, download_limit INTEGER, download_count INTEGER, revoked INTEGER NOT NULL DEFAULT 0)');
 
         return $db;
     }

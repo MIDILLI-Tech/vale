@@ -14,6 +14,7 @@ use ValeApp\Domain\Shared\ValueObject\Email;
 use ValeApp\Domain\User\Repository\UserRepositoryInterface;
 use ValeApp\Infrastructure\Auth\PasswordHasher;
 use ValeApp\Infrastructure\Persistence\DbalSettingsRepository;
+use ValeApp\Infrastructure\Security\ApiTokenGuard;
 use ValeApp\Infrastructure\Session\SessionManager;
 
 final class ForgotPasswordController
@@ -189,6 +190,7 @@ final class ForgotPasswordController
                 'UPDATE ' . VL_DB_PREFIX . 'users SET session_version = session_version + 1 WHERE id = ?',
                 [$row['user_id']],
             );
+            ApiTokenGuard::revokeAll($this->db, (int) $row['user_id']);
             // Drop any remaining unused reset tokens for this user.
             $this->db->executeStatement(
                 'DELETE FROM ' . VL_DB_PREFIX . 'password_resets WHERE user_id = ? AND used_at IS NULL AND id <> ?',
