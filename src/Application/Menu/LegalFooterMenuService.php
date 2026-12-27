@@ -196,6 +196,6 @@ final class LegalFooterMenuService
             return null;
         }
 
-        return $page !== null && $page->isPublished() ? $page : null;
+        return $page !== null && $page->isPublished() && !$page->isExpired() ? $page : null;
     }
 }

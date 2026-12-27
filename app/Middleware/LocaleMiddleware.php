@@ -69,25 +69,14 @@ final class LocaleMiddleware implements MiddlewareInterface
         // Keep the visitor-facing path: the rewrites below strip the locale
         // and localized prefixes for internal routing, but canonical URLs,
         // og:url and JSON-LD must reflect what the visitor actually requested.
-        $request   = $request->withAttribute('vl_requested_path', $fullPath);
-        $langParam = is_string($params['lang'] ?? null) ? strtolower(trim($params['lang'])) : null;
+        $request          = $request->withAttribute('vl_requested_path', $fullPath);
+        $langParam        = is_string($params['lang'] ?? null) ? strtolower(trim($params['lang'])) : null;
+        $multiLangEnabled = ($this->settings->get('multi_language_content', '0') ?? '0') === '1';
+        $choiceEnabled    = ($this->settings->get('user_language_choice', '1') ?? '1') !== '0';
+        $frontLangParam   = ($multiLangEnabled && $choiceEnabled) ? $langParam : null;
 
         // Ensure session is started for persistence logic
         $this->session->start();
-
-        // Immediately persist user locale preference if passed via query param
-        if ($langParam !== null && in_array($langParam, $supported, true)) {
-            $this->session->set('user_locale', $langParam);
-
-            $userId = $this->session->get('user_id');
-            if ($userId !== null) {
-                $user = $this->users->findById((int) $userId);
-                if ($user !== null && $user->getLocale() !== $langParam) {
-                    $user->setLocale($langParam);
-                    $this->users->save($user);
-                }
-            }
-        }
 
         // Normalize path by removing base path if present. The match must end
         // on a segment boundary: with a '/vale' install, '/vale-old-page' is a
@@ -101,9 +90,26 @@ final class LocaleMiddleware implements MiddlewareInterface
             $path = '/';
         }
 
+        $isAdminPath = $path === '/admin' || str_starts_with($path, '/admin/');
+
+        // Persist the visitor's explicit language choice only on a multi-language
+        // site that allows visitors to choose a language.
+        if (!$isAdminPath && $multiLangEnabled && $choiceEnabled && $langParam !== null && in_array($langParam, $supported, true)) {
+            $this->session->set('user_locale', $langParam);
+
+            $userId = $this->session->get('user_id');
+            if ($userId !== null) {
+                $user = $this->users->findById((int) $userId);
+                if ($user !== null && $user->getLocale() !== $langParam) {
+                    $user->setLocale($langParam);
+                    $this->users->save($user);
+                }
+            }
+        }
+
         // 0) URL Path Prefix (highest priority for Multi-Language Content)
         // Check if the first segment is a supported locale (e.g., /tr/blog-post)
-        if ($this->settings->get('multi_language_content', '0') === '1') {
+        if ($multiLangEnabled) {
             $segments = explode('/', ltrim($path, '/'));
             $firstRaw = $segments[0] ?? '';
             $first    = strtolower(trim($firstRaw));
@@ -202,7 +208,7 @@ final class LocaleMiddleware implements MiddlewareInterface
                                     }
                                     return $this->withLocaleCookie(
                                         (new Response(301))->withHeader('Location', $newPath),
-                                        $langParam
+                                        $frontLangParam
                                     );
                                 }
                             }
@@ -217,16 +223,15 @@ final class LocaleMiddleware implements MiddlewareInterface
 
         // Admin UI uses the configured admin language. The public-site visitor
         // language cookie (vl_locale) must not override the admin setting.
-        $isAdminPath = $path === '/admin' || str_starts_with($path, '/admin/');
         if ($isAdminPath) {
             // The interface language follows the available UI translations, not
             // the content languages a site serves to visitors.
             $locale = $this->resolveAdminLocale($langParam, $this->translator->getUiLocales());
         } else {
-            $multiLang = $this->settings->get('multi_language_content', '0') === '1';
+            $multiLang = $multiLangEnabled;
 
             // 1) Query param (highest priority, only when multi-language content is enabled)
-            if ($multiLang && $langParam !== null && in_array($langParam, $supported, true)) {
+            if ($multiLang && $choiceEnabled && $langParam !== null && in_array($langParam, $supported, true)) {
                 $locale        = $langParam;
                 $defaultLocale = $this->settings->get('default_locale', 'en');
 
@@ -316,7 +321,7 @@ final class LocaleMiddleware implements MiddlewareInterface
             }
 
             // 3) Cookie (only when multi-language content is enabled)
-            if ($multiLang && $locale === null) {
+            if ($multiLang && $choiceEnabled && $locale === null) {
                 $cookies = $request->getCookieParams();
                 if (is_string($cookies[self::COOKIE_NAME] ?? null)) {
                     $cookieLocale = strtolower(trim($cookies[self::COOKIE_NAME]));
@@ -355,8 +360,8 @@ final class LocaleMiddleware implements MiddlewareInterface
 
         $response = $handler->handle($request);
 
-        if ($langParam !== null && in_array($langParam, $supported, true)) {
-            $response = $this->withLocaleCookie($response, $langParam);
+        if ($frontLangParam !== null && in_array($frontLangParam, $supported, true)) {
+            $response = $this->withLocaleCookie($response, $frontLangParam);
         }
 
         return $response;
@@ -484,13 +489,13 @@ final class LocaleMiddleware implements MiddlewareInterface
                         $isValid = false;
                         if ($type === 'page') {
                             $page = $this->posts->findById($refId);
-                            if ($page !== null && $page->getStatus() !== 'trash') {
+                            if ($page !== null && $page->getStatus() !== 'trash' && !$page->isExpired()) {
                                 $item->setUrl(site_url($pagePrefix . '/') . $this->posts->buildPagePath($page));
                                 $isValid = true;
                             }
                         } elseif ($type === 'post') {
                             $p = $this->posts->findById($refId);
-                            if ($p !== null && $p->getStatus() !== 'trash') {
+                            if ($p !== null && $p->getStatus() !== 'trash' && !$p->isExpired()) {
                                 $item->setUrl(site_url($blogPrefix . '/') . $p->getSlug());
                                 $isValid = true;
                             }
@@ -508,13 +513,13 @@ final class LocaleMiddleware implements MiddlewareInterface
                             }
                         } elseif ($type === 'product' && $this->products !== null) {
                             $prod = $this->products->findById($refId);
-                            if ($prod !== null && $prod->getStatus() !== 'trash') {
+                            if ($prod !== null && $prod->getStatus() !== 'trash' && !$prod->isExpired()) {
                                 $item->setUrl(site_url($shopPrefix . '/') . $prod->getSlug());
                                 $isValid = true;
                             }
                         } else {
                             $cpt = $this->posts->findById($refId);
-                            if ($cpt !== null && $cpt->getStatus() !== 'trash') {
+                            if ($cpt !== null && $cpt->getStatus() !== 'trash' && !$cpt->isExpired()) {
                                 $cptBase = '/' . $type;
                                 if ($this->contentTypes !== null) {
                                     try {
@@ -667,9 +672,16 @@ final class LocaleMiddleware implements MiddlewareInterface
         $ranked = [];
 
         foreach ($parts as $part) {
-            $segments = explode(';q=', trim($part));
-            $lang     = strtolower(trim($segments[0]));
-            $quality  = isset($segments[1]) ? (float) $segments[1] : 1.0;
+            $part    = trim($part);
+            $semiPos = strpos($part, ';');
+            $lang    = strtolower(trim($semiPos === false ? $part : substr($part, 0, $semiPos)));
+            $quality = 1.0;
+            if ($semiPos !== false && preg_match('/;\s*q\s*=\s*([0-9]+(?:\.[0-9]+)?)/i', $part, $match) === 1) {
+                $quality = (float) $match[1];
+            }
+            if ($quality <= 0.0) {
+                continue;
+            }
 
             // Normalize: "en-US" -> "en"
             $short = explode('-', $lang)[0];

@@ -86,10 +86,18 @@ final class UserResetPasswordCommand extends Command
 
         $hash = $this->hasher->hash($password);
 
-        $this->connection->update(VL_DB_PREFIX . 'users', [
-            'password'   => $hash,
-            'updated_at' => date('Y-m-d H:i:s'),
-        ], ['id' => $user['id']]);
+        $userId = (int) $user['id'];
+        $this->connection->transactional(function () use ($userId, $hash): void {
+            $this->connection->update(VL_DB_PREFIX . 'users', [
+                'password'   => $hash,
+                'updated_at' => date('Y-m-d H:i:s'),
+            ], ['id' => $userId]);
+            $this->connection->executeStatement(
+                'UPDATE ' . VL_DB_PREFIX . 'users SET session_version = session_version + 1 WHERE id = ?',
+                [$userId],
+            );
+            $this->connection->delete(VL_DB_PREFIX . 'password_resets', ['user_id' => $userId]);
+        });
 
         $output->writeln("<info>Password reset successfully for '{$user['name']}' ({$user['email']}).</info>");
 

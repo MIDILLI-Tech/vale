@@ -31,8 +31,8 @@ final class GenerateSitemapUseCase
         $siteUrl        = htmlspecialchars(rtrim($this->baseUrl, '/'), ENT_XML1, 'UTF-8');
         $blogPrefix     = '/' . ltrim($this->settings->get('routing_blog_prefix', '/blog'), '/');
         $shopPrefix     = '/' . ltrim($this->settings->get('routing_shop_prefix', '/shop'), '/');
-        $pagePrefix     = $this->settings->get('routing_page_prefix', '');
-        $pagePrefix     = $pagePrefix ? ('/' . ltrim($pagePrefix, '/')) : '';
+        $pagePrefix     = trim((string) ($this->settings->get('routing_page_prefix', '') ?? ''), '/');
+        $pagePrefix     = $pagePrefix !== '' ? '/' . $pagePrefix : '';
         $entries        = $this->seoMeta->findIndexableEntries();
 
         $blogEnabled  = ($this->settings->get('blog_enabled', '1') ?? '1')                 === '1';

@@ -149,6 +149,10 @@ final class FormController
                 $this->session->flash('error', $this->translator->get('Selected original not found.'));
                 return $response->withHeader('Location', admin_url('/forms/create'))->withStatus(302);
             }
+            if ($original->getTranslationOf() !== null) {
+                $this->session->flash('error', $this->translator->get('Translations must point to the original form.'));
+                return $response->withHeader('Location', admin_url('/forms/create'))->withStatus(302);
+            }
             if ($original->getLanguage() === $lang) {
                 $this->session->flash('error', $this->translator->get('Cannot translate into the same language.'));
                 return $response->withHeader('Location', admin_url('/forms/create'))->withStatus(302);
@@ -275,31 +279,47 @@ final class FormController
             }
         }
 
-        if (isset($body['language'])) {
-            $form->setLanguage((string) $body['language']);
+        $targetLanguage   = isset($body['language']) ? (string) $body['language'] : $form->getLanguage();
+        $hasTranslationOf = array_key_exists('translation_of', $body);
+        $newTranslationOf = $form->getTranslationOf();
+        if ($hasTranslationOf) {
+            $rawTranslationOf = $body['translation_of'];
+            $newTranslationOf = ($rawTranslationOf === '' || $rawTranslationOf === null || $rawTranslationOf === 0 || $rawTranslationOf === '0')
+                ? null
+                : (int) $rawTranslationOf;
         }
-        if (isset($body['translation_of']) && $body['translation_of'] !== '') {
-            $newId    = (int) $body['translation_of'];
-            $original = $this->forms->findById($newId);
+
+        if ($newTranslationOf !== null) {
+            if ($newTranslationOf === (int) $form->getId()) {
+                $this->session->flash('error', $this->translator->get('A form cannot be a translation of itself.'));
+                return $response->withHeader('Location', admin_url('/forms/' . $args['id'] . '/edit'))->withStatus(302);
+            }
+            $original = $this->forms->findById($newTranslationOf);
             if ($original === null) {
                 $this->session->flash('error', $this->translator->get('Selected original not found.'));
                 return $response->withHeader('Location', admin_url('/forms/' . $args['id'] . '/edit'))->withStatus(302);
             }
-            $targetLanguage = (string) ($body['language'] ?? $form->getLanguage());
+            if ($original->getTranslationOf() !== null) {
+                $this->session->flash('error', $this->translator->get('Translations must point to the original form.'));
+                return $response->withHeader('Location', admin_url('/forms/' . $args['id'] . '/edit'))->withStatus(302);
+            }
             if ($original->getLanguage() === $targetLanguage) {
                 $this->session->flash('error', $this->translator->get('Cannot translate into the same language.'));
                 return $response->withHeader('Location', admin_url('/forms/' . $args['id'] . '/edit'))->withStatus(302);
             }
-            foreach ($this->forms->findTranslations($newId) as $existing) {
-                if ($existing->getLanguage() === $targetLanguage && (int) $existing->getId() !== (int) $args['id']) {
+            foreach ($this->forms->findTranslations($newTranslationOf) as $existing) {
+                if ($existing->getLanguage() === $targetLanguage && (int) $existing->getId() !== (int) $form->getId()) {
                     $this->session->flash('error', $this->translator->get('This original already has a translation in this language.'));
                     return $response->withHeader('Location', admin_url('/forms/' . $args['id'] . '/edit'))->withStatus(302);
                 }
             }
         }
 
-        if (array_key_exists('translation_of', $body)) {
-            $form->setTranslationOf($body['translation_of'] !== '' ? (int) $body['translation_of'] : null);
+        if (isset($body['language'])) {
+            $form->setLanguage($targetLanguage);
+        }
+        if ($hasTranslationOf) {
+            $form->setTranslationOf($newTranslationOf);
         }
 
         $this->fillForm($form, $body);
@@ -362,6 +382,21 @@ final class FormController
     {
         $formId = (int) $args['id'];
         $subId  = (int) $args['subId'];
+        if ($this->forms->findById($formId) === null) {
+            return $response->withStatus(404);
+        }
+
+        $belongsToForm = false;
+        foreach ($this->forms->findAllSubmissions($formId) as $submission) {
+            if ((int) $submission->getId() === $subId) {
+                $belongsToForm = true;
+                break;
+            }
+        }
+        if (!$belongsToForm) {
+            return $response->withStatus(404);
+        }
+
         $this->forms->deleteSubmission($subId);
         $this->session->flash('success', __('Submission deleted.'));
         return $response->withHeader('Location', admin_url('/forms/' . $formId . '/submissions'))->withStatus(302);
@@ -444,7 +479,12 @@ final class FormController
         $msg = $labels[$action] ?? ':count submission(s) updated.';
         $this->session->set('flash_success', $this->translator->get($msg, [':count' => (string) $count]));
 
-        if ($referer && str_contains($referer, 'submissions')) {
+        $adminBase = rtrim(admin_url(), '/');
+        if (
+            $referer !== ''
+            && ($referer === $adminBase || str_starts_with($referer, $adminBase . '/'))
+            && str_contains($referer, 'submissions')
+        ) {
             return $response->withHeader('Location', $referer)->withStatus(302);
         }
 

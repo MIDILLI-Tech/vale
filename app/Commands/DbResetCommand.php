@@ -313,6 +313,7 @@ final class DbResetCommand extends Command
                 'coupons',
                 'form_submissions',
                 'forms',
+                'invoices',
                 'media',
                 'membership_plans',
                 'menu_items',
@@ -334,6 +335,7 @@ final class DbResetCommand extends Command
                 'product_categories',
                 'product_download_files',
                 'product_images',
+                'product_price_history',
                 'product_to_categories',
                 'product_variation_download_files',
                 'product_variations',
@@ -345,6 +347,7 @@ final class DbResetCommand extends Command
                 'tags',
                 'user_subscriptions',
                 'webhooks',
+                'withdrawal_requests',
             ]);
         }
 

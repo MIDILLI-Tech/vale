@@ -31,7 +31,17 @@ final class TwoFactorForcedMiddleware implements MiddlewareInterface
             return $handler->handle($request);
         }
 
-        $path = $request->getUri()->getPath();
+        $fullPath = $request->getUri()->getPath();
+        $path     = $fullPath;
+
+        // Strip the install subdirectory (e.g. /vale) so wizard routes match.
+        $basePath = __app_base_path();
+        if ($basePath !== '' && ($path === $basePath || str_starts_with($path, $basePath . '/'))) {
+            $path = substr($path, strlen($basePath));
+            if ($path === '') {
+                $path = '/';
+            }
+        }
 
         // Strip locale prefix from path for matching, if present (e.g. /tr/account -> /account)
         $cleanPath = $path;
@@ -108,7 +118,7 @@ final class TwoFactorForcedMiddleware implements MiddlewareInterface
         // Prevent redirect loop if already at target but site_url() result differs from $path
         // (e.g. due to trailing slashes or base paths)
         $parsedTarget = parse_url($target, PHP_URL_PATH);
-        if ($path === $parsedTarget) {
+        if ($path === $parsedTarget || $fullPath === $parsedTarget) {
             return $handler->handle($request);
         }
 

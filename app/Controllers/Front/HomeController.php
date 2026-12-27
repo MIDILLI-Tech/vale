@@ -13,14 +13,18 @@ use ValeApp\Domain\Content\Repository\CategoryRepositoryInterface;
 use ValeApp\Domain\Content\Repository\PostRepositoryInterface;
 use ValeApp\Domain\Content\Repository\TagRepositoryInterface;
 use ValeApp\Domain\Content\TreeHelper;
+use ValeApp\Domain\Newsletter\Repository\SubscriberRepositoryInterface;
 use ValeApp\Domain\Seo\Repository\SeoMetaRepositoryInterface;
 use ValeApp\Domain\Shared\ValueObject\Pagination;
 use ValeApp\Domain\User\Repository\UserRepositoryInterface;
 use ValeApp\Infrastructure\Persistence\DbalSettingsRepository;
+use ValeApp\Infrastructure\Session\SessionManager;
 use ValeApp\Infrastructure\Translation\Translator;
 
 final class HomeController
 {
+    private const MAX_PAGE = 100000;
+
     public function __construct(
         private readonly Twig $twig,
         private readonly DbalSettingsRepository $settings,
@@ -31,7 +35,16 @@ final class HomeController
         private readonly UserRepositoryInterface $users,
         private readonly SeoState $seoState,
         private readonly ShopController $shop,
+        private readonly SessionManager $session,
+        private readonly SubscriberRepositoryInterface $subscribers,
     ) {
+    }
+
+    private function clampPage(mixed $value): int
+    {
+        $page = is_scalar($value) ? (int) $value : 1;
+
+        return max(1, min(self::MAX_PAGE, $page));
     }
 
     private function getSidebarCategories(): array
@@ -111,8 +124,8 @@ final class HomeController
     private function renderBlog(ServerRequestInterface $request, ResponseInterface $response): ResponseInterface
     {
         $params   = $request->getQueryParams();
-        $page     = max(1, (int) ($params['page'] ?? 1));
-        $perPage  = (int) $this->settings->get('posts_per_page', '10');
+        $page     = $this->clampPage($params['page'] ?? 1);
+        $perPage  = max(1, min(100, (int) $this->settings->get('posts_per_page', '10')));
         $filters  = ['content_type' => 'post', 'status' => 'published', 'exclude_expired' => true];
         $fallback = $this->settings->get('i18n_display_originals_fallback', '1') === '1';
 
@@ -212,7 +225,7 @@ final class HomeController
             $translations   = $this->posts->findTranslations($originalId);
             $hasTranslation = false;
             foreach ($translations as $t) {
-                if ($t->getLanguage() === $currentLocale && $t->getStatus() === 'published') {
+                if ($t->getLanguage() === $currentLocale && $t->getStatus() === 'published' && !$t->isExpired()) {
                     $hasTranslation = true;
                     break;
                 }
@@ -237,9 +250,24 @@ final class HomeController
             $this->seoState->setTranslations($translationMap);
         }
 
+        $accessTags = $page->getAccessTags();
+        $hasAccess  = true;
+        if (!empty($accessTags)) {
+            $hasAccess = false;
+            $uid       = $this->session->get('user_id');
+            if ($uid !== null) {
+                $subscriber = $this->subscribers->findByUserId((int) $uid);
+                if ($subscriber !== null) {
+                    $hasAccess = !empty(array_intersect($accessTags, $subscriber->getTags()));
+                }
+            }
+        }
+
         return $this->twig->render($response, 'page.twig', [
             'page'                              => $page,
             'seo'                               => $seo,
+            'has_access'                        => $hasAccess,
+            'access_tags'                       => $accessTags,
             'is_fallback_lang'                  => $fallbackFlags['is_fallback'],
             'content_language'                  => $fallbackFlags['content_language'],
             'has_translation_in_current_locale' => $fallbackFlags['has_translation'],

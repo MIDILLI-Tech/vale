@@ -369,12 +369,19 @@ final class ProductController
             return $response->withHeader('Location', admin_url('/products/create'))->withStatus(302);
         }
 
+        if (($payloadError = $this->payloadValidationError($body)) !== null) {
+            $this->session->flash('error', $this->translator->get($payloadError));
+            return $response->withHeader('Location', admin_url('/products/create'))->withStatus(302);
+        }
+
         if (($scheduledError = $this->scheduledPublishError($body)) !== null) {
             $this->session->flash('error', $this->translator->get($scheduledError));
             return $response->withHeader('Location', admin_url('/products/create'))->withStatus(302);
         }
 
-        if (!empty($body['set_schedule']) && ($expirationError = $this->expirationError($body)) !== null) {
+        if ((!empty($body['set_schedule']) || ($body['status'] ?? '') === 'scheduled')
+            && ($expirationError = $this->expirationError($body)) !== null
+        ) {
             $this->session->flash('error', $this->translator->get($expirationError));
             return $response->withHeader('Location', admin_url('/products/create'))->withStatus(302);
         }
@@ -522,21 +529,37 @@ final class ProductController
             return $response->withHeader('Location', admin_url('/products/' . $args['id'] . '/edit'))->withStatus(302);
         }
 
+        if (($payloadError = $this->payloadValidationError($body)) !== null) {
+            $this->session->flash('error', $this->translator->get($payloadError));
+            return $response->withHeader('Location', admin_url('/products/' . $args['id'] . '/edit'))->withStatus(302);
+        }
+
         if (($scheduledError = $this->scheduledPublishError($body)) !== null) {
             $this->session->flash('error', $this->translator->get($scheduledError));
             return $response->withHeader('Location', admin_url('/products/' . $args['id'] . '/edit'))->withStatus(302);
         }
 
-        if (!empty($body['set_schedule']) && ($expirationError = $this->expirationError($body)) !== null) {
+        if ((!empty($body['set_schedule']) || ($body['status'] ?? '') === 'scheduled')
+            && ($expirationError = $this->expirationError($body)) !== null
+        ) {
             $this->session->flash('error', $this->translator->get($expirationError));
             return $response->withHeader('Location', admin_url('/products/' . $args['id'] . '/edit'))->withStatus(302);
         }
 
         $oldSlug        = (string) $product->getSlug();
-        $targetLanguage = (string) ($body['language'] ?? $product->getLanguage());
-        if (isset($body['translation_of']) && $body['translation_of'] !== '') {
-            $newId    = (int) $body['translation_of'];
-            $original = $this->products->findById($newId);
+        $body['language'] = $this->contentLanguage($body['language'] ?? $product->getLanguage());
+        $targetLanguage = $body['language'];
+        $newTranslationOf = $product->getTranslationOf();
+        if (array_key_exists('translation_of', $body)) {
+            $rawTranslation = trim((string) (is_scalar($body['translation_of']) ? $body['translation_of'] : ''));
+            $newTranslationOf = $rawTranslation !== '' && (int) $rawTranslation > 0 ? (int) $rawTranslation : null;
+        }
+        if ($newTranslationOf !== null) {
+            if ($newTranslationOf === (int) $product->getId()) {
+                $this->session->flash('error', $this->translator->get('Invalid input.'));
+                return $response->withHeader('Location', admin_url('/products/' . $args['id'] . '/edit'))->withStatus(302);
+            }
+            $original = $this->products->findById($newTranslationOf);
             if ($original === null) {
                 $this->session->flash('error', $this->translator->get('Selected original not found.'));
                 return $response->withHeader('Location', admin_url('/products/' . $args['id'] . '/edit'))->withStatus(302);
@@ -545,8 +568,8 @@ final class ProductController
                 $this->session->flash('error', $this->translator->get('Cannot translate into the same language.'));
                 return $response->withHeader('Location', admin_url('/products/' . $args['id'] . '/edit'))->withStatus(302);
             }
-            foreach ($this->products->findTranslations($newId) as $existing) {
-                if ($existing->getLanguage() === $targetLanguage && (int) $existing->getId() !== (int) $args['id']) {
+            foreach ($this->products->findTranslations($newTranslationOf) as $existing) {
+                if ($existing->getLanguage() === $targetLanguage && (int) $existing->getId() !== (int) $product->getId()) {
                     $this->session->flash('error', $this->translator->get('This original already has a translation in this language.'));
                     return $response->withHeader('Location', admin_url('/products/' . $args['id'] . '/edit'))->withStatus(302);
                 }
@@ -983,10 +1006,69 @@ final class ProductController
      * status='scheduled' (legacy/API path); the form's schedule checkbox
      * also accepts an expiry-only state with an empty date.
      */
+    private static function parseLocalDateTime(mixed $raw): ?\DateTimeImmutable
+    {
+        if (!is_string($raw) || trim($raw) === '') {
+            return null;
+        }
+        $raw     = trim($raw);
+        $parsed  = \DateTimeImmutable::createFromFormat('Y-m-d\TH:i', $raw);
+        $errors  = \DateTimeImmutable::getLastErrors();
+        if ($parsed === false || ($errors !== false && ($errors['warning_count'] > 0 || $errors['error_count'] > 0))) {
+            return null;
+        }
+
+        return $parsed;
+    }
+
+    private static function formatLocalDateTime(mixed $raw): ?string
+    {
+        return self::parseLocalDateTime($raw)?->format('Y-m-d H:i:s');
+    }
+
+    private function payloadValidationError(array $body): ?string
+    {
+        $priceRaw = trim((string) (is_scalar($body['price'] ?? null) ? $body['price'] : ''));
+        if ($priceRaw !== '') {
+            $price = str_replace(',', '.', $priceRaw);
+            if (!is_numeric($price) || (float) $price < 0.0) {
+                return 'Product price cannot be negative.';
+            }
+        }
+        $saleRaw = trim((string) (is_scalar($body['sale_price'] ?? null) ? $body['sale_price'] : ''));
+        if ($saleRaw !== '') {
+            $sale = str_replace(',', '.', $saleRaw);
+            if (!is_numeric($sale) || (float) $sale < 0.0) {
+                return 'Sale price cannot be negative.';
+            }
+        }
+        $shippingRaw = trim((string) (is_scalar($body['shipping_cost'] ?? null) ? $body['shipping_cost'] : ''));
+        if ($shippingRaw !== '') {
+            $shipping = str_replace(',', '.', $shippingRaw);
+            if (!is_numeric($shipping) || (float) $shipping < 0.0) {
+                return 'Shipping cost cannot be negative.';
+            }
+        }
+        foreach (['shipping_time_min', 'shipping_time_max'] as $key) {
+            $raw = trim((string) (is_scalar($body[$key] ?? null) ? $body[$key] : ''));
+            if ($raw !== '' && (!is_numeric($raw) || (int) $raw < 1 || (int) $raw > 365)) {
+                return 'Delivery time must be between 1 and 365 days.';
+            }
+        }
+        foreach (['sale_price_start', 'sale_price_end'] as $key) {
+            $raw = trim((string) (is_scalar($body[$key] ?? null) ? $body[$key] : ''));
+            if ($raw !== '' && self::parseLocalDateTime($raw) === null) {
+                return 'Sale price date is not a valid date.';
+            }
+        }
+
+        return null;
+    }
+
     private function scheduledPublishError(array $body): ?string
     {
         $raw = is_string($body['published_at'] ?? null) ? trim($body['published_at']) : '';
-        if ($raw !== '' && \DateTimeImmutable::createFromFormat('Y-m-d\TH:i', $raw) === false) {
+        if ($raw !== '' && self::parseLocalDateTime($raw) === null) {
             return 'Publish date & time is not a valid date.';
         }
         if (($body['status'] ?? 'draft') === 'scheduled' && $raw === '') {
@@ -1004,8 +1086,8 @@ final class ProductController
         if ($raw === '') {
             return null;
         }
-        $expiresAt = \DateTimeImmutable::createFromFormat('Y-m-d\TH:i', $raw);
-        if ($expiresAt === false) {
+        $expiresAt = self::parseLocalDateTime($raw);
+        if ($expiresAt === null) {
             return 'Expiry date & time is not a valid date.';
         }
         if ($expiresAt <= new \DateTimeImmutable()) {
@@ -1035,7 +1117,8 @@ final class ProductController
     {
         $product->setLanguage($body['language'] ?? $product->getLanguage());
         if (array_key_exists('translation_of', $body)) {
-            $product->setTranslationOf($body['translation_of'] !== '' ? (int) $body['translation_of'] : null);
+            $rawTranslation = trim((string) (is_scalar($body['translation_of']) ? $body['translation_of'] : ''));
+            $product->setTranslationOf($rawTranslation !== '' && (int) $rawTranslation > 0 ? (int) $rawTranslation : null);
         }
         $product->setSku(!empty($body['sku']) ? trim($body['sku']) : null);
         $product->setDescription(!empty($body['description']) ? $body['description'] : null);
@@ -1045,12 +1128,8 @@ final class ProductController
 
         $saleStartRaw = $body['sale_price_start'] ?? '';
         $saleEndRaw   = $body['sale_price_end']   ?? '';
-        $product->setSalePriceStart(
-            $saleStartRaw !== '' ? \DateTimeImmutable::createFromFormat('Y-m-d\TH:i', $saleStartRaw) ?: null : null
-        );
-        $product->setSalePriceEnd(
-            $saleEndRaw !== '' ? \DateTimeImmutable::createFromFormat('Y-m-d\TH:i', $saleEndRaw) ?: null : null
-        );
+        $product->setSalePriceStart(self::parseLocalDateTime($saleStartRaw));
+        $product->setSalePriceEnd(self::parseLocalDateTime($saleEndRaw));
 
         $product->setStockQuantity((int) ($body['stock_quantity'] ?? 0));
         // Allow-list: a garbage status would silently make the product
@@ -1090,12 +1169,7 @@ final class ProductController
         // status choice; the mapping below restores it. A direct
         // status='scheduled' is still honored for backward compatibility.
         $scheduling = !empty($body['set_schedule']);
-        $publishAt  = !empty($body['published_at'])
-            ? \DateTimeImmutable::createFromFormat('Y-m-d\TH:i', $body['published_at'])
-            : null;
-        if ($publishAt === false) {
-            $publishAt = null;
-        }
+        $publishAt  = self::parseLocalDateTime($body['published_at'] ?? null);
         if ($scheduling && $publishAt !== null && $status === 'draft') {
             $product->schedule($publishAt);
         } elseif ($scheduling && $publishAt !== null && $status === 'unlisted') {
@@ -1122,10 +1196,7 @@ final class ProductController
         if (!$scheduling && $status !== 'scheduled') {
             $product->setExpiresAt(null);
         } else {
-            $expiresAt = !empty($body['expires_at'])
-                ? \DateTimeImmutable::createFromFormat('Y-m-d\TH:i', $body['expires_at'])
-                : false;
-            $product->setExpiresAt($expiresAt !== false ? $expiresAt : null);
+            $product->setExpiresAt(self::parseLocalDateTime($body['expires_at'] ?? null));
         }
         $product->setCommentStatus($body['comment_status'] ?? 'use_global');
         $allowedVoteStatuses = ['use_global', 'enabled', 'disabled'];
@@ -1137,8 +1208,10 @@ final class ProductController
         $product->setShippingCost(!empty($body['shipping_cost']) ? (float) str_replace(',', '.', $body['shipping_cost']) : null);
 
         // Estimated delivery time (min/max days, integer, optional)
-        $product->setShippingTimeMin(!empty($body['shipping_time_min']) ? (int) $body['shipping_time_min'] : null);
-        $product->setShippingTimeMax(!empty($body['shipping_time_max']) ? (int) $body['shipping_time_max'] : null);
+        $shippingMin = (int) ($body['shipping_time_min'] ?? 0);
+        $shippingMax = (int) ($body['shipping_time_max'] ?? 0);
+        $product->setShippingTimeMin($shippingMin > 0 ? $shippingMin : null);
+        $product->setShippingTimeMax($shippingMax > 0 ? $shippingMax : null);
 
         // Parse and validate shipping_country_overrides_json
         $overridesJson = $body['shipping_country_overrides_json'] ?? '{}';
@@ -1535,8 +1608,8 @@ final class ProductController
                 'sku'                        => trim($v['sku'] ?? ''),
                 'price'                      => (float) str_replace(',', '.', (string) ($v['price'] ?? 0)),
                 'sale_price'                 => !empty($v['sale_price']) ? (float) str_replace(',', '.', $v['sale_price']) : null,
-                'sale_price_start'           => !empty($v['sale_price_start']) ? trim($v['sale_price_start']) : null,
-                'sale_price_end'             => !empty($v['sale_price_end']) ? trim($v['sale_price_end']) : null,
+                'sale_price_start'           => self::formatLocalDateTime($v['sale_price_start'] ?? null),
+                'sale_price_end'             => self::formatLocalDateTime($v['sale_price_end'] ?? null),
                 'stock_quantity'             => (int) ($v['stock_quantity'] ?? 0),
                 'stock_status'               => in_array($v['stock_status'] ?? '', ['in_stock', 'out_of_stock', 'on_backorder'], true)
                     ? (string) ($v['stock_status'] ?? 'in_stock')

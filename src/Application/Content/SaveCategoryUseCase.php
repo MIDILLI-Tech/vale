@@ -53,6 +53,9 @@ final class SaveCategoryUseCase
             );
             $cat->setSlug($slug);
 
+            $parentId = isset($data['parent_id']) && $data['parent_id'] !== '' ? (int) $data['parent_id'] : null;
+            $this->validateParent($parentId, $contentType, $id);
+
             $oldUrl = $this->archiveUrlFor($contentType, $oldSlug);
             $newUrl = $this->archiveUrlFor($contentType, (string) $slug);
             if ($oldSlug !== (string) $slug) {
@@ -77,6 +80,12 @@ final class SaveCategoryUseCase
                 if ($original === null) {
                     throw ValidationException::withMessages(['translation_of' => 'Selected original not found.']);
                 }
+                if ($original->getContentType() !== $contentType) {
+                    throw ValidationException::withMessages(['translation_of' => 'Selected original belongs to another content type.']);
+                }
+                if ($original->getTranslationOf() !== null) {
+                    throw ValidationException::withMessages(['translation_of' => 'Cannot translate a translation.']);
+                }
                 if ($original->getLanguage() === $lang) {
                     throw ValidationException::withMessages(['translation_of' => 'Cannot translate into the same language.']);
                 }
@@ -91,12 +100,45 @@ final class SaveCategoryUseCase
             }
         }
 
-        $cat->setDescription($data['description'] ?? null);
         $parentId = isset($data['parent_id']) && $data['parent_id'] !== '' ? (int) $data['parent_id'] : null;
+        if ($id === null) {
+            $this->validateParent($parentId, $contentType, null);
+        }
+
+        $cat->setDescription($data['description'] ?? null);
         $cat->setParentId($parentId);
         $cat->setSortOrder((int) ($data['sort_order'] ?? 0));
 
         return $this->categories->save($cat);
+    }
+
+    private function validateParent(?int $parentId, string $contentType, ?int $selfId): void
+    {
+        if ($parentId === null) {
+            return;
+        }
+
+        if ($selfId !== null && $parentId === $selfId) {
+            throw ValidationException::withMessages(['parent_id' => 'A category cannot be its own parent.']);
+        }
+
+        $seen      = [];
+        $currentId = $parentId;
+        while ($currentId !== null) {
+            if (($selfId !== null && $currentId === $selfId) || isset($seen[$currentId])) {
+                throw ValidationException::withMessages(['parent_id' => 'The selected parent creates a cycle.']);
+            }
+            $seen[$currentId] = true;
+
+            $parent = $this->categories->findById($currentId);
+            if ($parent === null) {
+                throw ValidationException::withMessages(['parent_id' => 'Selected parent category was not found.']);
+            }
+            if ($parent->getContentType() !== $contentType) {
+                throw ValidationException::withMessages(['parent_id' => 'Selected parent belongs to another content type.']);
+            }
+            $currentId = $parent->getParentId();
+        }
     }
 
     private function archiveUrlFor(string $contentType, string $slug): string

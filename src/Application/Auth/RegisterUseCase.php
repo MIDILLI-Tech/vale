@@ -87,7 +87,6 @@ final class RegisterUseCase
         $existingSub = $this->subscribers->findByEmail($emailStr);
         if ($existingSub !== null) {
             $existingSub->setUserId($user->getId());
-            $existingSub->setTier('free');
             $this->subscribers->save($existingSub);
         } else {
             $sub = new Subscriber($emailStr, bin2hex(random_bytes(16)));

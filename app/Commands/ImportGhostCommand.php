@@ -19,6 +19,8 @@ use ValeApp\Infrastructure\Auth\PasswordHasher;
 use ValeApp\Infrastructure\Cache\PageCache;
 use ValeApp\Infrastructure\Content\ButtonBlockConverter;
 use ValeApp\Infrastructure\Content\GhostAssetExtractor;
+use ValeApp\Infrastructure\Http\RemoteFetchException;
+use ValeApp\Infrastructure\Http\SafeRemoteFetcher;
 use ValeApp\Infrastructure\Media\MediaScanService;
 
 /**
@@ -29,7 +31,8 @@ final class ImportGhostCommand extends Command
     use BackfillsMediaVariants;
     use FlushesPageCache;
 
-    private const IMAGE_EXTENSIONS = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'svg', 'avif'];
+    private const IMAGE_EXTENSIONS         = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'svg', 'avif'];
+    private const MAX_IMAGE_DOWNLOAD_BYTES = 20971520;
 
     private SymfonyStyle $io;
     private bool $dryRun   = false;
@@ -41,14 +44,22 @@ final class ImportGhostCommand extends Command
     private array $mediaMap = [];
 
     private ?MediaOwnerResolver $mediaOwner = null;
+    private ?SafeRemoteFetcher $fetcher     = null;
 
     public function __construct(
         private readonly Connection $valeDb,
         private readonly PasswordHasher $hasher,
         private readonly ?MediaScanService $scanner = null,
         private readonly ?PageCache $pageCache = null,
+        ?SafeRemoteFetcher $fetcher = null,
     ) {
+        $this->fetcher = $fetcher;
         parent::__construct();
+    }
+
+    private function remoteFetcher(): SafeRemoteFetcher
+    {
+        return $this->fetcher ??= new SafeRemoteFetcher();
     }
 
     /**
@@ -273,11 +284,16 @@ final class ImportGhostCommand extends Command
 
         $freshDownload = false;
         if (!file_exists($destPath)) {
-            $context = stream_context_create([
-                'http' => ['timeout' => 30, 'user_agent' => 'Vale Ghost Importer/1.0'],
-            ]);
-            $content = @file_get_contents($url, false, $context);
-            if ($content === false) {
+            try {
+                $fetch   = $this->remoteFetcher()->open($url, 'Vale Ghost Importer/1.0', 30);
+                $stream  = $fetch['stream'];
+                $content = stream_get_contents($stream, self::MAX_IMAGE_DOWNLOAD_BYTES + 1);
+                fclose($stream);
+            } catch (RemoteFetchException) {
+                return null;
+            }
+
+            if ($content === false || $content === '' || strlen($content) > self::MAX_IMAGE_DOWNLOAD_BYTES) {
                 return null;
             }
             if (@file_put_contents($destPath, $content) === false) {

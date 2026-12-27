@@ -31,8 +31,11 @@ final class AuthorController
             return $this->twig->render($response->withStatus(404), 'errors/404.twig');
         }
 
-        $perPage = max(1, min(50, (int) $this->settings->get('posts_per_page', '10')));
-        $page    = max(1, (int) ($request->getQueryParams()['page'] ?? 1));
+        $perPage       = max(1, min(50, (int) $this->settings->get('posts_per_page', '10')));
+        $pageParam     = $request->getQueryParams()['page'] ?? 1;
+        $page          = max(1, min(100000, is_scalar($pageParam) ? (int) $pageParam : 1));
+        $currentLocale = $this->twig->getEnvironment()->getGlobals()['current_locale'] ?? 'en';
+        $fallback      = $this->settings->get('i18n_display_originals_fallback', '1') === '1';
 
         $filters = [
             'content_type'    => 'post',
@@ -40,9 +43,23 @@ final class AuthorController
             'exclude_expired' => true,
             'author_id'       => (int) $author->getId(),
         ];
+        if ($this->settings->get('multi_language_content', '0') === '1') {
+            $filters['language'] = $currentLocale;
+            if ($fallback) {
+                $filters['language_fallback'] = true;
+            }
+        }
 
         $posts = $this->posts->findAll(new Pagination($page, $perPage), $filters);
         $total = $this->posts->count($filters);
+        if (empty($posts) && !empty($filters['language']) && !$fallback) {
+            $defaultLocale = $this->settings->get('default_locale', 'en');
+            if ($filters['language'] !== $defaultLocale) {
+                $filters['language'] = $defaultLocale;
+                $posts               = $this->posts->findAll(new Pagination($page, $perPage), $filters);
+                $total               = $this->posts->count($filters);
+            }
+        }
 
         $profilesEnabled = $this->settings->get('user_profiles_enabled', '0') === '1';
         $bio             = $profilesEnabled ? trim((string) $author->getBio()) : '';

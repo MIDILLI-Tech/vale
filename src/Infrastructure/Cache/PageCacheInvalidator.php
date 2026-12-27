@@ -69,14 +69,15 @@ final class PageCacheInvalidator
                 }
                 $this->invalidateTaxonomies(
                     $post,
-                    $custom->getCategoryPrefix() ?: '/category',
-                    $custom->getTagPrefix() ?: '/tag',
+                    rtrim($base, '/') . $this->prefixed('routing_category_prefix', '/category'),
+                    rtrim($base, '/') . $this->prefixed('routing_tag_prefix', '/tag'),
                 );
                 return;
             }
         }
 
         // 'post', or a custom type whose definition is missing (legacy data).
+        $this->invalidate($blogPrefix . '/author/' . $post->getAuthorId());
         $this->invalidate($blogPrefix . '/' . $slug);
         $this->invalidateTaxonomies(
             $post,

@@ -110,7 +110,7 @@ final class DoctorCommand extends Command
         if ($appKey === null || $appKey === '' || $appKey === 'YourAppKeyHere') {
             $io->writeln('❌  APP_KEY not set');
             $failed++;
-        } elseif (!preg_match('/^[a-f0-9]{64}$/', $appKey) && !preg_match('/^[a-f0-9]{32}$/', $appKey)) {
+        } elseif (!preg_match('/^[a-f0-9]{64}$/i', $appKey) && !preg_match('/^[a-f0-9]{32}$/i', $appKey)) {
             $io->writeln('❌  APP_KEY format invalid (expected 64 hex characters)');
             $failed++;
         } elseif (!extension_loaded('sodium')) {
@@ -180,7 +180,7 @@ final class DoctorCommand extends Command
         }
 
         if ($hasUrl) {
-            $isHttps = str_starts_with((string) $appUrl, 'https://');
+            $isHttps = str_starts_with(strtolower((string) $appUrl), 'https://');
             $io->writeln(($isHttps ? '✅  ' : '⚠️  ') . 'APP_URL uses HTTPS' . ($isHttps ? '' : ' (' . $appUrl . ')'));
             $isHttps ? $passed++ : $warnings++;
             if (!$isHttps && $appEnv === 'production') {
@@ -361,7 +361,8 @@ final class DoctorCommand extends Command
             // ── Expired Products ──
             try {
                 $expiredCount = (int) $this->connection->fetchOne(
-                    "SELECT COUNT(*) FROM " . VL_DB_PREFIX . "products WHERE status IN ('published', 'unlisted') AND expires_at IS NOT NULL AND expires_at <= NOW()"
+                    "SELECT COUNT(*) FROM " . VL_DB_PREFIX . "products WHERE status IN ('published', 'unlisted') AND expires_at IS NOT NULL AND expires_at <= ?",
+                    [date('Y-m-d H:i:s')]
                 );
                 if ($expiredCount > 0) {
                     $io->writeln("⚠️  {$expiredCount} product(s) have expired but are still live — run `php vale cron:run` to expire them.");
@@ -377,7 +378,8 @@ final class DoctorCommand extends Command
             // ── Expired Posts/Pages ──
             try {
                 $expiredCount = (int) $this->connection->fetchOne(
-                    "SELECT COUNT(*) FROM " . VL_DB_PREFIX . "posts WHERE status IN ('published', 'unlisted') AND expires_at IS NOT NULL AND expires_at <= NOW()"
+                    "SELECT COUNT(*) FROM " . VL_DB_PREFIX . "posts WHERE status IN ('published', 'unlisted') AND expires_at IS NOT NULL AND expires_at <= ?",
+                    [date('Y-m-d H:i:s')]
                 );
                 if ($expiredCount > 0) {
                     $io->writeln("⚠️  {$expiredCount} post(s)/page(s) have expired but are still live — run `php vale cron:run` to expire them.");
@@ -503,7 +505,7 @@ final class DoctorCommand extends Command
             'storage/cache/container',
             'storage/sessions',
             'storage/uploads',
-            'storage/ratelimit',
+            'storage/cache/ratelimit',
             'storage/backups',
             'storage/framework',
             'public',

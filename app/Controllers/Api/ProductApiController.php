@@ -26,6 +26,8 @@ final class ProductApiController
 
     private const WRITE_ABILITY = 'write:products';
 
+    private const MAX_PAGE = 1_000_000;
+
     /** Payload fields stored as text; JSON clients also send them as numbers. */
     private const STRING_FIELDS = [
         'name', 'slug', 'sku', 'description', 'short_description', 'status', 'type', 'shipping_class',
@@ -56,7 +58,7 @@ final class ProductApiController
     public function index(ServerRequestInterface $request, ResponseInterface $response): ResponseInterface
     {
         $params  = $request->getQueryParams();
-        $page    = max(1, (int) ($params['page'] ?? 1));
+        $page    = min(self::MAX_PAGE, max(1, (int) ($params['page'] ?? 1)));
         $perPage = min(100, max(1, (int) ($params['per_page'] ?? 15)));
 
         try {
@@ -157,7 +159,8 @@ final class ProductApiController
             return $this->error($response, 422, $e->getMessage());
         }
 
-        if (empty($data['name'])) {
+        $name = trim((string) ($data['name'] ?? ''));
+        if ($name === '') {
             return $this->error($response, 422, 'Product name is required.');
         }
 
@@ -166,19 +169,25 @@ final class ProductApiController
         }
 
         try {
-            $slug    = $this->slugService->unique($data['slug'] ?? $data['name'], VL_DB_PREFIX . 'products');
-            $product = new Product($data['name'], $slug);
+            $slug = $this->slugService->unique($data['slug'] ?? $name, VL_DB_PREFIX . 'products');
 
+            $product = new Product($name, $slug);
             $this->applyData($product, $data, $userId);
             $downloadFileIds = $this->importDownloadFiles($data, $userId);
+            if (isset($data['variations']) && is_array($data['variations'])) {
+                self::validateVariationsBeforeSave($data['variations']);
+            }
+            $galleryIds = isset($data['gallery']) && is_array($data['gallery'])
+                ? $this->resolveGalleryIds($data['gallery'], $userId)
+                : null;
 
             $this->products->save($product);
             if ($downloadFileIds !== null) {
                 $this->products->saveDownloadFileIds((int) $product->getId(), $downloadFileIds);
             }
 
-            if (isset($data['gallery']) && is_array($data['gallery'])) {
-                $this->saveGallery($product, $data['gallery'], $userId);
+            if ($galleryIds !== null) {
+                $this->products->saveGalleryImages((int) $product->getId(), $galleryIds);
             }
 
             if (!empty($data['variations']) && is_array($data['variations'])) {
@@ -216,7 +225,11 @@ final class ProductApiController
             $data = self::normalizeStrings($data);
 
             if (isset($data['name'])) {
-                $product->setName($data['name']);
+                $name = trim((string) $data['name']);
+                if ($name === '') {
+                    return $this->error($response, 422, 'Product name is required.');
+                }
+                $product->setName($name);
             }
 
             if (isset($data['slug'])) {
@@ -245,14 +258,20 @@ final class ProductApiController
         try {
             $this->applyData($product, $data, $userId);
             $downloadFileIds = $this->importDownloadFiles($data, $userId);
+            if (isset($data['variations']) && is_array($data['variations'])) {
+                self::validateVariationsBeforeSave($data['variations']);
+            }
+            $galleryIds = isset($data['gallery']) && is_array($data['gallery'])
+                ? $this->resolveGalleryIds($data['gallery'], $userId)
+                : null;
 
             $this->products->save($product);
             if ($downloadFileIds !== null) {
                 $this->products->saveDownloadFileIds($id, $downloadFileIds);
             }
 
-            if (isset($data['gallery']) && is_array($data['gallery'])) {
-                $this->saveGallery($product, $data['gallery'], $userId);
+            if ($galleryIds !== null) {
+                $this->products->saveGalleryImages($id, $galleryIds);
             }
 
             if (isset($data['variations']) && is_array($data['variations'])) {
@@ -301,8 +320,9 @@ final class ProductApiController
     public function storeCategory(ServerRequestInterface $request, ResponseInterface $response): ResponseInterface
     {
         $data = (array) $request->getParsedBody();
+        $name = isset($data['name']) && is_scalar($data['name']) ? trim((string) $data['name']) : '';
 
-        if (empty($data['name'])) {
+        if ($name === '') {
             return $this->error($response, 422, 'Category name is required.');
         }
 
@@ -315,7 +335,7 @@ final class ProductApiController
                 return $this->error($response, 422, 'Invalid category slug.');
             }
         } else {
-            $slug = $this->slugService->unique((string) $data['name'], VL_DB_PREFIX . 'product_categories');
+            $slug = $this->slugService->unique($name, VL_DB_PREFIX . 'product_categories');
         }
 
         $existing = $this->categories->findBySlug($slug);
@@ -326,12 +346,20 @@ final class ProductApiController
             ]);
         }
 
-        $category = new ProductCategory((string) $data['name'], $slug);
+        $parentId = null;
+        if (!empty($data['parent_id'])) {
+            $parentId = (int) $data['parent_id'];
+            if ($parentId <= 0 || $this->categories->findById($parentId) === null) {
+                return $this->error($response, 422, 'Parent category not found.');
+            }
+        }
+
+        $category = new ProductCategory($name, $slug);
         if (!empty($data['description'])) {
             $category->setDescription((string) $data['description']);
         }
-        if (!empty($data['parent_id'])) {
-            $category->setParentId((int) $data['parent_id']);
+        if ($parentId !== null) {
+            $category->setParentId($parentId);
         }
 
         $saved = $this->categories->save($category);
@@ -368,11 +396,12 @@ final class ProductApiController
             $p->setShortDescription($data['short_description']);
         }
         if (isset($data['price'])) {
-            $p->setPrice((float) str_replace(',', '.', (string) $data['price']));
+            $p->setPrice(self::parseNonNegativeFloat($data['price'], 'price'));
         }
         if (array_key_exists('sale_price', $data)) {
-            $salePrice = $data['sale_price'] !== null && trim((string) $data['sale_price']) !== ''
-                ? (float) str_replace(',', '.', (string) $data['sale_price']) : null;
+            $saleRaw   = $data['sale_price'];
+            $salePrice = $saleRaw !== null && (!is_scalar($saleRaw) || trim((string) $saleRaw) !== '')
+                ? self::parseNonNegativeFloat($saleRaw, 'sale_price') : null;
             $p->setSalePrice($salePrice);
         }
         if (array_key_exists('sale_price_start', $data)) {
@@ -458,7 +487,8 @@ final class ProductApiController
             $p->setShippingClass($data['shipping_class']);
         }
         if (isset($data['shipping_cost'])) {
-            $cost = $data['shipping_cost'] !== null ? (float) str_replace(',', '.', (string) $data['shipping_cost']) : null;
+            $cost = $data['shipping_cost'] !== null
+                ? self::parseNonNegativeFloat($data['shipping_cost'], 'shipping_cost') : null;
             $p->setShippingCost($cost);
         }
 
@@ -669,7 +699,13 @@ final class ProductApiController
         return array_unique($ids);
     }
 
-    private function saveGallery(Product $p, array $galleryData, int $userId): void
+    /**
+     * Resolves gallery references before the product row is written, so a
+     * failed import cannot leave a half-created or half-updated product behind.
+     *
+     * @return int[]
+     */
+    private function resolveGalleryIds(array $galleryData, int $userId): array
     {
         $ids = [];
         foreach ($galleryData as $img) {
@@ -683,7 +719,57 @@ final class ProductApiController
             }
             $ids[] = $id;
         }
-        $this->products->saveGalleryImages((int) $p->getId(), $ids);
+
+        return $ids;
+    }
+
+    /** @param array<string, mixed> $variationsData */
+    private static function validateVariationsBeforeSave(array $variationsData): void
+    {
+        foreach ($variationsData as $vData) {
+            if (!is_array($vData)) {
+                throw new DomainException('Each "variations" entry must be an object.');
+            }
+            if (array_key_exists('price', $vData) && $vData['price'] !== null) {
+                self::parseNonNegativeFloat($vData['price'], 'variation price');
+            }
+            if (array_key_exists('sale_price', $vData) && $vData['sale_price'] !== null) {
+                $raw = $vData['sale_price'];
+                if (!is_scalar($raw) || trim((string) $raw) !== '') {
+                    self::parseNonNegativeFloat($raw, 'variation sale_price');
+                }
+            }
+            if (array_key_exists('shipping_cost', $vData) && $vData['shipping_cost'] !== null) {
+                $raw = $vData['shipping_cost'];
+                if (!is_scalar($raw) || trim((string) $raw) !== '') {
+                    self::parseNonNegativeFloat($raw, 'variation shipping_cost');
+                }
+            }
+            foreach (['sale_price_start', 'sale_price_end'] as $dateField) {
+                if (array_key_exists($dateField, $vData) && $vData[$dateField] !== null) {
+                    self::parseSaleDate($vData[$dateField], 'variation ' . $dateField);
+                }
+            }
+        }
+    }
+
+    private static function parseNonNegativeFloat(mixed $value, string $field): float
+    {
+        if (!is_scalar($value)) {
+            throw new DomainException("\"{$field}\" must be a number.");
+        }
+
+        $raw = str_replace(',', '.', trim((string) $value));
+        if ($raw === '' || !is_numeric($raw)) {
+            throw new DomainException("\"{$field}\" must be a number.");
+        }
+
+        $number = (float) $raw;
+        if (!is_finite($number) || $number < 0.0) {
+            throw new DomainException("\"{$field}\" cannot be negative.");
+        }
+
+        return $number;
     }
 
     private function saveVariations(Product $p, array $variationsData, int $userId): void
@@ -716,7 +802,8 @@ final class ProductApiController
                 'attributes'                 => $vData['attributes']                 ?? [],
                 'sku'                        => $vData['sku']                        ?? null,
                 'price'                      => self::toFloat($vData['price'] ?? 0),
-                'sale_price'                 => isset($vData['sale_price']) ? self::toFloat($vData['sale_price']) : null,
+                'sale_price'                 => isset($vData['sale_price']) && is_scalar($vData['sale_price']) && trim((string) $vData['sale_price']) !== ''
+                    ? self::toFloat($vData['sale_price']) : null,
                 'sale_price_start'           => self::formatSaleDate($vData['sale_price_start'] ?? null),
                 'sale_price_end'             => self::formatSaleDate($vData['sale_price_end'] ?? null),
                 'stock_quantity'             => (int) ($vData['stock_quantity']      ?? 0),
@@ -904,14 +991,30 @@ final class ProductApiController
      */
     private static function parseSaleDate(mixed $value, string $field): ?\DateTimeImmutable
     {
-        if ($value === null || trim((string) $value) === '') {
+        if ($value === null) {
             return null;
         }
+        if (!is_scalar($value)) {
+            throw new DomainException("Invalid datetime for \"{$field}\". Use ISO-8601, e.g. 2026-12-01T00:00:00+00:00.");
+        }
+
+        $raw = trim((string) $value);
+        if ($raw === '') {
+            return null;
+        }
+
         try {
-            return new \DateTimeImmutable(trim((string) $value));
+            $date = new \DateTimeImmutable($raw);
         } catch (\Throwable) {
             throw new DomainException("Invalid datetime for \"{$field}\". Use ISO-8601, e.g. 2026-12-01T00:00:00+00:00.");
         }
+
+        $errors = \DateTimeImmutable::getLastErrors();
+        if ($errors !== false && ($errors['warning_count'] > 0 || $errors['error_count'] > 0)) {
+            throw new DomainException("Invalid datetime for \"{$field}\". Use ISO-8601, e.g. 2026-12-01T00:00:00+00:00.");
+        }
+
+        return $date;
     }
 
     private static function formatSaleDate(mixed $value): ?string

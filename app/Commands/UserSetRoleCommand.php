@@ -85,17 +85,23 @@ final class UserSetRoleCommand extends Command
         $userId = (int) $user['id'];
         $roleId = (int) $role['id'];
 
-        $this->connection->delete(VL_DB_PREFIX . 'user_roles', ['user_id' => $userId]);
+        $this->connection->transactional(function () use ($userId, $roleId): void {
+            $this->connection->delete(VL_DB_PREFIX . 'user_roles', ['user_id' => $userId]);
 
-        $this->connection->insert(VL_DB_PREFIX . 'user_roles', [
-            'user_id'    => $userId,
-            'role_id'    => $roleId,
-            'created_at' => date('Y-m-d H:i:s'),
-        ]);
+            $this->connection->insert(VL_DB_PREFIX . 'user_roles', [
+                'user_id'    => $userId,
+                'role_id'    => $roleId,
+                'created_at' => date('Y-m-d H:i:s'),
+            ]);
 
-        $this->connection->update(VL_DB_PREFIX . 'users', [
-            'updated_at' => date('Y-m-d H:i:s'),
-        ], ['id' => $userId]);
+            $this->connection->update(VL_DB_PREFIX . 'users', [
+                'updated_at' => date('Y-m-d H:i:s'),
+            ], ['id' => $userId]);
+            $this->connection->executeStatement(
+                'UPDATE ' . VL_DB_PREFIX . 'users SET session_version = session_version + 1 WHERE id = ?',
+                [$userId],
+            );
+        });
 
         $output->writeln("<info>Role '{$roleSlug}' assigned to user '{$user['name']}' ({$user['email']}).</info>");
 

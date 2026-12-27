@@ -113,8 +113,13 @@ final class CommentNotificationService
         }
 
         $commentsPP  = max(1, (int) $this->settings->get('comments_per_page', '5'));
-        $parent      = $this->comments->findById($reply->getParentId());
-        $parentId    = $parent?->getId() ?? $reply->getParentId();
+        $rootId      = $reply->getParentId();
+        $current     = $this->comments->findById($rootId);
+        $guard       = 0;
+        while ($current !== null && $current->getParentId() !== null && $guard++ < 100) {
+            $rootId  = $current->getParentId();
+            $current = $this->comments->findById($rootId);
+        }
 
         $topLevel    = $this->comments->findTopLevelByEntityPaginated(
             $reply->getEntityType(),
@@ -124,7 +129,7 @@ final class CommentNotificationService
 
         $page = 1;
         foreach ($topLevel as $i => $tl) {
-            if ((int) $tl->getId() === (int) $parentId) {
+            if ((int) $tl->getId() === (int) $rootId) {
                 $page = (int) ceil(($i + 1) / $commentsPP);
                 break;
             }

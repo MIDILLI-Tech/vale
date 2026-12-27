@@ -12,6 +12,7 @@ use ValeApp\Domain\Comment\Entity\Comment;
 use ValeApp\Domain\Comment\Repository\CommentRepositoryInterface;
 use ValeApp\Domain\Content\Repository\ContentTypeRepositoryInterface;
 use ValeApp\Domain\Content\Repository\PostRepositoryInterface;
+use ValeApp\Domain\Shared\Exception\DomainException;
 use ValeApp\Domain\Shared\ValueObject\Slug;
 use ValeApp\Domain\Shop\Entity\ProductVote;
 use ValeApp\Domain\Shop\Repository\OrderRepositoryInterface;
@@ -83,7 +84,12 @@ final class CommentController
         }
 
         if (!in_array($entityType, ['post', 'product'], true)) {
-            $contentTypeInfo = $this->contentTypes->findBySlug(new Slug($entityType));
+            try {
+                $contentTypeInfo = $this->contentTypes->findBySlug(new Slug($entityType));
+            } catch (DomainException) {
+                $this->session->flash('error', $this->translator->get('Comments are closed.'));
+                return $response->withHeader('Location', $referer)->withStatus(302);
+            }
             if ($contentTypeInfo === null || !in_array('comments', $contentTypeInfo->getSupports(), true)) {
                 return $response->withHeader('Location', $referer)->withStatus(302);
             }
@@ -214,7 +220,15 @@ final class CommentController
                 if ($canVote) {
                     $sessionId = $this->session->getId();
                     $userId    = $this->session->get('user_id');
-                    $vote      = new ProductVote($product->getId(), $sessionId, $rating, $userId);
+                    $vote      = $this->votes->findByProductAndSession($product->getId(), $sessionId);
+                    if ($vote === null && $userId !== null) {
+                        $vote = $this->votes->findByProductAndUser($product->getId(), (int) $userId);
+                    }
+                    if ($vote === null) {
+                        $vote = new ProductVote($product->getId(), $sessionId, $rating, $userId !== null ? (int) $userId : null);
+                    } else {
+                        $vote->setRating($rating);
+                    }
                     $vote->setCommentId($comment->getId());
                     $vote->setReview($content);
                     $this->votes->save($vote);
@@ -407,19 +421,35 @@ final class CommentController
             $post = $this->posts->findById($entityId);
             if ($post !== null) {
                 $entityTitle = $post->getTitle();
-                $entityUrl   = absolute_url('/' . ltrim((string) $post->getSlug(), '/'));
+                $prefix      = $this->configuredPrefix('routing_blog_prefix', '/blog');
+                $entityUrl   = absolute_url($prefix . '/' . ltrim((string) $post->getSlug(), '/'));
             }
         } elseif ($entityType === 'product') {
             $product = $this->products->findById($entityId);
             if ($product !== null) {
                 $entityTitle = $product->getName();
-                $entityUrl   = absolute_url('/shop/' . $product->getSlug());
+                $prefix      = $this->configuredPrefix('routing_shop_prefix', '/shop');
+                $entityUrl   = absolute_url($prefix . '/' . ltrim((string) $product->getSlug(), '/'));
             }
         } else {
             $post = $this->posts->findById($entityId);
             if ($post !== null) {
                 $entityTitle = $post->getTitle();
-                $entityUrl   = absolute_url('/' . ltrim((string) $post->getSlug(), '/'));
+                if ($post->getContentType() === 'page') {
+                    $prefix    = $this->configuredPrefix('routing_page_prefix', '');
+                    $pagePath  = $this->posts->buildPagePath($post);
+                    $entityUrl = absolute_url($prefix . '/' . ltrim($pagePath, '/'));
+                } else {
+                    $base = '/' . ltrim($entityType, '/');
+                    try {
+                        $contentType = $this->contentTypes->findBySlug(new Slug($entityType));
+                        if ($contentType !== null) {
+                            $base = rtrim($contentType->getPublicBasePath(), '/');
+                        }
+                    } catch (DomainException) {
+                    }
+                    $entityUrl = absolute_url($base . '/' . ltrim((string) $post->getSlug(), '/'));
+                }
             }
         }
 
@@ -462,5 +492,16 @@ final class CommentController
         } catch (\Throwable) {
             // Non-fatal
         }
+    }
+
+    private function configuredPrefix(string $key, string $default): string
+    {
+        $prefix = trim((string) ($this->settings->get($key, $default) ?? $default));
+        if ($prefix === '') {
+            $prefix = $default;
+        }
+        $prefix = '/' . trim($prefix, '/');
+
+        return $prefix === '/' ? '' : $prefix;
     }
 }

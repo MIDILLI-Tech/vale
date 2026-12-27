@@ -38,13 +38,17 @@ final class DbalCampaignRepository implements CampaignRepositoryInterface
         $params  = [];
         $types   = [];
         if ($search !== null && trim($search) !== '') {
-            $term   = '%' . trim($search) . '%';
-            $ors    = ['LOWER(c.subject) LIKE LOWER(?)', 'LOWER(c.subject_b) LIKE LOWER(?)', 'LOWER(c.from_email) LIKE LOWER(?)'];
+            $term   = LikePattern::contains(trim($search));
+            $ors    = [
+                'LOWER(c.subject) LIKE LOWER(?)' . LikePattern::ESCAPE,
+                'LOWER(c.subject_b) LIKE LOWER(?)' . LikePattern::ESCAPE,
+                'LOWER(c.from_email) LIKE LOWER(?)' . LikePattern::ESCAPE,
+            ];
             $params = [$term, $term, $term];
             $types  = [ParameterType::STRING, ParameterType::STRING, ParameterType::STRING];
             if ($searchBody) {
-                $ors[]    = 'LOWER(c.body_html) LIKE LOWER(?)';
-                $ors[]    = 'LOWER(COALESCE(c.body_html_b, \'\')) LIKE LOWER(?)';
+                $ors[]    = 'LOWER(c.body_html) LIKE LOWER(?)' . LikePattern::ESCAPE;
+                $ors[]    = 'LOWER(COALESCE(c.body_html_b, \'\')) LIKE LOWER(?)' . LikePattern::ESCAPE;
                 $params[] = $term;
                 $params[] = $term;
                 $types[]  = ParameterType::STRING;
@@ -68,13 +72,17 @@ final class DbalCampaignRepository implements CampaignRepositoryInterface
     public function count(?string $search = null, bool $searchBody = false): int
     {
         if ($search !== null && trim($search) !== '') {
-            $term   = '%' . trim($search) . '%';
-            $ors    = ['LOWER(subject) LIKE LOWER(?)', 'LOWER(subject_b) LIKE LOWER(?)', 'LOWER(from_email) LIKE LOWER(?)'];
+            $term   = LikePattern::contains(trim($search));
+            $ors    = [
+                'LOWER(subject) LIKE LOWER(?)' . LikePattern::ESCAPE,
+                'LOWER(subject_b) LIKE LOWER(?)' . LikePattern::ESCAPE,
+                'LOWER(from_email) LIKE LOWER(?)' . LikePattern::ESCAPE,
+            ];
             $params = [$term, $term, $term];
             $types  = [ParameterType::STRING, ParameterType::STRING, ParameterType::STRING];
             if ($searchBody) {
-                $ors[]    = 'LOWER(body_html) LIKE LOWER(?)';
-                $ors[]    = 'LOWER(COALESCE(body_html_b, \'\')) LIKE LOWER(?)';
+                $ors[]    = 'LOWER(body_html) LIKE LOWER(?)' . LikePattern::ESCAPE;
+                $ors[]    = 'LOWER(COALESCE(body_html_b, \'\')) LIKE LOWER(?)' . LikePattern::ESCAPE;
                 $params[] = $term;
                 $params[] = $term;
                 $types[]  = ParameterType::STRING;
@@ -149,7 +157,10 @@ final class DbalCampaignRepository implements CampaignRepositoryInterface
 
     public function delete(int $id): void
     {
-        $this->db->delete(VL_DB_PREFIX . 'newsletter_campaigns', ['id' => $id]);
+        $this->db->transactional(function () use ($id): void {
+            $this->db->delete(VL_DB_PREFIX . 'newsletter_campaign_recipients', ['campaign_id' => $id]);
+            $this->db->delete(VL_DB_PREFIX . 'newsletter_campaigns', ['id' => $id]);
+        });
     }
 
     public function clearRecipients(int $campaignId): void
@@ -189,9 +200,11 @@ final class DbalCampaignRepository implements CampaignRepositoryInterface
         $where  = 'r.campaign_id = ?';
         $params = [$campaignId];
         if ($search !== null && $search !== '') {
-            $where   .= ' AND (LOWER(s.email) LIKE LOWER(?) OR LOWER(s.name) LIKE LOWER(?))';
-            $params[] = '%' . $search . '%';
-            $params[] = '%' . $search . '%';
+            $term     = LikePattern::contains($search);
+            $where   .= ' AND (LOWER(s.email) LIKE LOWER(?)' . LikePattern::ESCAPE
+                . ' OR LOWER(s.name) LIKE LOWER(?)' . LikePattern::ESCAPE . ')';
+            $params[] = $term;
+            $params[] = $term;
         }
         if ($filter === 'opened') {
             $where .= ' AND r.opened_at IS NOT NULL';
@@ -218,9 +231,11 @@ final class DbalCampaignRepository implements CampaignRepositoryInterface
         $where  = 'r.campaign_id = ?';
         $params = [$campaignId];
         if ($search !== null && $search !== '') {
-            $where   .= ' AND (LOWER(s.email) LIKE LOWER(?) OR LOWER(s.name) LIKE LOWER(?))';
-            $params[] = '%' . $search . '%';
-            $params[] = '%' . $search . '%';
+            $term     = LikePattern::contains($search);
+            $where   .= ' AND (LOWER(s.email) LIKE LOWER(?)' . LikePattern::ESCAPE
+                . ' OR LOWER(s.name) LIKE LOWER(?)' . LikePattern::ESCAPE . ')';
+            $params[] = $term;
+            $params[] = $term;
         }
         if ($filter === 'opened') {
             $where .= ' AND r.opened_at IS NOT NULL';
@@ -330,7 +345,8 @@ final class DbalCampaignRepository implements CampaignRepositoryInterface
     {
         $orderBy = $pagination->orderByClause(
             ['id', 'subject', 'status', 'sent_at', 'created_at'],
-            'c.id DESC',
+            'id DESC',
+            'c',
         );
         $where  = 'r.campaign_id = c.id AND r.subscriber_id = ?';
         $params = [$subscriberId];

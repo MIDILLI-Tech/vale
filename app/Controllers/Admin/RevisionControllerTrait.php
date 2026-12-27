@@ -17,6 +17,8 @@ trait RevisionControllerTrait
 
     abstract private function mayRestoreRevision(Request $request, Post $post): bool;
 
+    abstract private function mayDeleteRevision(Request $request, Post $post): bool;
+
     /**
      * The newest revision is written just before each save, so its author is
      * the last editor; records without revisions fall back to the timestamp.
@@ -53,6 +55,9 @@ trait RevisionControllerTrait
         if ($post === null) {
             return $response->withStatus(404);
         }
+        if (!$this->mayRestoreRevision($request, $post)) {
+            return $response->withStatus(403);
+        }
 
         $revisions    = $this->revisions->findByPostId($postId);
         $userCache    = [];
@@ -87,6 +92,14 @@ trait RevisionControllerTrait
         $revId  = (int) $args['revId'];
         $postId = (int) $args['id'];
 
+        $post = $this->findRevisionedPost($postId);
+        if ($post === null) {
+            return $response->withStatus(404);
+        }
+        if (!$this->mayRestoreRevision($request, $post)) {
+            return $response->withStatus(403);
+        }
+
         $rev = $this->revisions->findById($revId);
         if ($rev === null || $rev->getPostId() !== $postId) {
             return $response->withStatus(404);
@@ -115,6 +128,9 @@ trait RevisionControllerTrait
         $post = $this->findRevisionedPost($postId);
         if ($post === null) {
             return $response->withStatus(404);
+        }
+        if (!$this->mayRestoreRevision($request, $post)) {
+            return $response->withStatus(403);
         }
 
         $rev = $this->revisions->findById($revId);
@@ -202,6 +218,7 @@ trait RevisionControllerTrait
         $post->setBody($rev->getBody());
         $post->setExcerpt($rev->getExcerpt());
         $this->posts->save($post);
+        $this->events?->doAction('post.updated', $post);
 
         $prefix     = $this->revisionUrlPrefix();
         $flashValue = $this->translator->get(
@@ -216,6 +233,14 @@ trait RevisionControllerTrait
     {
         $postId = (int) $args['id'];
         $revId  = (int) $args['revId'];
+
+        $post = $this->findRevisionedPost($postId);
+        if ($post === null) {
+            return $response->withStatus(404);
+        }
+        if (!$this->mayDeleteRevision($request, $post)) {
+            return $response->withStatus(403);
+        }
 
         $rev = $this->revisions->findById($revId);
         if ($rev === null || $rev->getPostId() !== $postId) {

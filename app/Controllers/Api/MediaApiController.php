@@ -14,6 +14,7 @@ use ValeApp\Infrastructure\Media\RemoteImageImporter;
 
 final class MediaApiController
 {
+    private const MAX_PAGE = 1_000_000;
     public function __construct(
         private readonly MediaRepositoryInterface $media,
         private readonly MediaUploadService $uploadService,
@@ -26,7 +27,7 @@ final class MediaApiController
     public function index(ServerRequestInterface $request, ResponseInterface $response): ResponseInterface
     {
         $params  = $request->getQueryParams();
-        $page    = max(1, (int) ($params['page'] ?? 1));
+        $page    = min(self::MAX_PAGE, max(1, (int) ($params['page'] ?? 1)));
         $perPage = min(100, max(1, (int) ($params['per_page'] ?? 30)));
 
         $items   = $this->media->findAll(new Pagination($page, $perPage));

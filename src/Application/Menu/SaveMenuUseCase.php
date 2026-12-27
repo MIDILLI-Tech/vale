@@ -34,25 +34,33 @@ final class SaveMenuUseCase
                 throw ValidationException::withMessages(['id' => 'Menu not found.']);
             }
             $menu->setName($data['name']);
+
+            $language = isset($data['language']) && $data['language'] !== ''
+                ? (string) $data['language']
+                : $menu->getLanguage();
+            $translationOf = array_key_exists('translation_of', $data)
+                ? ($data['translation_of'] !== '' && $data['translation_of'] !== null ? (int) $data['translation_of'] : null)
+                : $menu->getTranslationOf();
+
+            $this->validateTranslation($translationOf, $language, $id);
+
             $slug = $this->slugs->unique(
                 $data['slug'] ?? $data['name'],
                 VL_DB_PREFIX . 'menus',
                 'slug',
                 $id,
                 'language = ?',
-                [$menu->getLanguage()]
+                [$language]
             );
             $menu->setSlug($slug);
-
-            // Language and translation_of can be updated on edit too
-            if (isset($data['language']) && $data['language'] !== '') {
-                $menu->setLanguage($data['language']);
-            }
-            if (isset($data['translation_of'])) {
-                $menu->setTranslationOf($data['translation_of'] !== '' ? (int) $data['translation_of'] : null);
-            }
+            $menu->setLanguage($language);
+            $menu->setTranslationOf($translationOf);
         } else {
-            $lang = $data['language'] ?? 'en';
+            $lang          = $data['language'] ?? 'en';
+            $translationOf = isset($data['translation_of']) && $data['translation_of'] !== '' ? (int) $data['translation_of'] : null;
+
+            $this->validateTranslation($translationOf, (string) $lang, null);
+
             $slug = $this->slugs->unique(
                 $data['slug'] ?? $data['name'],
                 VL_DB_PREFIX . 'menus',
@@ -62,11 +70,14 @@ final class SaveMenuUseCase
                 [$lang]
             );
             $menu = new Menu($data['name'], $slug);
-            $menu->setLanguage($lang);
-            $menu->setTranslationOf(isset($data['translation_of']) && $data['translation_of'] !== '' ? (int) $data['translation_of'] : null);
+            $menu->setLanguage((string) $lang);
+            $menu->setTranslationOf($translationOf);
         }
 
-        $menu->setLocation($data['location'] ?? null);
+        if (array_key_exists('location', $data)) {
+            $location = $data['location'];
+            $menu->setLocation($location !== null && $location !== '' ? (string) $location : null);
+        }
         $this->menus->save($menu);
 
         if ($items === [] && $id !== null) {
@@ -76,6 +87,7 @@ final class SaveMenuUseCase
 
         // Replace menu items
         if (!empty($items)) {
+            $items          = array_values($items);
             $menuItems      = [];
             $parentIndexMap = []; // itemIndex => parent_index
             foreach ($items as $i => $itemData) {
@@ -87,19 +99,45 @@ final class SaveMenuUseCase
                 $mi->setSortOrder($itemData['sort_order'] ?? $i);
                 $mi->setCssClass($itemData['css_class'] ?? null);
                 // parent_index will be resolved to parent_id after all items are saved
-                $parentIndexMap[$i] = $itemData['parent_index'] ?? -1;
+                $parentIndexMap[$i] = isset($itemData['parent_index']) ? (int) $itemData['parent_index'] : -1;
                 $menuItems[]        = $mi;
             }
             $this->menus->replaceItems($menu->getId(), $menuItems);
 
             // Second pass: resolve parent_index -> parent_id (now all items have DB IDs)
-            $needsUpdate = false;
+            $needsUpdate       = false;
+            $resolvedParentIdx = [];
             foreach ($menuItems as $i => $mi) {
-                $pIdx = $parentIndexMap[$i];
-                if ($pIdx >= 0 && isset($menuItems[$pIdx])) {
-                    $mi->setParentId($menuItems[$pIdx]->getId());
-                    $needsUpdate = true;
+                $resolvedParentIdx[$i] = null;
+                $pIdx                  = $parentIndexMap[$i] ?? -1;
+                if ($pIdx < 0 || $pIdx === $i || !isset($menuItems[$pIdx])) {
+                    continue;
                 }
+
+                $walk  = $pIdx;
+                $seen  = [];
+                $valid = true;
+                while ($walk !== null && $walk >= 0) {
+                    if ($walk === $i || isset($seen[$walk])) {
+                        $valid = false;
+                        break;
+                    }
+                    $seen[$walk] = true;
+                    if (array_key_exists($walk, $resolvedParentIdx)) {
+                        $walk = $resolvedParentIdx[$walk];
+                    } else {
+                        $next = $parentIndexMap[$walk] ?? -1;
+                        $walk = $next >= 0 ? $next : null;
+                    }
+                }
+
+                if (!$valid) {
+                    continue;
+                }
+
+                $resolvedParentIdx[$i] = $pIdx;
+                $mi->setParentId($menuItems[$pIdx]->getId());
+                $needsUpdate = true;
             }
             if ($needsUpdate) {
                 foreach ($menuItems as $mi) {
@@ -111,5 +149,38 @@ final class SaveMenuUseCase
         }
 
         return $menu;
+    }
+
+    private function validateTranslation(?int $translationOf, string $language, ?int $selfId): void
+    {
+        if ($translationOf === null) {
+            return;
+        }
+
+        if ($selfId !== null && $translationOf === $selfId) {
+            throw ValidationException::withMessages(['translation_of' => 'A menu cannot be a translation of itself.']);
+        }
+
+        $original = $this->menus->findById($translationOf);
+        if ($original === null) {
+            throw ValidationException::withMessages(['translation_of' => 'Selected original not found.']);
+        }
+
+        if ($original->getTranslationOf() !== null) {
+            throw ValidationException::withMessages(['translation_of' => 'Cannot translate a translation.']);
+        }
+
+        if ($original->getLanguage() === $language) {
+            throw ValidationException::withMessages(['translation_of' => 'Cannot translate into the same language.']);
+        }
+
+        foreach ($this->menus->findAll() as $menu) {
+            if ($menu->getId() === $selfId) {
+                continue;
+            }
+            if ($menu->getTranslationOf() === $translationOf && $menu->getLanguage() === $language) {
+                throw ValidationException::withMessages(['translation_of' => 'This original already has a translation in this language.']);
+            }
+        }
     }
 }

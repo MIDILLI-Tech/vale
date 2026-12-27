@@ -77,6 +77,12 @@ final class SaveTagUseCase
                 if ($original === null) {
                     throw ValidationException::withMessages(['translation_of' => 'Selected original not found.']);
                 }
+                if ($original->getContentType() !== $contentType) {
+                    throw ValidationException::withMessages(['translation_of' => 'Selected original belongs to another content type.']);
+                }
+                if ($original->getTranslationOf() !== null) {
+                    throw ValidationException::withMessages(['translation_of' => 'Cannot translate a translation.']);
+                }
                 if ($original->getLanguage() === $lang) {
                     throw ValidationException::withMessages(['translation_of' => 'Cannot translate into the same language.']);
                 }

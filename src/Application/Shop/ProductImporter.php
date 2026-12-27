@@ -44,30 +44,7 @@ final class ProductImporter
             return [];
         }
 
-        // Sniff delimiter across multiple lines
-        $delimiter = ',';
-        if (($handle = fopen($filePath, 'r')) !== false) {
-            $commaCount = 0;
-            $semiCount  = 0;
-            $tabCount   = 0;
-
-            for ($i = 0; $i < 15; $i++) {
-                $line = fgets($handle);
-                if ($line === false) {
-                    break;
-                }
-                $commaCount += substr_count($line, ',');
-                $semiCount  += substr_count($line, ';');
-                $tabCount   += substr_count($line, "\t");
-            }
-            fclose($handle);
-
-            if ($tabCount > $commaCount && $tabCount > $semiCount) {
-                $delimiter = "\t";
-            } elseif ($semiCount > $commaCount && $semiCount > $tabCount) {
-                $delimiter = ';';
-            }
-        }
+        $delimiter = $this->sniffDelimiter($filePath);
 
         if (($handle = fopen($filePath, 'r')) !== false) {
             $headers = null;
@@ -101,6 +78,64 @@ final class ProductImporter
             fclose($handle);
         }
         return $rows;
+    }
+
+    /**
+     * Counts delimiter candidates outside quoted fields across the first 15
+     * CSV records so punctuation inside descriptions does not pick the wrong
+     * delimiter.
+     */
+    private function sniffDelimiter(string $filePath): string
+    {
+        $delimiter = ',';
+        $handle    = fopen($filePath, 'r');
+        if ($handle === false) {
+            return $delimiter;
+        }
+
+        $counts   = [',' => 0, ';' => 0, "\t" => 0];
+        $inQuotes = false;
+        $records  = 0;
+
+        while (!feof($handle) && $records < 15) {
+            $line = fgets($handle);
+            if ($line === false) {
+                break;
+            }
+            $length = strlen($line);
+            for ($i = 0; $i < $length; $i++) {
+                $char = $line[$i];
+                if ($char === '"') {
+                    if ($inQuotes && $i + 1 < $length && $line[$i + 1] === '"') {
+                        $i++;
+                        continue;
+                    }
+                    $inQuotes = !$inQuotes;
+                    continue;
+                }
+                if ($inQuotes) {
+                    continue;
+                }
+                if (isset($counts[$char])) {
+                    $counts[$char]++;
+                } elseif ($char === "\n") {
+                    $records++;
+                    if ($records >= 15) {
+                        break;
+                    }
+                }
+            }
+        }
+        fclose($handle);
+
+        if ($counts["\t"] > $counts[','] && $counts["\t"] > $counts[';']) {
+            return "\t";
+        }
+        if ($counts[';'] > $counts[','] && $counts[';'] > $counts["\t"]) {
+            return ';';
+        }
+
+        return $delimiter;
     }
 
     /**
@@ -196,6 +231,7 @@ final class ProductImporter
                         $relPath = "worksheets/sheet{$sheetId}.xml";
                     }
 
+                    $relPath  = ltrim($relPath, '/');
                     $fullPath = str_starts_with($relPath, 'xl/') ? $relPath : 'xl/' . $relPath;
 
                     if ($firstSheetPath === null) {
@@ -1304,15 +1340,25 @@ final class ProductImporter
 
             foreach ($grouped as $itemId => $productRows) {
                 // Find parent row
-                $parentRow = null;
-                $childRows = [];
+                $parentRow             = null;
+                $childRows             = [];
+                $hasRelationshipColumn = array_key_exists('Relationship', $productRows[0])
+                    || array_key_exists('relationship', $productRows[0]);
 
                 foreach ($productRows as $row) {
-                    $sku     = $row['Custom label (SKU)'] ?? $row['CustomLabel'] ?? $row['SKU'] ?? '';
-                    $details = $row['Variation details']  ?? $row['VariationDetails'] ?? '';
+                    $sku          = $row['Custom label (SKU)'] ?? $row['CustomLabel'] ?? $row['SKU'] ?? '';
+                    $details      = $this->ebayVariationDetails($row);
+                    $relationship = $hasRelationshipColumn
+                        ? strtolower(trim((string) ($row['Relationship'] ?? $row['relationship'] ?? '')))
+                        : null;
 
-                    // If SKU is empty, or details has a semicolon, it's the parent row!
-                    if ($sku === '' || str_contains($details, ';')) {
+                    if ($relationship !== null) {
+                        if ($relationship === 'variation') {
+                            $childRows[] = $row;
+                        } else {
+                            $parentRow = $row;
+                        }
+                    } elseif ($sku === '' || str_contains($details, ';')) {
                         $parentRow = $row;
                     } else {
                         $childRows[] = $row;
@@ -1327,11 +1373,21 @@ final class ProductImporter
                 // with a SKU is a simple product, not a variable one without options.
                 $childRows = array_values(array_filter(
                     $childRows,
-                    static fn (array $row): bool => trim((string) ($row['Variation details'] ?? $row['VariationDetails'] ?? '')) !== '',
+                    fn (array $row): bool => $this->ebayVariationDetails($row) !== '',
                 ));
 
                 $title = $parentRow['Title'] ?? $parentRow['Item Title'] ?? $parentRow['ItemTitle'] ?? '';
                 if ($title === '') {
+                    $skippedCount++;
+                    continue;
+                }
+
+                $existingSku = trim((string) ($parentRow['Custom label (SKU)'] ?? $parentRow['CustomLabel'] ?? $parentRow['SKU'] ?? ''));
+                $existing    = $this->db->fetchOne(
+                    'SELECT id FROM ' . VL_DB_PREFIX . 'products WHERE ' . ($existingSku !== '' ? 'sku' : 'slug') . ' = ? LIMIT 1',
+                    [$existingSku !== '' ? $existingSku : (string) Slug::fromString($title)],
+                );
+                if ($existing) {
                     $skippedCount++;
                     continue;
                 }
@@ -1413,7 +1469,7 @@ final class ProductImporter
                         $lowestPrice = null;
 
                         foreach ($childRows as $row) {
-                            $details    = $row['Variation details'] ?? $row['VariationDetails'] ?? '';
+                            $details    = $this->ebayVariationDetails($row);
                             $attributes = [];
                             if (!empty($details)) {
                                 $pairs = preg_split('/[;|]+/', $details);
@@ -1777,6 +1833,17 @@ final class ProductImporter
         return '';
     }
 
+    private function ebayVariationDetails(array $row): string
+    {
+        foreach (['Variation details', 'VariationDetails', 'RelationshipDetails', 'Relationship details', 'relationshipdetails', 'relationship_details'] as $key) {
+            if (isset($row[$key]) && trim((string) $row[$key]) !== '') {
+                return trim((string) $row[$key]);
+            }
+        }
+
+        return '';
+    }
+
     private function readAmazonPrice(array $row): float
     {
         $keys = [
@@ -1873,8 +1940,9 @@ final class ProductImporter
                 if ($slugInput === '') {
                     $slugInput = $name;
                 }
-                $language = trim((string) ($normalized['language'] ?? '')) ?: 'en';
-                $sku      = trim((string) ($normalized['sku'] ?? ''));
+                $language               = trim((string) ($normalized['language'] ?? '')) ?: 'en';
+                $normalized['language'] = $language;
+                $sku                    = trim((string) ($normalized['sku'] ?? ''));
 
                 // Looked up before a unique slug is generated: that one is
                 // free by definition and would never match. Without a slug
@@ -2022,12 +2090,25 @@ final class ProductImporter
 
     private function updateProductFromRow(int $productId, array $row, bool $importMedia): void
     {
-        $now = date('Y-m-d H:i:s');
+        $now        = date('Y-m-d H:i:s');
+        $language   = trim((string) ($row['language'] ?? '')) ?: 'en';
+        $slugSource = trim((string) ($row['slug'] ?? ''));
+        if ($slugSource === '') {
+            $slugSource = (string) $row['name'];
+        }
+        $slug = (string) $this->slugService->unique(
+            $slugSource,
+            VL_DB_PREFIX . 'products',
+            'slug',
+            $productId,
+            'language = ?',
+            [$language],
+        );
 
         $data = [
             'name'                                  => $row['name'],
-            'language'                              => $row['language'] ?? 'en',
-            'slug'                                  => (string) $this->slugService->unique($row['slug'] ?? $row['name'], VL_DB_PREFIX . 'products', 'slug', $productId),
+            'language'                              => $language,
+            'slug'                                  => $slug,
             'sku'                                   => $this->nullIfEmpty($row['sku'] ?? ''),
             'description'                           => $this->nullIfEmpty($row['description'] ?? ''),
             'short_description'                     => $this->nullIfEmpty($row['short_description'] ?? ''),

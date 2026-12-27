@@ -143,9 +143,10 @@ final class CancellationController
      */
     private function findSubscriptionOrder(string $orderNumber): ?array
     {
-        $row = $this->db->fetchAssociative(
+        $normalized = strtoupper(trim(ltrim(trim($orderNumber), '#')));
+        $row        = $this->db->fetchAssociative(
             'SELECT * FROM ' . VL_DB_PREFIX . 'orders' . " WHERE order_number = ? AND order_type = 'subscription' ORDER BY id DESC LIMIT 1",
-            [ltrim($orderNumber, '#')],
+            [$normalized],
         );
 
         return $row === false ? null : $row;

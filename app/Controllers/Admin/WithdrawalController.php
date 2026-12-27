@@ -101,7 +101,7 @@ final class WithdrawalController
         $withdrawal->setAdminNote((string) ($body['admin_note'] ?? ''));
         if ($status === WithdrawalRequest::STATUS_PENDING) {
             $withdrawal->setProcessedAt(null);
-        } else {
+        } elseif ($withdrawal->getProcessedAt() === null) {
             $withdrawal->markProcessed();
         }
         $this->requests->save($withdrawal);

@@ -28,6 +28,8 @@ final class OrderApiController
 
     private const API_ACTOR = 'API';
 
+    private const MAX_PAGE = 1_000_000;
+
     /** Payment methods an API-created manual order may use (offline methods only). */
     private const OFFLINE_PAYMENT_METHODS = ['cash', 'manual', 'banktransfer'];
 
@@ -57,7 +59,7 @@ final class OrderApiController
         ResponseInterface $response
     ): ResponseInterface {
         $params  = $request->getQueryParams();
-        $page    = max(1, (int) ($params['page'] ?? 1));
+        $page    = min(self::MAX_PAGE, max(1, (int) ($params['page'] ?? 1)));
         $perPage = min(100, max(1, (int) ($params['per_page'] ?? 30)));
 
         $filters = [];
@@ -406,9 +408,16 @@ final class OrderApiController
                 $billingEmail = strtolower(trim($billing['email']));
                 $allowed      = $coupon->getAllowedEmails();
                 $emailOk      = $allowed === [] || ($billingEmail !== '' && in_array($billingEmail, $allowed, true));
-                if ($emailOk && $coupon->eligibleLines($couponLines) !== []) {
+                $maxPerEmail  = $coupon->getMaxUsesPerEmail();
+                $emailUseOk   = $maxPerEmail <= 0
+                    || $billingEmail === ''
+                    || $this->coupons->countUsesByEmail($coupon->getCode(), $billingEmail) < $maxPerEmail;
+                if ($emailOk && $emailUseOk && $coupon->eligibleLines($couponLines) !== []) {
                     // Product, category and scope limits apply as in the cart.
                     $couponDiscount = $coupon->calculateDiscountForLines($couponLines);
+                    if ($coupon->hasFreeShipping()) {
+                        $shipping = 0.0;
+                    }
                     $resolvedCode   = $coupon->getCode();
                     $usedCoupon     = $coupon;
                 }
@@ -457,6 +466,9 @@ final class OrderApiController
         $this->orders->save($order);
         if ($usedCoupon !== null) {
             $this->coupons->incrementUses((int) $usedCoupon->getId());
+        }
+        if (OrderStatus::isUnpaidTerminal($status) && $resolvedCode !== null) {
+            $this->effects->syncCouponUsage($order, 'pending', $status);
         }
         $this->searchCache?->bump('order_search');
 

@@ -332,8 +332,13 @@ final class SubscriptionService
                 return;
             }
             $periodStart = $now;
-        } elseif ($current !== null && $current > $periodStart) {
-            $periodStart = $current;
+        } else {
+            if ($current !== null && $current > $periodStart) {
+                $periodStart = $current;
+            }
+            if ($periodStart < $now) {
+                $periodStart = $now;
+            }
         }
 
         $expiresAt = $this->calculateExpiresAt($plan, $periodStart);
@@ -684,10 +689,14 @@ final class SubscriptionService
         $this->db->update(
             VL_DB_PREFIX . 'user_subscriptions',
             [
-                'status'               => 'cancelling',
-                'cancel_at_period_end' => 1,
-                'cancelled_at'         => $now->format('Y-m-d H:i:s'),
-                'updated_at'           => $now->format('Y-m-d H:i:s'),
+                'status'                    => 'cancelling',
+                'cancel_at_period_end'      => 1,
+                'cancelled_at'              => $now->format('Y-m-d H:i:s'),
+                'pending_plan_id'           => null,
+                'pending_plan_effective_at' => null,
+                'previous_plan_id'          => null,
+                'plan_changed_at'           => null,
+                'updated_at'                => $now->format('Y-m-d H:i:s'),
             ],
             ['gateway_subscription_id' => $gatewaySubscriptionId],
         );
@@ -701,8 +710,13 @@ final class SubscriptionService
         $this->db->update(
             VL_DB_PREFIX . 'user_subscriptions',
             [
-                'status'       => 'cancelled',
-                'updated_at'   => $now->format('Y-m-d H:i:s'),
+                'status'                    => 'cancelled',
+                'cancel_at_period_end'      => 0,
+                'pending_plan_id'           => null,
+                'pending_plan_effective_at' => null,
+                'previous_plan_id'          => null,
+                'plan_changed_at'           => null,
+                'updated_at'                => $now->format('Y-m-d H:i:s'),
             ],
             ['gateway_subscription_id' => $gatewaySubscriptionId],
         );

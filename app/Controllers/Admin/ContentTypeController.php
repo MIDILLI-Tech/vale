@@ -236,8 +236,18 @@ final class ContentTypeController
         }
 
         $body       = (array) $request->getParsedBody();
-        $newSlugStr = trim($body['slug'] ?? '');
-        $urlPath    = trim($body['route_prefix'] ?? '');
+        $newName    = is_string($body['name'] ?? null) ? trim($body['name']) : '';
+        if ($newName === '') {
+            $this->session->set('flash_error', $this->translator->get('Content type name cannot be empty.'));
+            return $this->twig->render($response->withStatus(422), 'admin/content-types/form.twig', [
+                'type'     => $type,
+                'is_edit'  => true,
+                'old'      => $body,
+                'settings' => $this->formSettings(),
+            ]);
+        }
+        $newSlugStr = trim((string) ($body['slug'] ?? ''));
+        $urlPath    = trim((string) ($body['route_prefix'] ?? ''));
         $oldSlugStr = (string) $type->getSlug();
         $oldUrlPath = $type->getRoutePrefix();
 
@@ -289,7 +299,7 @@ final class ContentTypeController
             $this->redirects->recordPrefixRedirect($oldPrefix, $newPrefix);
         }
 
-        $type->setName(trim($body['name'] ?? ''));
+        $type->setName($newName);
         $type->setDescription($body['description'] ?? null);
         $type->setIcon($body['icon'] ?? 'document-text');
 
@@ -354,6 +364,10 @@ final class ContentTypeController
         $type = $this->contentTypes->findById((int) $args['id']);
         if ($type === null) {
             return $response->withStatus(404);
+        }
+        if ($type->isSystem()) {
+            $this->session->set('flash_error', $this->translator->get('System content types cannot be disabled.'));
+            return $response->withHeader('Location', admin_url('/content-types'))->withStatus(302);
         }
 
         $type->setIsActive(!$type->isActive());

@@ -39,12 +39,8 @@ final class GhostAssetExtractor
             // are downloaded and rewritten to local paths.
             if (preg_match_all('/\bsrcset\s*=\s*["\']([^"\']+)["\']/i', $post['html'], $sets)) {
                 foreach ($sets[1] as $set) {
-                    foreach (explode(',', $set) as $candidate) {
-                        $parts      = preg_split('/\s+/', trim($candidate), 2);
-                        $candidate  = $parts[0] ?? '';
-                        if ($candidate !== '') {
-                            $raw[] = html_entity_decode(trim($candidate), ENT_QUOTES | ENT_HTML5, 'UTF-8');
-                        }
+                    foreach (self::parseSrcset($set) as $candidate) {
+                        $raw[] = html_entity_decode(trim($candidate), ENT_QUOTES | ENT_HTML5, 'UTF-8');
                     }
                 }
             }
@@ -63,6 +59,45 @@ final class GhostAssetExtractor
             $out[]      = $url;
         }
         return $out;
+    }
+
+    /**
+     * Split a srcset value into URL candidates without breaking data URIs
+     * (which contain commas of their own) into fake URL fragments.
+     *
+     * @return list<string>
+     */
+    private static function parseSrcset(string $set): array
+    {
+        $candidates = [];
+        $length     = strlen($set);
+        $i          = 0;
+
+        while ($i < $length) {
+            while ($i < $length && (ctype_space($set[$i]) || $set[$i] === ',')) {
+                $i++;
+            }
+            if ($i >= $length) {
+                break;
+            }
+
+            $isData = str_starts_with(strtolower(substr($set, $i, 5)), 'data:');
+            $start  = $i;
+            while ($i < $length && !ctype_space($set[$i]) && ($isData || $set[$i] !== ',')) {
+                $i++;
+            }
+            $url = substr($set, $start, $i - $start);
+            if ($url !== '') {
+                $candidates[] = $url;
+            }
+
+            // Skip the width/density descriptor up to the next comma.
+            while ($i < $length && $set[$i] !== ',') {
+                $i++;
+            }
+        }
+
+        return $candidates;
     }
 
     /**

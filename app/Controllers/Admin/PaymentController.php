@@ -214,11 +214,37 @@ final class PaymentController
             : [];
     }
 
+    private static function checkoutComBaseUrlError(array $body): ?string
+    {
+        if (!array_key_exists('base_url', $body)) {
+            return null;
+        }
+        if (!is_scalar($body['base_url'])) {
+            return 'Checkout.com base URL must be a valid http(s) URL.';
+        }
+        $url = trim((string) $body['base_url']);
+        if ($url === '') {
+            return null;
+        }
+        $scheme = strtolower((string) parse_url($url, PHP_URL_SCHEME));
+        if (filter_var($url, FILTER_VALIDATE_URL) === false || !in_array($scheme, ['http', 'https'], true)) {
+            return 'Checkout.com base URL must be a valid http(s) URL.';
+        }
+
+        return null;
+    }
+
     /** POST /admin/payment/save */
     public function save(Request $request, Response $response): Response
     {
         $body     = (array) $request->getParsedBody();
         $provider = $body['provider'] ?? 'stripe';
+
+        if ($provider === 'checkoutcom' && ($baseUrlError = self::checkoutComBaseUrlError($body)) !== null) {
+            $this->session->set('flash_error', __($baseUrlError));
+            $this->session->set('payment_open_card', 'checkoutcom');
+            return $response->withHeader('Location', admin_url('/settings?tab=ecommerce&subtab=payment'))->withStatus(302);
+        }
 
         // Snapshot before persisting so we can tell real changes apart from
         // no-op saves (which must not invalidate the tested state).
@@ -414,6 +440,13 @@ final class PaymentController
     {
         $body     = (array) $request->getParsedBody();
         $provider = $body['provider'] ?? 'stripe';
+
+        if ($provider === 'checkoutcom' && ($baseUrlError = self::checkoutComBaseUrlError($body)) !== null) {
+            $this->settings->set('checkoutcom_tested_ok', '0', 'payment');
+            $this->session->set('flash_error', __($baseUrlError));
+            $this->session->set('payment_open_card', 'checkoutcom');
+            return $response->withHeader('Location', admin_url('/settings?tab=ecommerce&subtab=payment'))->withStatus(302);
+        }
 
         // "Save & Test": persist what was submitted so the tested state and
         // the stored credentials can never drift apart. Partial mode leaves

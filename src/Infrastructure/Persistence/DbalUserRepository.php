@@ -129,13 +129,14 @@ final class DbalUserRepository implements UserRepositoryInterface
         }
 
         if (!empty($filters['search'])) {
-            $term      = '%' . trim((string) $filters['search']) . '%';
-            $clauses[] = '(LOWER(' . VL_DB_PREFIX . 'users' . '.name) LIKE LOWER(?)'
-                . ' OR LOWER(' . VL_DB_PREFIX . 'users' . '.email) LIKE LOWER(?)'
+            $term      = LikePattern::contains(trim((string) $filters['search']));
+            $clauses[] = '(LOWER(' . VL_DB_PREFIX . 'users' . '.name) LIKE LOWER(?)' . LikePattern::ESCAPE
+                . ' OR LOWER(' . VL_DB_PREFIX . 'users' . '.email) LIKE LOWER(?)' . LikePattern::ESCAPE
                 . ' OR EXISTS (SELECT 1 FROM ' . VL_DB_PREFIX . 'user_roles' . ' ur2'
                 . ' INNER JOIN ' . VL_DB_PREFIX . 'roles' . ' r2 ON ur2.role_id = r2.id'
                 . ' WHERE ur2.user_id = ' . VL_DB_PREFIX . 'users' . '.id'
-                . ' AND (LOWER(r2.slug) LIKE LOWER(?) OR LOWER(r2.name) LIKE LOWER(?))))';
+                . ' AND (LOWER(r2.slug) LIKE LOWER(?)' . LikePattern::ESCAPE
+                . ' OR LOWER(r2.name) LIKE LOWER(?)' . LikePattern::ESCAPE . ')))';
             $params[]  = $term;
             $params[]  = $term;
             $params[]  = $term;
@@ -228,7 +229,12 @@ final class DbalUserRepository implements UserRepositoryInterface
 
     public function delete(int $id): void
     {
-        $this->db->delete(VL_DB_PREFIX . 'users', ['id' => $id]);
+        $this->db->transactional(function () use ($id): void {
+            $this->db->delete(VL_DB_PREFIX . 'user_roles', ['user_id' => $id]);
+            $this->db->delete(VL_DB_PREFIX . 'api_tokens', ['user_id' => $id]);
+            $this->db->delete(VL_DB_PREFIX . 'password_resets', ['user_id' => $id]);
+            $this->db->delete(VL_DB_PREFIX . 'users', ['id' => $id]);
+        });
     }
 
     public function findByVerificationToken(string $token): ?User

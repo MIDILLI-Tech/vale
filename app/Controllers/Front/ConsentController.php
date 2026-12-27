@@ -44,9 +44,10 @@ final class ConsentController
         }
 
         $body    = (array) ($request->getParsedBody() ?? []);
-        $revoke  = (string) ($body['revoke'] ?? '0') === '1';
+        $revoke  = ($body['revoke'] ?? '0') === '1';
         $raw     = $body['categories'] ?? [];
-        $chosen  = is_array($raw) ? $raw : explode(',', (string) $raw);
+        $chosen  = is_array($raw) ? $raw : explode(',', is_string($raw) ? $raw : '');
+        $chosen  = array_values(array_filter($chosen, 'is_string'));
         $userId  = (int) ($this->session->get('user_id') ?? 0);
         $userId  = $userId > 0 ? $userId : null;
 

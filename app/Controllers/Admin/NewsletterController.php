@@ -474,10 +474,13 @@ final class NewsletterController
             $ids = array_filter(array_map('intval', (array) $rawIds));
         }
 
-        if ($exportScope === 'selected' && $ids !== []) {
-            $allSubs     = $this->subscribers->findAll(new Pagination(1, 100000));
+        if ($exportScope === 'selected') {
             $selected    = array_flip($ids);
-            $subscribers = array_values(array_filter($allSubs, static fn ($s) => isset($selected[$s->getId()])));
+            $subscribers = [];
+            if ($ids !== []) {
+                $allSubs     = $this->subscribers->findAll(new Pagination(1, 100000));
+                $subscribers = array_values(array_filter($allSubs, static fn ($s) => isset($selected[$s->getId()])));
+            }
         } elseif ($exportScope === 'filtered') {
             $filters = [];
             if (!empty($params['status'])) {
@@ -595,7 +598,7 @@ final class NewsletterController
             $dataOffset = 3;
         }
 
-        $delimiter = str_contains($firstLine, ';') && !str_contains($firstLine, ',') ? ';' : ',';
+        $delimiter = self::detectCsvDelimiter($firstLine);
 
         fseek($handle, $dataOffset);
 
@@ -873,6 +876,12 @@ final class NewsletterController
             return $response->withHeader('Location', admin_url('/newsletter/campaigns/create'))->withStatus(302);
         }
 
+        $inputError = $this->campaignInputError($body);
+        if ($inputError !== null) {
+            $this->session->flash('error', $this->translator->get($inputError));
+            return $response->withHeader('Location', admin_url('/newsletter/campaigns/create'))->withStatus(302);
+        }
+
         $campaign = new Campaign($subject, $body['body_html'] ?? '');
         $this->fillCampaign($campaign, $body);
         $this->campaigns->save($campaign);
@@ -960,7 +969,12 @@ final class NewsletterController
             return $response->withHeader('Location', admin_url('/newsletter/campaigns'))->withStatus(302);
         }
 
-        $body    = (array) $request->getParsedBody();
+        $body       = (array) $request->getParsedBody();
+        $inputError = $this->campaignInputError($body);
+        if ($inputError !== null) {
+            $this->session->flash('error', $this->translator->get($inputError));
+            return $response->withHeader('Location', admin_url('/newsletter/campaigns/' . $args['id'] . '/edit'))->withStatus(302);
+        }
         $subject = trim($body['subject'] ?? '');
         if ($subject !== '') {
             $campaign->setSubject($subject);
@@ -1167,7 +1181,8 @@ final class NewsletterController
         $campaign->setSubjectB(!empty($body['subject_b']) ? $body['subject_b'] : null);
         $campaign->setBodyHtmlB(!empty($body['body_html_b']) ? $body['body_html_b'] : null);
         $campaign->setAbTestEnabled(!empty($body['ab_test_enabled']));
-        $campaign->setVariationBWeight(!empty($body['variation_b_weight']) ? (int) $body['variation_b_weight'] : 50);
+        $weightRaw = $body['variation_b_weight'] ?? null;
+        $campaign->setVariationBWeight(is_numeric($weightRaw) ? max(0, min(100, (int) $weightRaw)) : 50);
         $campaign->setMinOrdersFilter($this->optionalInt($body['min_orders_filter'] ?? null));
         $campaign->setMaxOrdersFilter($this->optionalInt($body['max_orders_filter'] ?? null));
         $campaign->setMinOpenRateFilter($this->optionalInt($body['min_open_rate_filter'] ?? null));
@@ -1175,7 +1190,8 @@ final class NewsletterController
         $campaign->setMinClickRateFilter($this->optionalInt($body['min_click_rate_filter'] ?? null));
         $campaign->setMaxClickRateFilter($this->optionalInt($body['max_click_rate_filter'] ?? null));
         $campaign->setFromName(!empty($body['from_name']) ? $body['from_name'] : null);
-        $campaign->setFromEmail(!empty($body['from_email']) ? $body['from_email'] : null);
+        $fromEmail = is_scalar($body['from_email'] ?? null) ? trim((string) $body['from_email']) : '';
+        $campaign->setFromEmail($fromEmail !== '' ? $fromEmail : null);
         $campaign->setTagFilter(!empty($body['tag_filter']) ? $body['tag_filter'] : null);
         $campaign->setSourceFormFilter(!empty($body['source_form_filter']) ? (int) $body['source_form_filter'] : null);
 
@@ -1221,17 +1237,77 @@ final class NewsletterController
             $campaign->setTrackingEnabled(0);
         }
         if (!empty($body['scheduled_at'])) {
-            try {
-                $scheduledAt = new \DateTimeImmutable((string) $body['scheduled_at']);
-            } catch (\Exception) {
-                // Unparsable date: the campaign stays a draft.
-                $scheduledAt = null;
-            }
+            // Unparsable or impossible date: the campaign stays a draft.
+            $scheduledAt = is_scalar($body['scheduled_at'])
+                ? self::parseStrictDateTime((string) $body['scheduled_at'])
+                : null;
             if ($scheduledAt !== null) {
                 $campaign->setScheduledAt($scheduledAt);
                 $campaign->setStatus('scheduled');
             }
         }
+    }
+
+    /** @param array<string, mixed> $body */
+    private function campaignInputError(array $body): ?string
+    {
+        $fromEmail = is_scalar($body['from_email'] ?? null) ? trim((string) $body['from_email']) : '';
+        if ($fromEmail !== '' && !filter_var($fromEmail, FILTER_VALIDATE_EMAIL)) {
+            return 'Please enter a valid from email address.';
+        }
+
+        return null;
+    }
+
+    private static function parseStrictDateTime(string $value): ?\DateTimeImmutable
+    {
+        $value = trim($value);
+        if ($value === '') {
+            return null;
+        }
+
+        try {
+            $date = new \DateTimeImmutable($value);
+        } catch (\Throwable) {
+            return null;
+        }
+
+        $errors = \DateTimeImmutable::getLastErrors();
+        if ($errors !== false && ($errors['warning_count'] > 0 || $errors['error_count'] > 0)) {
+            return null;
+        }
+
+        return $date;
+    }
+
+    private static function detectCsvDelimiter(string $line): string
+    {
+        $semicolons = 0;
+        $commas     = 0;
+        $inQuotes   = false;
+        $length     = strlen($line);
+
+        for ($i = 0; $i < $length; $i++) {
+            $char = $line[$i];
+            if ($char === '"') {
+                if ($inQuotes && $i + 1 < $length && $line[$i + 1] === '"') {
+                    $i++;
+                    continue;
+                }
+                $inQuotes = !$inQuotes;
+                continue;
+            }
+            if ($inQuotes) {
+                continue;
+            }
+            if ($char === ';') {
+                $semicolons++;
+            } elseif ($char === ',') {
+                $commas++;
+            }
+        }
+
+        return $semicolons > $commas ? ';' : ',';
     }
 
     /**

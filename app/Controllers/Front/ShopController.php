@@ -39,6 +39,7 @@ final class ShopController
 
     private const MAX_PER_PAGE = 100;
     private const MAX_CART_QTY = 9999;
+    private const MAX_PAGE     = 100000;
 
     public function __construct(
         private readonly Twig $twig,
@@ -97,7 +98,7 @@ final class ShopController
     {
         // Array-valued parameters (?search[]=x) are never valid here.
         $params      = array_filter($request->getQueryParams(), 'is_scalar');
-        $page        = max(1, (int) ($params['page'] ?? 1));
+        $page        = $this->clampPage($params['page'] ?? 1);
         $perPage     = min(self::MAX_PER_PAGE, max(1, (int) ($params['per_page'] ?? 12)));
         $filters     = ['status' => 'published', 'exclude_expired' => true];
         $contentLang = null;
@@ -387,7 +388,7 @@ final class ShopController
         $userVote      = $this->votes->findByProductAndSession($product->getId(), $sessionId);
 
         $params     = $request->getQueryParams();
-        $cpage      = max(1, (int) ($params['cpage'] ?? 1));
+        $cpage      = $this->clampPage($params['cpage'] ?? 1);
         $commentsPP = max(1, (int) ($this->settings->get('comments_per_page', '5')));
 
         if ($product->isCommentsOpen()) {
@@ -976,7 +977,7 @@ final class ShopController
         $product = $this->products->findById($productId);
         if ($product === null || !$this->isPubliclyAvailable($product)) {
             $this->session->flash('error', $this->translator->get('Product not found.'));
-            $referer = $request->getHeaderLine('Referer') ?: site_url($shopPrefix);
+            $referer = $this->safeReferer($request, site_url($shopPrefix));
             return $response->withHeader('Location', $referer)->withStatus(302);
         }
 
@@ -999,7 +1000,7 @@ final class ShopController
 
         if (!$product->isInStock()) {
             $this->session->flash('error', __('This product is out of stock.'));
-            $referer = $request->getHeaderLine('Referer') ?: site_url($shopPrefix);
+            $referer = $this->safeReferer($request, site_url($shopPrefix));
             return $response->withHeader('Location', $referer)->withStatus(302);
         }
 
@@ -1008,12 +1009,12 @@ final class ShopController
             $variationRow = $this->findVariationRow($productId, $variationId);
             if ($variationRow === null) {
                 $this->session->flash('error', __('Selected variation was not found.'));
-                $referer = $request->getHeaderLine('Referer') ?: site_url($shopPrefix);
+                $referer = $this->safeReferer($request, site_url($shopPrefix));
                 return $response->withHeader('Location', $referer)->withStatus(302);
             }
             if (!$this->isVariationPurchasable($variationRow)) {
                 $this->session->flash('error', __('This variation is out of stock.'));
-                $referer = $request->getHeaderLine('Referer') ?: site_url($shopPrefix);
+                $referer = $this->safeReferer($request, site_url($shopPrefix));
                 return $response->withHeader('Location', $referer)->withStatus(302);
             }
         } elseif ($this->products->findVariationsByProductId($productId) !== []) {
@@ -1063,9 +1064,9 @@ final class ShopController
             return $response->withHeader('Location', site_url($checkoutPrefix))->withStatus(302);
         }
 
-        $msg = $this->translator->get('Product added to cart. <a href=":cart" class="font-medium underline hover:underline">Go to cart</a>.', [':cart' => site_url('/cart')]);
+        $msg = $this->translator->get('Product added to cart. <a href=":cart" class="font-medium underline hover:underline">Go to cart</a>.', [':cart' => $this->cartUrl()]);
         $this->session->flash('success', $msg);
-        $referer = $request->getHeaderLine('Referer') ?: site_url($shopPrefix);
+        $referer = $this->safeReferer($request, site_url($shopPrefix));
         return $response->withHeader('Location', $referer)->withStatus(302);
     }
 
@@ -1087,7 +1088,7 @@ final class ShopController
                 $this->session->set('cart', $cart);
                 $this->syncCartCookie($cart);
                 $this->session->flash('error', $this->translator->get('This item is out of stock and was removed from your cart.'));
-                return $response->withHeader('Location', site_url('/cart'))->withStatus(302);
+                return $response->withHeader('Location', $this->cartUrl())->withStatus(302);
             }
 
             $variationRow = null;
@@ -1098,7 +1099,7 @@ final class ShopController
                     $this->session->set('cart', $cart);
                     $this->syncCartCookie($cart);
                     $this->session->flash('error', $this->translator->get('This variation is out of stock and was removed from your cart.'));
-                    return $response->withHeader('Location', site_url('/cart'))->withStatus(302);
+                    return $response->withHeader('Location', $this->cartUrl())->withStatus(302);
                 }
             }
 
@@ -1119,7 +1120,7 @@ final class ShopController
             $this->syncCartCookie($cart);
         }
 
-        return $response->withHeader('Location', site_url('/cart'))->withStatus(302);
+        return $response->withHeader('Location', $this->cartUrl())->withStatus(302);
     }
 
     public function removeFromCart(ServerRequestInterface $request, ResponseInterface $response): ResponseInterface
@@ -1154,7 +1155,7 @@ final class ShopController
             );
         }
 
-        return $response->withHeader('Location', site_url('/cart'))->withStatus(302);
+        return $response->withHeader('Location', $this->cartUrl())->withStatus(302);
     }
 
     /** GET /preview/product/{id} — admin users can preview unsaved form changes */
@@ -1162,7 +1163,7 @@ final class ShopController
     {
         $userId = $this->session->get('user_id');
         if (!$userId) {
-            return $response->withHeader('Location', site_url('/login'))->withStatus(302);
+            return $response->withHeader('Location', $this->loginUrl())->withStatus(302);
         }
 
         $userRole    = $this->session->get('user_role');
@@ -1478,6 +1479,65 @@ final class ShopController
     private function clampQty(mixed $qty): int
     {
         return min(self::MAX_CART_QTY, max(1, is_scalar($qty) ? (int) $qty : 1));
+    }
+
+    private function clampPage(mixed $value): int
+    {
+        $page = is_scalar($value) ? (int) $value : 1;
+
+        return max(1, min(self::MAX_PAGE, $page));
+    }
+
+    private function cartUrl(): string
+    {
+        $prefix = trim((string) $this->settings->get('routing_cart_prefix', '/cart'));
+
+        return site_url('/' . ltrim($prefix !== '' ? $prefix : '/cart', '/'));
+    }
+
+    private function loginUrl(): string
+    {
+        $prefix = trim((string) $this->settings->get('routing_login_prefix', '/login'));
+
+        return site_url('/' . ltrim($prefix !== '' ? $prefix : '/login', '/'));
+    }
+
+    private function safeReferer(ServerRequestInterface $request, string $fallback): string
+    {
+        $referer = trim($request->getHeaderLine('Referer'));
+        if ($referer === '' || preg_match('/[\x00-\x1f\x7f]/', $referer) === 1) {
+            return $fallback;
+        }
+
+        if (str_starts_with($referer, '/') && !str_starts_with($referer, '//') && !str_contains($referer, '\\')) {
+            return $referer;
+        }
+
+        $parts = parse_url($referer);
+        if (
+            $parts === false
+            || !isset($parts['scheme'], $parts['host'])
+            || !in_array(strtolower((string) $parts['scheme']), ['http', 'https'], true)
+        ) {
+            return $fallback;
+        }
+
+        $host = $request->getUri()->getHost();
+        if ($host === '') {
+            $appHost = parse_url((string) env('APP_URL', ''), PHP_URL_HOST);
+            $host    = is_string($appHost) ? $appHost : '';
+        }
+        if ($host === '' || strcasecmp($host, (string) $parts['host']) !== 0) {
+            return $fallback;
+        }
+
+        $path = (string) ($parts['path'] ?? '');
+        if ($path === '' || $path[0] !== '/') {
+            return $fallback;
+        }
+        $query = isset($parts['query']) && $parts['query'] !== '' ? '?' . $parts['query'] : '';
+
+        return $path . $query;
     }
 
     /** @return array<string, string> */

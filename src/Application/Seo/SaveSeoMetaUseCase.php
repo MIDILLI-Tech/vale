@@ -63,7 +63,7 @@ class SaveSeoMetaUseCase
         }
         $seo->setRobots($robots);
 
-        $noindex = str_contains($robots, 'noindex');
+        $noindex = str_contains(strtolower($robots), 'noindex');
         if (array_key_exists('show_sitemap', $data)) {
             $excluded = !self::toBool($data['show_sitemap']);
         } elseif (array_key_exists('sitemap_exclude', $data)) {

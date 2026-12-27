@@ -376,8 +376,17 @@ final class FlashMiddleware implements MiddlewareInterface
 
         $couponsData      = [];
         $couponsTruncated = false;
-        // Only the admin editor reads the list; visitors must not pay for loading it.
-        $isStaff = $this->session->has('user_id') && $this->session->get('user_role', 'subscriber') !== 'subscriber';
+        // Only users who may manage the shop read the list; other staff roles
+        // (authors, editors) must not receive every coupon code in the page.
+        $staffRole  = (string) $this->session->get('user_role', 'subscriber');
+        $staffPerms = $this->session->get('user_permissions', []);
+        if (!is_array($staffPerms)) {
+            $staffPerms = [];
+        }
+        $isStaff = $this->session->has('user_id') && (
+            $staffRole === 'super_admin'
+            || in_array('products.list', $staffPerms, true)
+        );
         if ($isStaff && ($shopEnabled || $membershipEnabled)) {
             $limit            = client_side_search_fetch_limit();
             $allCoupons       = $this->coupons->findAll();

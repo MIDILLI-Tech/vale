@@ -77,9 +77,12 @@ final class CacheWarmCommand extends Command
             @mkdir($compileDir, 0755, true);
         }
 
+        $definitions = base_path('config/services.php');
+        $className   = 'CompiledContainer' . substr((string) md5_file($definitions), 0, 16);
+
         $builder = new \DI\ContainerBuilder();
-        $builder->addDefinitions(base_path('config/services.php'));
-        $builder->enableCompilation($compileDir);
+        $builder->addDefinitions($definitions);
+        $builder->enableCompilation($compileDir, $className);
 
         ob_start();
         $builder->build();

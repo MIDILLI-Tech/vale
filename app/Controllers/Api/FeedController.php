@@ -16,6 +16,8 @@ final class FeedController
 {
     private const TAXONOMY_PATH = __DIR__ . '/../../../resources/google-taxonomy.json';
 
+    private const MAX_PAGE = 1_000_000;
+
     public function __construct(
         private readonly ProductFeedService $feedService,
         private readonly IdealoFeedService $idealoFeedService,
@@ -250,7 +252,7 @@ final class FeedController
             $categories = array_values(array_filter($categories, fn (string $c) => stripos($c, $search) !== false));
         }
 
-        $page    = max(1, (int) ($params['page'] ?? 1));
+        $page    = min(self::MAX_PAGE, max(1, (int) ($params['page'] ?? 1)));
         $perPage = min(500, max(10, (int) ($params['per_page'] ?? 100)));
         $total   = count($categories);
         $offset  = ($page - 1) * $perPage;

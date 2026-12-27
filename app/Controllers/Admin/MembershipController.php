@@ -100,6 +100,39 @@ final class MembershipController
         return $response->withHeader('Location', admin_url('/membership/plans'))->withStatus(302);
     }
 
+    private static function validationError(array $body, ?MembershipPlan $existing = null): ?string
+    {
+        $priceRaw = str_replace(',', '.', trim((string) (is_scalar($body['price'] ?? null) ? $body['price'] : '0.00')));
+        if ($priceRaw === '') {
+            $priceRaw = '0.00';
+        }
+        if (!is_numeric($priceRaw) || (float) $priceRaw < 0.0) {
+            return 'Price must be a non-negative number.';
+        }
+        $trialRaw = str_replace(',', '.', trim((string) (is_scalar($body['trial_price'] ?? null) ? $body['trial_price'] : '0.00')));
+        if ($trialRaw === '') {
+            $trialRaw = '0.00';
+        }
+        if (!is_numeric($trialRaw) || (float) $trialRaw < 0.0) {
+            return 'Trial price must be a non-negative number.';
+        }
+        $trialDaysRaw = trim((string) (is_scalar($body['trial_days'] ?? null) ? $body['trial_days'] : '0'));
+        if ($trialDaysRaw !== '' && (!is_numeric($trialDaysRaw) || (int) $trialDaysRaw < 0)) {
+            return 'Trial days cannot be negative.';
+        }
+        $interval = (string) ($body['interval'] ?? ($existing?->getInterval() ?? 'monthly'));
+        if (!in_array($interval, ['one_time', 'daily', 'weekly', 'monthly', 'yearly'], true)) {
+            return 'Invalid billing interval.';
+        }
+        if (array_key_exists('gateway', $body) && $body['gateway'] !== ''
+            && !in_array((string) $body['gateway'], ['stripe', 'paypal'], true)
+        ) {
+            return 'Invalid payment gateway.';
+        }
+
+        return null;
+    }
+
     public function store(Request $request, Response $response): Response
     {
         $body = (array) $request->getParsedBody();
@@ -113,6 +146,10 @@ final class MembershipController
             $this->session->flash('flash_error', $this->translator->get('Access tag is required.'));
             return $response->withHeader('Location', admin_url('/membership/plans'))->withStatus(302);
         }
+        if (($error = self::validationError($body)) !== null) {
+            $this->session->flash('flash_error', $this->translator->get($error));
+            return $response->withHeader('Location', admin_url('/membership/plans'))->withStatus(302);
+        }
 
         $rawSlug = trim($body['slug'] ?? '');
         $slug    = $rawSlug !== ''
@@ -123,13 +160,13 @@ final class MembershipController
             $name,
             $slug,
             trim($body['description'] ?? '') ?: null,
-            str_replace(',', '.', $body['price'] ?? '0.00'),
-            $body['interval'] ?? 'monthly',
-            $body['gateway']  ?? 'stripe',
+            str_replace(',', '.', (string) ($body['price'] ?? '0.00')),
+            (string) ($body['interval'] ?? 'monthly'),
+            (string) ($body['gateway'] ?? 'stripe'),
             $tag,
             (int) ($body['trial_days'] ?? 0),
             trim($body['trial_tag'] ?? '') ?: null,
-            str_replace(',', '.', $body['trial_price'] ?? '0.00'),
+            str_replace(',', '.', (string) ($body['trial_price'] ?? '0.00')),
             (int) ($body['sort_order'] ?? 0),
             !empty($body['is_active']),
         );
@@ -163,18 +200,25 @@ final class MembershipController
             return $response->withHeader('Location', admin_url('/membership/plans'))->withStatus(302);
         }
 
+        if (($error = self::validationError($body, $plan)) !== null) {
+            $this->session->flash('flash_error', $this->translator->get($error));
+            return $response->withHeader('Location', admin_url('/membership/plans'))->withStatus(302);
+        }
+
         $plan->setName($name);
         $rawSlug = trim($body['slug'] ?? '');
         if ($rawSlug !== '') {
             $plan->setSlug((string) $this->slugService->unique($rawSlug, VL_DB_PREFIX . 'membership_plans', 'slug', $plan->getId()));
         }
         $plan->setDescription(trim($body['description'] ?? '') ?: null);
-        $plan->setPrice(str_replace(',', '.', $body['price'] ?? '0.00'));
-        $plan->setInterval($body['interval'] ?? 'monthly');
-        $plan->setGateway($body['gateway'] ?? 'stripe');
+        $plan->setPrice(str_replace(',', '.', (string) ($body['price'] ?? '0.00')));
+        $plan->setInterval((string) ($body['interval'] ?? $plan->getInterval()));
+        if (array_key_exists('gateway', $body) && $body['gateway'] !== '') {
+            $plan->setGateway((string) $body['gateway']);
+        }
         $plan->setTag($tag);
         $plan->setTrialDays((int) ($body['trial_days'] ?? 0));
-        $plan->setTrialPrice(str_replace(',', '.', $body['trial_price'] ?? '0.00'));
+        $plan->setTrialPrice(str_replace(',', '.', (string) ($body['trial_price'] ?? '0.00')));
         $plan->setTrialTag(trim($body['trial_tag'] ?? '') ?: null);
         $plan->setSortOrder((int) ($body['sort_order'] ?? 0));
         $plan->setIsActive(!empty($body['is_active']));

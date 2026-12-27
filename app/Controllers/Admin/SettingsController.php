@@ -120,6 +120,33 @@ final class SettingsController
             $retention,
         );
 
+        $viewerRole        = (string) $this->session->get('user_role', 'subscriber');
+        $viewerPermissions = (array) $this->session->get('user_permissions', []);
+        $canManageSettings = $viewerRole === 'super_admin' || in_array('settings.edit', $viewerPermissions, true);
+        if (!$canManageSettings) {
+            $secretSettingKeys = [
+                'mail_smtp_pass', 'mail_resend_api_key', 'mail_unosend_api_key',
+                'mail_mailgun_api_key', 'mail_sendgrid_api_key', 'fx_api_key',
+                'collaboration_secret', 'cron_secret', 'steam_api_key',
+                'hcaptcha_secret_key', 'recaptcha_secret_key', 'turnstile_secret_key',
+            ];
+            foreach ($secretSettingKeys as $secretKey) {
+                if (!empty($settings[$secretKey])) {
+                    $settings[$secretKey] = '••••••••';
+                }
+            }
+            foreach (array_keys($settings) as $settingKey) {
+                if (
+                    is_string($settingKey)
+                    && str_starts_with($settingKey, 'sso_')
+                    && str_ends_with($settingKey, '_client_secret')
+                    && !empty($settings[$settingKey])
+                ) {
+                    $settings[$settingKey] = '••••••••';
+                }
+            }
+        }
+
         $legalCatalog   = is_array($referenceData['legal_compliance'] ?? null) ? $referenceData['legal_compliance'] : [];
         $legalCatalog   = LegalComplianceProfile::filterCatalog(
             $legalCatalog,
@@ -204,6 +231,14 @@ final class SettingsController
             $mailConfig['mail_use_theme_colors'] = '1';
         }
         $mailConfig['mail_active_theme'] = $activeThemeSlug;
+
+        if (!$canManageSettings) {
+            foreach (['mail_smtp_pass', 'mail_resend_api_key', 'mail_unosend_api_key', 'mail_mailgun_api_key', 'mail_sendgrid_api_key'] as $mailSecretKey) {
+                if (($mailConfig[$mailSecretKey] ?? '') !== '') {
+                    $mailConfig[$mailSecretKey] = '••••••••';
+                }
+            }
+        }
 
         // Apply theme defaults for any color keys that are not saved
         foreach ($colorSchema as $varName => $spec) {
@@ -291,6 +326,9 @@ final class SettingsController
         if ($cronSecret === '') {
             $cronSecret = bin2hex(random_bytes(16));
             $this->settings->set('cron_secret', $cronSecret, 'cron');
+        }
+        if (!$canManageSettings && $cronSecret !== '') {
+            $cronSecret = '••••••••';
         }
         $cronConfig['cron_secret']             = $cronSecret;
         $cronConfig['cron_last_ran_formatted'] = '';
@@ -681,23 +719,39 @@ final class SettingsController
         }
 
         if ($group === 'legal') {
-            $legalCodes                    = is_array($refData['country_codes'] ?? null) ? $refData['country_codes'] : [];
-            $legalCountry                  = strtoupper(trim((string) ($body['legal_profile_country'] ?? '')));
-            $body['legal_profile_country'] = in_array($legalCountry, $legalCodes, true) ? $legalCountry : '';
+            $legalCodes = is_array($refData['country_codes'] ?? null) ? $refData['country_codes'] : [];
+            if (array_key_exists('legal_profile_country', $body)) {
+                $legalCountry                  = strtoupper(trim((string) ($body['legal_profile_country'] ?? '')));
+                $body['legal_profile_country'] = in_array($legalCountry, $legalCodes, true) ? $legalCountry : '';
+            }
 
             // "I handled this myself" acknowledgements: a per-item admin record,
-            // not a claim that Vale verified the document.
+            // not a claim that Vale verified the document. Only the profile form
+            // renders these fields, so other legal sub-tabs must not clear them.
+            $ackFieldsPosted = false;
+            foreach (array_keys($body) as $bodyKey) {
+                if (is_string($bodyKey) && str_starts_with($bodyKey, 'legal_ack_')) {
+                    $ackFieldsPosted = true;
+                    break;
+                }
+            }
             $existingAcks = json_decode((string) ($this->settings->get('legal_acknowledgements', '') ?? ''), true);
             $existingAcks = is_array($existingAcks) ? $existingAcks : [];
-            $acks         = [];
-            foreach (array_keys((array) ($refData['legal_compliance']['items'] ?? [])) as $legalKey) {
-                $field = 'legal_ack_' . $legalKey;
-                if (($body[$field] ?? '') === '1') {
-                    $acks[$legalKey] = (string) ($existingAcks[$legalKey] ?? date('Y-m-d'));
+            if ($ackFieldsPosted) {
+                $acks = [];
+                foreach (array_keys((array) ($refData['legal_compliance']['items'] ?? [])) as $legalKey) {
+                    $field = 'legal_ack_' . $legalKey;
+                    if (($body[$field] ?? '') === '1') {
+                        $acks[$legalKey] = (string) ($existingAcks[$legalKey] ?? date('Y-m-d'));
+                    }
                 }
-                unset($body[$field]);
+                $body['legal_acknowledgements'] = json_encode($acks);
             }
-            $body['legal_acknowledgements'] = json_encode($acks);
+            foreach (array_keys($body) as $bodyKey) {
+                if (is_string($bodyKey) && str_starts_with($bodyKey, 'legal_ack_')) {
+                    unset($body[$bodyKey]);
+                }
+            }
 
             // "Use this banner model": the opt-out control only makes sense in
             // the US model, and both models need the banner itself to be on.
@@ -2181,9 +2235,15 @@ final class SettingsController
                 [$userId, '%"email":"' . $email . '"%']
             );
             foreach ($orderRows as $or) {
+                $billingDecoded = json_decode((string) $or['billing'], true) ?? [];
+                $billingEmail   = is_array($billingDecoded) && is_string($billingDecoded['email'] ?? null) ? $billingDecoded['email'] : '';
+                $ownedByUser    = isset($or['user_id'])     && (int) $or['user_id'] === $userId;
+                if (!$ownedByUser && strcasecmp($billingEmail, $email) !== 0) {
+                    continue;
+                }
                 // Filter out internal/sensitive keys
                 unset($or['user_id'], $or['payment_token'], $or['transaction_id'], $or['subscription_id'], $or['payment_intent']);
-                $or['billing']          = $this->decryptAddressFields(json_decode((string) $or['billing'], true) ?? [], self::ORDER_ADDRESS_ENCRYPTED_FIELDS);
+                $or['billing']          = $this->decryptAddressFields($billingDecoded, self::ORDER_ADDRESS_ENCRYPTED_FIELDS);
                 $or['shipping_address'] = $this->decryptAddressFields(json_decode((string) $or['shipping_address'], true) ?? [], self::ORDER_ADDRESS_ENCRYPTED_FIELDS);
                 $data['orders'][]       = $or;
             }
@@ -2204,9 +2264,14 @@ final class SettingsController
                 ['%"email":"' . $email . '"%']
             );
             foreach ($orderRows as $or) {
+                $billingDecoded = json_decode((string) $or['billing'], true) ?? [];
+                $billingEmail   = is_array($billingDecoded) && is_string($billingDecoded['email'] ?? null) ? $billingDecoded['email'] : '';
+                if (strcasecmp($billingEmail, $email) !== 0) {
+                    continue;
+                }
                 // Filter out internal/sensitive keys
                 unset($or['user_id'], $or['payment_token'], $or['transaction_id'], $or['subscription_id'], $or['payment_intent']);
-                $or['billing']          = $this->decryptAddressFields(json_decode((string) $or['billing'], true) ?? [], self::ORDER_ADDRESS_ENCRYPTED_FIELDS);
+                $or['billing']          = $this->decryptAddressFields($billingDecoded, self::ORDER_ADDRESS_ENCRYPTED_FIELDS);
                 $or['shipping_address'] = $this->decryptAddressFields(json_decode((string) $or['shipping_address'], true) ?? [], self::ORDER_ADDRESS_ENCRYPTED_FIELDS);
                 $data['orders'][]       = $or;
             }

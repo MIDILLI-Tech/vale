@@ -297,7 +297,8 @@ final class AutomationController
             $step->setSubjectB(!empty($raw['subject_b']) ? trim((string) $raw['subject_b']) : null);
             $step->setBodyHtmlB(!empty($raw['body_html_b']) ? trim((string) $raw['body_html_b']) : null);
             $step->setAbTestEnabled(!empty($raw['ab_test_enabled']));
-            $step->setVariationBWeight(!empty($raw['variation_b_weight']) ? (int) $raw['variation_b_weight'] : 50);
+            $weightRaw = $raw['variation_b_weight'] ?? null;
+            $step->setVariationBWeight(is_numeric($weightRaw) ? max(0, min(100, (int) $weightRaw)) : 50);
             $step->setMinOrdersFilter($this->optionalInt($raw['min_orders_filter'] ?? null));
             $step->setMaxOrdersFilter($this->optionalInt($raw['max_orders_filter'] ?? null));
             $step->setMinOpenRateFilter($this->optionalInt($raw['min_open_rate_filter'] ?? null));
@@ -333,12 +334,21 @@ final class AutomationController
 
     private function toMinutes(int $amount, string $unit): int
     {
-        return match ($unit) {
-            'hours' => $amount * 60,
-            'days'  => $amount * 1440,
-            'weeks' => $amount * 10080,
-            default => $amount,   // 'minutes'
+        $factor = match ($unit) {
+            'hours' => 60,
+            'days'  => 1440,
+            'weeks' => 10080,
+            default => 1,   // 'minutes'
         };
+
+        if ($amount <= 0) {
+            return 0;
+        }
+        if ($amount > intdiv(PHP_INT_MAX, $factor)) {
+            return PHP_INT_MAX;
+        }
+
+        return $amount * $factor;
     }
 
     /** @return string[] */

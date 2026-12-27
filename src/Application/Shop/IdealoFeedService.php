@@ -173,7 +173,7 @@ final class IdealoFeedService
             mb_substr($this->sanitize(strip_tags($product->getDescription() ?? '')), 0, 1000),
             number_format($effectivePrice, 2, '.', ''),
             $this->deliveryText($product, $variant),
-            $this->deliveryCost($product),
+            $this->deliveryCost($product, $variant),
         ];
         if ($this->paymentCostsColumn() !== null) {
             $cells[] = '0.00';
@@ -192,7 +192,7 @@ final class IdealoFeedService
      */
     private function deliveryText(Product $product, ?array $variationRow = null): string
     {
-        if ($product->isDigital()) {
+        if ($this->shippingClass($product, $variationRow) === 'digital') {
             return 'Download';
         }
 
@@ -217,18 +217,41 @@ final class IdealoFeedService
      * price incl. VAT ('0.00' when free). Uses the product shipping cost;
      * empty when unknown so the merchant can spot and fix it.
      */
-    private function deliveryCost(Product $product): string
+    private function deliveryCost(Product $product, ?array $variationRow = null): string
     {
-        if ($product->isDigital() || $product->getShippingClass() === 'free') {
+        $class = $this->shippingClass($product, $variationRow);
+        if ($class === 'digital' || $class === 'free') {
             return '0.00';
         }
 
-        $cost = $product->getShippingCost();
+        $varClass = $variationRow !== null ? (string) ($variationRow['shipping_class'] ?? 'use_parent') : 'use_parent';
+        if ($variationRow !== null && $varClass !== '' && $varClass !== 'use_parent') {
+            if ($varClass !== 'custom') {
+                return '0.00';
+            }
+            $raw  = $variationRow['shipping_cost'] ?? null;
+            $cost = $raw !== null && $raw !== '' ? (float) $raw : null;
+        } else {
+            $cost = $product->getShippingCost();
+        }
+
         if ($cost === null) {
             return '';
         }
 
         return $cost > 0 ? number_format($cost, 2, '.', '') : '0.00';
+    }
+
+    private function shippingClass(Product $product, ?array $variationRow = null): string
+    {
+        if ($variationRow !== null) {
+            $varClass = (string) ($variationRow['shipping_class'] ?? 'use_parent');
+            if ($varClass !== '' && $varClass !== 'use_parent') {
+                return $varClass;
+            }
+        }
+
+        return $product->getShippingClass();
     }
 
     /**

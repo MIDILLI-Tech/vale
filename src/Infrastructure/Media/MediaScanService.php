@@ -412,10 +412,13 @@ final class MediaScanService
             $content = @file_get_contents($filePath);
             $vtt     = is_string($content) ? SubtitleConverter::convertSrtToVtt($content) : null;
             if ($vtt !== null) {
+                $vttPath = substr($filePath, 0, -strlen($ext)) . 'vtt';
+                if (is_file($vttPath) && realpath($vttPath) !== realpath($filePath)) {
+                    throw new \RuntimeException('A WebVTT file with the same name already exists.');
+                }
                 if (@file_put_contents($filePath, $vtt) === false) {
                     throw new \RuntimeException('Failed to convert subtitle.');
                 }
-                $vttPath = substr($filePath, 0, -strlen($ext)) . 'vtt';
                 if (!@rename($filePath, $vttPath)) {
                     throw new \RuntimeException('Failed to convert subtitle.');
                 }

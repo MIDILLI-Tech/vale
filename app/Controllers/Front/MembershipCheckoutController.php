@@ -183,7 +183,18 @@ final class MembershipCheckoutController
             return $response->withHeader('Location', $this->membershipPrefix())->withStatus(302);
         }
 
-        $paymentMethod = $body['payment_method'] ?? $plan->getGateway();
+        $paymentMethod = is_string($body['payment_method'] ?? null) && $body['payment_method'] !== ''
+            ? $body['payment_method']
+            : (string) $plan->getGateway();
+        if (!in_array($paymentMethod, ['stripe', 'paypal'], true)) {
+            $this->session->flash('error', __('Payment method not configured.'));
+            return $response->withHeader('Location', $this->membershipPrefix() . '/checkout/' . $planId)->withStatus(302);
+        }
+        $gatewayEnabled = $this->settings->get($paymentMethod . '_enabled', null);
+        if ($gatewayEnabled !== null && $gatewayEnabled !== '1') {
+            $this->session->flash('error', __('Payment method not configured.'));
+            return $response->withHeader('Location', $this->membershipPrefix() . '/checkout/' . $planId)->withStatus(302);
+        }
 
         $couponCode = strtoupper(trim(is_string($body['coupon_code'] ?? null) ? $body['coupon_code'] : ''));
         $discount   = 0.0;
@@ -420,6 +431,11 @@ final class MembershipCheckoutController
         $user = $this->fetchUser((int) $userId);
 
         try {
+            $expectedAgreement = (string) ($this->session->get('paypal_pending_agreement_token') ?? '');
+            if ($expectedAgreement !== '' && !hash_equals($expectedAgreement, $agreementToken)) {
+                throw new \RuntimeException('The payment agreement does not belong to this checkout.');
+            }
+
             $agreement = $this->paypal->executeBillingAgreement($agreementToken);
 
             $trialEndsAt = $plan->getTrialDays() > 0
@@ -502,6 +518,7 @@ final class MembershipCheckoutController
             );
 
             $this->session->set('paypal_pending_plan_id', null);
+            $this->session->set('paypal_pending_agreement_token', null);
             $this->clearMembershipCouponSession($planId);
             $this->session->flash('success', __('PayPal subscription created successfully!'));
             return $response->withHeader('Location', $this->accountPrefix() . '/subscription')->withStatus(302);
@@ -526,6 +543,7 @@ final class MembershipCheckoutController
         $gatewaySubId = 'LIFETIME-' . $paymentId;
         if ($this->subscriptionService->findByGatewayId($gatewaySubId) !== null) {
             $this->session->set('paypal_pending_plan_id', null);
+            $this->session->set('paypal_pending_agreement_token', null);
             $this->clearMembershipCouponSession($planId);
             $this->session->flash('info', __('Life-time membership is already active.'));
             return $response->withHeader('Location', $this->accountPrefix() . '/subscription')->withStatus(302);
@@ -576,6 +594,7 @@ final class MembershipCheckoutController
                 $paidOrder = (string) ($result['order_number'] ?? '');
                 if (($paidOrder !== '' && !str_starts_with($paidOrder, 'SUB-PAY-'))
                     || (isset($result['amount']) && (int) $result['amount'] < Money::toMinorUnits((float) $price, $currency))
+                    || (isset($result['currency']) && strtoupper((string) $result['currency']) !== strtoupper($currency))
                 ) {
                     throw new \RuntimeException('The payment does not belong to this checkout.');
                 }
@@ -602,6 +621,7 @@ final class MembershipCheckoutController
             $this->session->set('paypal_pending_payment_id', null);
             $this->session->set('paypal_pending_order_number', null);
             $this->session->set('paypal_pending_plan_id', null);
+            $this->session->set('paypal_pending_agreement_token', null);
             $this->clearMembershipCouponSession($planId);
             $this->session->flash('success', __('Life-time membership active!'));
             return $response->withHeader('Location', $this->accountPrefix() . '/subscription')->withStatus(302);
@@ -701,13 +721,19 @@ final class MembershipCheckoutController
             $gateway      = $sub['gateway']                 ?? '';
             $gatewaySubId = $sub['gateway_subscription_id'] ?? '';
 
-            if ($gateway === 'stripe' && $gatewaySubId !== '') {
-                $this->stripe->cancelSubscription($gatewaySubId);
-            } elseif ($gateway === 'paypal' && $gatewaySubId !== '') {
-                $this->paypal->cancelBillingAgreement($gatewaySubId);
-            }
+            if ($gatewaySubId !== '' && str_starts_with($gatewaySubId, SubscriptionService::LIFETIME_PREFIX)) {
+                if (!$this->subscriptionService->cancelByGatewayId($gatewaySubId)) {
+                    throw new \RuntimeException('Subscription not found.');
+                }
+            } else {
+                if ($gateway === 'stripe' && $gatewaySubId !== '') {
+                    $this->stripe->cancelSubscription($gatewaySubId);
+                } elseif ($gateway === 'paypal' && $gatewaySubId !== '') {
+                    $this->paypal->cancelBillingAgreement($gatewaySubId);
+                }
 
-            $this->subscriptionService->cancelSubscription($gatewaySubId);
+                $this->subscriptionService->cancelSubscription($gatewaySubId);
+            }
 
             $orderRow = $this->db->fetchAssociative(
                 'SELECT id FROM ' . VL_DB_PREFIX . 'orders' . ' WHERE subscription_id = ? AND order_type = ? ORDER BY id DESC LIMIT 1',
@@ -882,6 +908,7 @@ final class MembershipCheckoutController
                 $this->session->set('paypal_pending_plan_id', $planId);
                 $this->session->set('paypal_pending_payment_id', (string) $payment['payment_id']);
                 $this->session->set('paypal_pending_order_number', $orderNumber);
+                $this->session->set('paypal_pending_agreement_token', null);
 
                 return $response->withHeader('Location', $payment['redirect_url'])->withStatus(302);
             }
@@ -947,6 +974,7 @@ final class MembershipCheckoutController
             );
 
             $this->session->set('paypal_pending_plan_id', $planId);
+            $this->session->set('paypal_pending_agreement_token', (string) ($agreement['agreement_id'] ?? ''));
 
             return $response->withHeader('Location', $agreement['redirect_url'])->withStatus(302);
         } catch (\Throwable $e) {
@@ -957,11 +985,43 @@ final class MembershipCheckoutController
 
     private function orderCurrency(): string
     {
+        $default         = strtoupper($this->settings->get('currency', 'USD') ?? 'USD');
         $sessionCurrency = strtoupper($this->session->get('selected_currency', '') ?? '');
-        if ($sessionCurrency !== '') {
-            return $sessionCurrency;
+        if ($sessionCurrency === '' || $sessionCurrency === $default) {
+            return $default;
         }
-        return strtoupper($this->settings->get('currency', 'USD') ?? 'USD');
+
+        $allowedRaw = $this->settings->get('allowed_currencies', '') ?? '';
+        $blockedRaw = $this->settings->get('blocked_currencies', '') ?? '';
+        $allowed    = array_filter(array_map('strtoupper', array_map('trim', explode(',', $allowedRaw))));
+        $blocked    = array_filter(array_map('strtoupper', array_map('trim', explode(',', $blockedRaw))));
+
+        $ok = in_array($sessionCurrency, array_values($allowed), true)
+            && !in_array($sessionCurrency, array_values($blocked), true)
+            && $this->exchangeRates !== null
+            && $this->exchangeRates->hasRate($default, $sessionCurrency);
+
+        return $ok ? $sessionCurrency : $default;
+    }
+
+    private function currencySymbol(string $currency): string
+    {
+        $code = strtoupper(trim($currency));
+        if ($code !== '') {
+            $refData = require dirname(__DIR__, 3) . '/config/reference-data.php';
+            foreach (($refData['currencies'] ?? []) as $entry) {
+                if (strtoupper((string) ($entry['code'] ?? '')) === $code) {
+                    $symbol = (string) ($entry['symbol'] ?? '');
+                    if ($symbol !== '') {
+                        return $symbol;
+                    }
+                }
+            }
+        }
+
+        $custom = trim((string) ($this->settings->get('shop_currency_symbol', '') ?? ''));
+
+        return $custom !== '' ? $custom : ($code !== '' ? $code . ' ' : '');
     }
 
     /** Plan price after the coupon of this checkout, as a decimal string. */
@@ -1008,18 +1068,15 @@ final class MembershipCheckoutController
     private function fxRateFor(string $currentCurrency): float
     {
         $defaultCurrency = strtoupper($this->settings->get('currency', 'USD') ?? 'USD');
+        $currentCurrency = strtoupper($currentCurrency);
         if ($currentCurrency === $defaultCurrency) {
             return 1.0;
         }
-        $provider = $this->settings->get('fx_provider', 'none') ?? 'none';
-        if ($provider === 'none') {
-            return 1.0;
+        if ($this->exchangeRates === null || !$this->exchangeRates->hasRate($defaultCurrency, $currentCurrency)) {
+            throw new \RuntimeException('Exchange rate unavailable for ' . $currentCurrency . '.');
         }
-        try {
-            return $this->exchangeRates->getRate($defaultCurrency, $currentCurrency);
-        } catch (\Throwable) {
-            return 1.0;
-        }
+
+        return $this->exchangeRates->getRate($defaultCurrency, $currentCurrency);
     }
 
     private function sendSubscriptionMail(
@@ -1035,7 +1092,8 @@ final class MembershipCheckoutController
             return;
         }
 
-        $currencySymbol = $this->settings->get('shop_currency_symbol', '$');
+        $currency       = $this->orderCurrency();
+        $currencySymbol = $this->currencySymbol($currency);
         $userEntity     = $this->users->findById($userId);
         $locale         = $userEntity ? $userEntity->getLocale() : 'en';
 
@@ -1046,7 +1104,7 @@ final class MembershipCheckoutController
             'trial_ends_at'   => $trialEndsAt,
             'amount'          => $amount,
             'currency_symbol' => $currencySymbol,
-            'currency'        => $this->orderCurrency(),
+            'currency'        => $currency,
             'membership_url'  => absolute_url('/membership', [], ['lang' => $locale]),
         ];
 

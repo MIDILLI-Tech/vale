@@ -336,8 +336,7 @@ final class PayPalGateway implements PaymentGatewayInterface
                 'Content-Type: application/json',
                 'Accept: application/json',
                 'Authorization: Bearer ' . $token,
-                // A retry after a lost response must not refund twice.
-                'PayPal-Request-Id: refund-' . $saleId . '-' . $payload['amount']['total'],
+                'PayPal-Request-Id: refund-' . $saleId . '-' . $payload['amount']['total'] . '-' . bin2hex(random_bytes(8)),
             ],
             (string) json_encode($payload),
             15,

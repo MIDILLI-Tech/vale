@@ -164,10 +164,6 @@ final class ScheduledTaskNotificationService
             return $adminPath;
         }
 
-        if (!preg_match('~^https?://~i', $base)) {
-            $base = 'https://' . $base;
-        }
-
-        return $base . $adminPath;
+        return absolute_url($adminPath);
     }
 }

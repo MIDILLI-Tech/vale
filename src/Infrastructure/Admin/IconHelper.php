@@ -90,7 +90,8 @@ final class IconHelper
      */
     public static function resolveIcon(string $icon): string
     {
-        if ($icon === '' || $icon[0] === 'M') {
+        $icon = trim($icon);
+        if ($icon === '' || $icon[0] === 'M' || $icon[0] === 'm') {
             return $icon;
         }
         $icon = self::ALIASES[$icon]       ?? $icon;

@@ -105,6 +105,7 @@ final class LoginUseCase
         $this->users->updateLastLogin($user->getId());
 
         // Build session
+        $this->session->remove('two_factor_pending');
         $this->session->regenerate();
 
         if ($remember && $this->rememberConfig['enabled']) {

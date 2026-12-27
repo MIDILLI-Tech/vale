@@ -231,8 +231,12 @@ final class DbalOrderRepository implements OrderRepositoryInterface, OrderPaymen
 
     public function delete(int $id): void
     {
-        $this->db->delete(VL_DB_PREFIX . 'order_items', ['order_id' => $id]);
-        $this->db->delete(VL_DB_PREFIX . 'orders', ['id' => $id]);
+        $this->db->transactional(function () use ($id): void {
+            $this->db->delete(VL_DB_PREFIX . 'order_items', ['order_id' => $id]);
+            $this->db->delete(VL_DB_PREFIX . 'order_logs', ['order_id' => $id]);
+            $this->db->delete(VL_DB_PREFIX . 'order_downloads', ['order_id' => $id]);
+            $this->db->delete(VL_DB_PREFIX . 'orders', ['id' => $id]);
+        });
     }
 
     public function claimInventoryProcessing(int $orderId): bool
@@ -318,7 +322,7 @@ final class DbalOrderRepository implements OrderRepositoryInterface, OrderPaymen
     {
         $sql = 'SELECT COUNT(*) FROM ' . VL_DB_PREFIX . 'orders'
             . " WHERE LOWER(billing) LIKE LOWER(?) ESCAPE '!'"
-            . ' AND status NOT IN (\'pending\', \'failed\', \'cancelled\', \'refunded\', \'refund_requested\', \'refund_rejected\')';
+            . " AND status IN ('processing', 'shipped', 'completed')";
         $params = [self::billingEmailPattern($email)];
         $types  = [ParameterType::STRING];
 
@@ -337,7 +341,7 @@ final class DbalOrderRepository implements OrderRepositoryInterface, OrderPaymen
             'SELECT COUNT(*) FROM ' . VL_DB_PREFIX . 'orders' . ' o'
             . ' INNER JOIN ' . VL_DB_PREFIX . 'order_items' . ' oi ON oi.order_id = o.id'
             . " WHERE LOWER(o.billing) LIKE LOWER(?) ESCAPE '!' AND oi.product_id = ?"
-            . ' AND o.status NOT IN (\'pending\', \'failed\', \'cancelled\', \'refunded\')',
+            . " AND o.status NOT IN ('pending', 'on-hold', 'failed', 'cancelled', 'refunded')",
             [self::billingEmailPattern($email), $productId],
             [ParameterType::STRING, ParameterType::INTEGER],
         );
@@ -682,8 +686,10 @@ final class DbalOrderRepository implements OrderRepositoryInterface, OrderPaymen
         }
 
         if (!empty($filters['search'])) {
-            $conditions[] = '(LOWER(order_number) LIKE LOWER(?) OR LOWER(billing) LIKE LOWER(?) OR LOWER(coupon_code) LIKE LOWER(?))';
-            $term         = '%' . $filters['search'] . '%';
+            $conditions[] = '(LOWER(order_number) LIKE LOWER(?)' . LikePattern::ESCAPE
+                . ' OR LOWER(COALESCE(billing, \'\')) LIKE LOWER(?)' . LikePattern::ESCAPE
+                . ' OR LOWER(COALESCE(coupon_code, \'\')) LIKE LOWER(?)' . LikePattern::ESCAPE . ')';
+            $term         = LikePattern::contains((string) $filters['search']);
             $params[]     = $term;
             $params[]     = $term;
             $params[]     = $term;

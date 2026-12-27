@@ -29,7 +29,7 @@ final class CurrencyController
     {
         $body     = (array) $request->getParsedBody();
         $code     = is_string($body['currency'] ?? null) ? strtoupper(trim($body['currency'])) : '';
-        $referer  = $request->getHeaderLine('Referer') ?: '/';
+        $referer  = $this->safeReferer($request);
 
         if ($code !== '' && in_array($code, $this->knownCurrencies(), true)) {
             $allowed = $this->parseList($this->settings->get('allowed_currencies', ''));
@@ -51,6 +51,44 @@ final class CurrencyController
         }
 
         return $response->withHeader('Location', $referer)->withStatus(302);
+    }
+
+    private function safeReferer(Request $request): string
+    {
+        $referer = trim($request->getHeaderLine('Referer'));
+        if ($referer === '' || preg_match('/[\x00-\x1f\x7f]/', $referer) === 1) {
+            return '/';
+        }
+
+        if (str_starts_with($referer, '/') && !str_starts_with($referer, '//') && !str_contains($referer, '\\')) {
+            return $referer;
+        }
+
+        $parts = parse_url($referer);
+        if (
+            $parts === false
+            || !isset($parts['scheme'], $parts['host'])
+            || !in_array(strtolower((string) $parts['scheme']), ['http', 'https'], true)
+        ) {
+            return '/';
+        }
+
+        $host = $request->getUri()->getHost();
+        if ($host === '') {
+            $appHost = parse_url((string) env('APP_URL', ''), PHP_URL_HOST);
+            $host    = is_string($appHost) ? $appHost : '';
+        }
+        if ($host === '' || strcasecmp($host, (string) $parts['host']) !== 0) {
+            return '/';
+        }
+
+        $path = (string) ($parts['path'] ?? '/');
+        if ($path === '' || $path[0] !== '/') {
+            $path = '/';
+        }
+        $query = isset($parts['query']) && $parts['query'] !== '' ? '?' . $parts['query'] : '';
+
+        return $path . $query;
     }
 
     /** @return string[] */

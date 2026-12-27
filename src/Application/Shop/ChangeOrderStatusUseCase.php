@@ -146,14 +146,18 @@ final class ChangeOrderStatusUseCase
         }
 
         $gateway = $order->getPaymentMethod();
-        try {
-            if ($gateway === 'stripe' && $this->stripeGateway !== null) {
-                $this->stripeGateway->cancelSubscription($subscriptionId);
-            } elseif ($gateway === 'paypal' && $this->paypalGateway !== null) {
-                $this->paypalGateway->cancelBillingAgreement($subscriptionId);
+        if (!str_starts_with($subscriptionId, SubscriptionService::LIFETIME_PREFIX)) {
+            try {
+                if ($gateway === 'stripe' && $this->stripeGateway !== null) {
+                    $this->stripeGateway->cancelSubscription($subscriptionId);
+                } elseif ($gateway === 'paypal' && $this->paypalGateway !== null) {
+                    $this->paypalGateway->cancelBillingAgreement($subscriptionId);
+                }
+            } catch (\Throwable $e) {
+                error_log('Failed to cancel subscription at gateway: ' . $e->getMessage());
+
+                return;
             }
-        } catch (\Throwable $e) {
-            error_log('Failed to cancel subscription at gateway: ' . $e->getMessage());
         }
 
         $this->subscriptionService->updateSubscriptionStatus($subscriptionId, 'cancelled');

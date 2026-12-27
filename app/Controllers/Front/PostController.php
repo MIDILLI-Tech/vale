@@ -35,6 +35,8 @@ final class PostController
 {
     use CaptchaTrait;
 
+    private const MAX_PAGE = 100000;
+
     public function __construct(
         private readonly Twig $twig,
         private readonly PostRepositoryInterface $posts,
@@ -55,6 +57,20 @@ final class PostController
     private function getCurrentLocale(): string
     {
         return $this->twig->getEnvironment()->getGlobals()['current_locale'] ?? 'en';
+    }
+
+    private function clampPage(mixed $value): int
+    {
+        $page = is_scalar($value) ? (int) $value : 1;
+
+        return max(1, min(self::MAX_PAGE, $page));
+    }
+
+    private function loginUrl(): string
+    {
+        $prefix = trim((string) $this->settings->get('routing_login_prefix', '/login'));
+
+        return site_url('/' . ltrim($prefix !== '' ? $prefix : '/login', '/'));
     }
 
     private function isFallbackNoticeEnabled(): bool
@@ -130,7 +146,7 @@ final class PostController
     public function index(ServerRequestInterface $request, ResponseInterface $response): ResponseInterface
     {
         $params  = array_filter($request->getQueryParams(), 'is_scalar');
-        $page    = max(1, (int) ($params['page'] ?? 1));
+        $page    = $this->clampPage($params['page'] ?? 1);
         $perPage = 10;
 
         $search            = trim($params['search'] ?? '');
@@ -143,12 +159,12 @@ final class PostController
             } catch (DomainException) {
                 $type = null;
             }
-            if ($type !== null) {
+            if ($type !== null && !$type->isSystem() && $type->isActive()) {
                 $prefix = $type->getPublicBasePath();
                 $qs     = $search !== '' ? '?search=' . urlencode($search) : '';
                 return $response->withHeader('Location', site_url($prefix . $qs))->withStatus(302);
             }
-            // Unknown type -> fall back to blog default
+            // Unknown, system or inactive type -> fall back to blog default
             $searchContentType = 'post';
         }
 
@@ -253,7 +269,7 @@ final class PostController
         }
 
         $params      = array_filter($request->getQueryParams(), 'is_scalar');
-        $page        = max(1, (int) ($params['page'] ?? 1));
+        $page        = $this->clampPage($params['page'] ?? 1);
         $perPage     = 10;
         $contentType = $type->getSlug()->__toString();
         $search      = trim($params['search'] ?? '');
@@ -394,7 +410,7 @@ final class PostController
         }
 
         $params        = array_filter($request->getQueryParams(), 'is_scalar');
-        $cpage         = max(1, (int) ($params['cpage'] ?? 1));
+        $cpage         = $this->clampPage($params['cpage'] ?? 1);
         $commentsPP    = max(1, (int) ($this->settings->get('comments_per_page', '5')));
         $topLevel      = $this->comments->findTopLevelByEntityPaginated($contentType, $post->getId(), new Pagination($cpage, $commentsPP));
         $children      = $this->comments->findAllChildrenByEntity($contentType, $post->getId());
@@ -604,6 +620,17 @@ final class PostController
                         return $response->withHeader('Location', url($prefix . '/' . $this->posts->buildPagePath($t)))->withStatus(302);
                     }
                 }
+
+                if ($page->getTranslationOf() !== null) {
+                    $original = $this->posts->findById($page->getTranslationOf());
+                    if ($original && $original->getStatus() === 'published' && !$original->isExpired()) {
+                        $prefix = $this->settings->get('routing_page_prefix', '');
+                        $prefix = $prefix ? ('/' . ltrim($prefix, '/')) : '';
+                        return $response->withHeader('Location', url($prefix . '/' . $this->posts->buildPagePath($original), [], ['lang' => $original->getLanguage()]))->withStatus(302);
+                    }
+                } else {
+                    $page = null;
+                }
             }
         }
 
@@ -670,7 +697,7 @@ final class PostController
     ): ResponseInterface {
         $userId = $this->session->get('user_id');
         if (!$userId) {
-            return $response->withHeader('Location', site_url('/login'))->withStatus(302);
+            return $response->withHeader('Location', $this->loginUrl())->withStatus(302);
         }
         $post = $this->posts->findById((int) $args['id']);
         if ($post === null || $post->getContentType() !== 'post') {
@@ -730,7 +757,6 @@ final class PostController
             'comments_per_page'              => $commentsPP,
             'comments_total'                 => $commentsTotal,
             'comments_total_pages'           => max(1, (int) ceil($commentsTotal / $commentsPP)),
-            'all_comment_ids_in_order'       => $allCommentIdsInOrder,
             'global_comments_enabled'        => $globalCommentsOn,
             'allow_comment_editing'          => $allowCommentEditing,
             'user_comment'                   => $userComment,
@@ -754,7 +780,7 @@ final class PostController
     ): ResponseInterface {
         $userId = $this->session->get('user_id');
         if (!$userId) {
-            return $response->withHeader('Location', site_url('/login'))->withStatus(302);
+            return $response->withHeader('Location', $this->loginUrl())->withStatus(302);
         }
         $page = $this->posts->findById((int) $args['id']);
         if ($page === null || $page->getContentType() !== 'page') {
@@ -804,8 +830,9 @@ final class PostController
         }
 
         $locale   = strtolower(trim((string) ($request->getAttribute('locale') ?? $this->getCurrentLocale())));
-        $category = trim((string) ($request->getQueryParams()['category'] ?? ''));
-        $tag      = trim((string) ($request->getQueryParams()['tag'] ?? ''));
+        $query    = $request->getQueryParams();
+        $category = is_string($query['category'] ?? null) ? trim($query['category']) : '';
+        $tag      = is_string($query['tag'] ?? null) ? trim($query['tag']) : '';
         $feed     = $this->blogFeed->setLocale($locale);
         if ($category !== '') {
             $feed->setCategory($category);
@@ -834,8 +861,9 @@ final class PostController
 
         $prefix   = $type->getPublicBasePath();
         $locale   = strtolower(trim((string) ($request->getAttribute('locale') ?? $this->getCurrentLocale())));
-        $category = trim((string) ($request->getQueryParams()['category'] ?? ''));
-        $tag      = trim((string) ($request->getQueryParams()['tag'] ?? ''));
+        $query    = $request->getQueryParams();
+        $category = is_string($query['category'] ?? null) ? trim($query['category']) : '';
+        $tag      = is_string($query['tag'] ?? null) ? trim($query['tag']) : '';
         if ($category !== '') {
             $this->blogFeed->setCategory($category);
         }
@@ -887,6 +915,10 @@ final class PostController
                     return $response->withHeader('Location', url($cptPrefix . $prefix . '/' . $t->getSlug()))->withStatus(302);
                 }
             }
+
+            if ($this->settings->get('i18n_display_originals_fallback', '1') !== '1' && $category->getTranslationOf() === null) {
+                $category = null;
+            }
         }
 
         if ($category === null) {
@@ -908,7 +940,7 @@ final class PostController
         }
 
         $params   = array_filter($request->getQueryParams(), 'is_scalar');
-        $page     = max(1, (int) ($params['page'] ?? 1));
+        $page     = $this->clampPage($params['page'] ?? 1);
         $perPage  = 10;
         $search   = trim($params['search'] ?? '');
         $fallback = $this->settings->get('i18n_display_originals_fallback', '1') === '1';
@@ -1020,6 +1052,10 @@ final class PostController
                     return $response->withHeader('Location', url($cptPrefix . $prefix . '/' . $t->getSlug()))->withStatus(302);
                 }
             }
+
+            if ($this->settings->get('i18n_display_originals_fallback', '1') !== '1' && $tag->getTranslationOf() === null) {
+                $tag = null;
+            }
         }
 
         if ($tag === null) {
@@ -1041,7 +1077,7 @@ final class PostController
         }
 
         $params   = array_filter($request->getQueryParams(), 'is_scalar');
-        $page     = max(1, (int) ($params['page'] ?? 1));
+        $page     = $this->clampPage($params['page'] ?? 1);
         $perPage  = 10;
         $search   = trim($params['search'] ?? '');
         $fallback = $this->settings->get('i18n_display_originals_fallback', '1') === '1';
@@ -1211,7 +1247,7 @@ final class PostController
         $totalPages  = $split['total_pages'];
 
         $params      = array_filter($request->getQueryParams(), 'is_scalar');
-        $currentPage = max(1, min($totalPages, (int) ($params['page'] ?? 1)));
+        $currentPage = max(1, min($totalPages, $this->clampPage($params['page'] ?? 1)));
 
         // Set entity body to active page segment
         $entity->setBody($pages[$currentPage - 1]);

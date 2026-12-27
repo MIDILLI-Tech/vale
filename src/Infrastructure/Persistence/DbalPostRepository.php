@@ -168,10 +168,13 @@ final class DbalPostRepository implements PostRepositoryInterface
     public function delete(int $id): void
     {
         $this->pathSegments = [];
-        $this->db->delete(VL_DB_PREFIX . 'post_categories', ['post_id' => $id]);
-        $this->db->delete(VL_DB_PREFIX . 'post_tags', ['post_id' => $id]);
-        $this->db->delete(VL_DB_PREFIX . 'post_meta', ['post_id' => $id]);
-        $this->db->delete(VL_DB_PREFIX . 'posts', ['id' => $id]);
+        $this->db->transactional(function () use ($id): void {
+            $this->db->delete(VL_DB_PREFIX . 'post_categories', ['post_id' => $id]);
+            $this->db->delete(VL_DB_PREFIX . 'post_tags', ['post_id' => $id]);
+            $this->db->delete(VL_DB_PREFIX . 'post_meta', ['post_id' => $id]);
+            $this->db->delete(VL_DB_PREFIX . 'revisions', ['post_id' => $id]);
+            $this->db->delete(VL_DB_PREFIX . 'posts', ['id' => $id]);
+        });
     }
 
     public function slugExists(string $slug, string $contentType, ?int $excludeId = null): bool
@@ -202,9 +205,12 @@ final class DbalPostRepository implements PostRepositoryInterface
                 $langClause = ' AND (p.language = ? OR (p.translation_of IS NULL AND NOT EXISTS (
                     SELECT 1 FROM ' . $table . ' t2
                     WHERE t2.translation_of = p.id AND t2.language = ? AND t2.status = \'published\'
+                      AND (t2.expires_at IS NULL OR t2.expires_at > ?)
                 )))';
                 $params[]   = $language;
                 $params[]   = $language;
+                $params[]   = (new \DateTimeImmutable())->format('Y-m-d H:i:s');
+                $types[]    = ParameterType::STRING;
                 $types[]    = ParameterType::STRING;
                 $types[]    = ParameterType::STRING;
             } else {
@@ -266,9 +272,12 @@ final class DbalPostRepository implements PostRepositoryInterface
                 $langClause = ' AND (p.language = ? OR (p.translation_of IS NULL AND NOT EXISTS (
                     SELECT 1 FROM ' . $table . ' t2
                     WHERE t2.translation_of = p.id AND t2.language = ? AND t2.status = \'published\'
+                      AND (t2.expires_at IS NULL OR t2.expires_at > ?)
                 )))';
                 $params[]   = $language;
                 $params[]   = $language;
+                $params[]   = (new \DateTimeImmutable())->format('Y-m-d H:i:s');
+                $types[]    = ParameterType::STRING;
                 $types[]    = ParameterType::STRING;
                 $types[]    = ParameterType::STRING;
             } else {
@@ -303,9 +312,12 @@ final class DbalPostRepository implements PostRepositoryInterface
                 $langClause = ' AND (p.language = ? OR (p.translation_of IS NULL AND NOT EXISTS (
                     SELECT 1 FROM ' . $table . ' t2
                     WHERE t2.translation_of = p.id AND t2.language = ? AND t2.status = \'published\'
+                      AND (t2.expires_at IS NULL OR t2.expires_at > ?)
                 )))';
                 $params[]   = $language;
                 $params[]   = $language;
+                $params[]   = (new \DateTimeImmutable())->format('Y-m-d H:i:s');
+                $types[]    = ParameterType::STRING;
                 $types[]    = ParameterType::STRING;
                 $types[]    = ParameterType::STRING;
             } else {
@@ -346,9 +358,12 @@ final class DbalPostRepository implements PostRepositoryInterface
                 $langClause = ' AND (p.language = ? OR (p.translation_of IS NULL AND NOT EXISTS (
                     SELECT 1 FROM ' . $table . ' t2
                     WHERE t2.translation_of = p.id AND t2.language = ? AND t2.status = \'published\'
+                      AND (t2.expires_at IS NULL OR t2.expires_at > ?)
                 )))';
                 $params[]   = $language;
                 $params[]   = $language;
+                $params[]   = (new \DateTimeImmutable())->format('Y-m-d H:i:s');
+                $types[]    = ParameterType::STRING;
                 $types[]    = ParameterType::STRING;
                 $types[]    = ParameterType::STRING;
             } else {
@@ -391,9 +406,12 @@ final class DbalPostRepository implements PostRepositoryInterface
                 $sql .= ' AND (language = ? OR (translation_of IS NULL AND NOT EXISTS (
                     SELECT 1 FROM ' . $table . ' t2
                     WHERE t2.translation_of = ' . $table . '.id AND t2.language = ? AND t2.status = \'published\'
+                      AND (t2.expires_at IS NULL OR t2.expires_at > ?)
                 )))';
                 $params[] = $filters['language'];
                 $params[] = $filters['language'];
+                $params[] = (new \DateTimeImmutable())->format('Y-m-d H:i:s');
+                $types[]  = ParameterType::STRING;
                 $types[]  = ParameterType::STRING;
                 $types[]  = ParameterType::STRING;
             } else {
@@ -675,15 +693,17 @@ final class DbalPostRepository implements PostRepositoryInterface
         $langClause = '';
         $langParams = [];
         $langTypes  = [];
+        $now        = (new \DateTimeImmutable())->format('Y-m-d H:i:s');
 
         if ($language !== null) {
             if ($fallback) {
                 $langClause = " AND (p.language = ? OR (p.translation_of IS NULL AND NOT EXISTS (
                     SELECT 1 FROM {$p}posts t2
                     WHERE t2.translation_of = p.id AND t2.language = ? AND t2.status = 'published'
+                      AND (t2.expires_at IS NULL OR t2.expires_at > ?)
                 )))";
-                $langParams = [$language, $language];
-                $langTypes  = [ParameterType::STRING, ParameterType::STRING];
+                $langParams = [$language, $language, $now];
+                $langTypes  = [ParameterType::STRING, ParameterType::STRING, ParameterType::STRING];
             } else {
                 $langClause = ' AND p.language = ?';
                 $langParams = [$language];
@@ -691,7 +711,6 @@ final class DbalPostRepository implements PostRepositoryInterface
             }
         }
 
-        $now        = (new \DateTimeImmutable())->format('Y-m-d H:i:s');
         $expirySql  = ' AND (p.expires_at IS NULL OR p.expires_at > ?)';
 
         // 1) Try categories
@@ -771,9 +790,12 @@ final class DbalPostRepository implements PostRepositoryInterface
                 $clauses[] = '(language = ? OR (translation_of IS NULL AND NOT EXISTS (
                     SELECT 1 FROM ' . $table . ' t2
                     WHERE t2.translation_of = ' . $table . '.id AND t2.language = ? AND t2.status = \'published\'
+                      AND (t2.expires_at IS NULL OR t2.expires_at > ?)
                 )))';
                 $params[]  = $filters['language'];
                 $params[]  = $filters['language'];
+                $params[]  = (new \DateTimeImmutable())->format('Y-m-d H:i:s');
+                $types[]   = ParameterType::STRING;
                 $types[]   = ParameterType::STRING;
                 $types[]   = ParameterType::STRING;
             } else {

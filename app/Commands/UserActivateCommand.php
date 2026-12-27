@@ -74,7 +74,15 @@ final class UserActivateCommand extends Command
             $data['email_verified_at'] = date('Y-m-d H:i:s');
         }
 
-        $this->connection->update(VL_DB_PREFIX . 'users', $data, ['id' => $user['id']]);
+        $this->connection->transactional(function () use ($data, $deactivate, $user): void {
+            $this->connection->update(VL_DB_PREFIX . 'users', $data, ['id' => $user['id']]);
+            if ($deactivate) {
+                $this->connection->executeStatement(
+                    'UPDATE ' . VL_DB_PREFIX . 'users SET session_version = session_version + 1 WHERE id = ?',
+                    [$user['id']],
+                );
+            }
+        });
 
         $output->writeln("<info>User '{$user['name']}' ({$user['email']}) {$action} successfully.</info>");
 

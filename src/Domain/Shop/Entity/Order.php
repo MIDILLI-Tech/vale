@@ -325,24 +325,30 @@ class Order extends BaseEntity
                 return false;
             }
             $product = $products->findById($productId);
-            if ($product === null || !$product->isDigital()) {
+            if ($product === null) {
                 return false;
             }
+            $digital     = $product->isDigital();
             $variationId = $item['variation_id'] ?? null;
             if ($variationId !== null) {
                 $variations = $products->findVariationsByProductId($productId);
                 foreach ($variations as $v) {
                     if ((int) $v['id'] === (int) $variationId) {
-                        $mode = $v['download_mode'] ?? 'use_parent';
-                        if ($mode === 'non_digital') {
-                            $mode = 'physical';
-                        }
-                        if ($mode === 'physical') {
-                            return false;
+                        $shippingClass = (string) ($v['shipping_class'] ?? 'use_parent');
+                        if ($shippingClass !== '' && $shippingClass !== 'use_parent') {
+                            $digital = $shippingClass === 'digital';
+                        } else {
+                            $mode = $v['download_mode'] ?? 'use_parent';
+                            if ($mode === 'non_digital' || $mode === 'physical') {
+                                $digital = false;
+                            }
                         }
                         break;
                     }
                 }
+            }
+            if (!$digital) {
+                return false;
             }
         }
         return true;

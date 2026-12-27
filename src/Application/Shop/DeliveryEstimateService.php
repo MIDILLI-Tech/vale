@@ -86,7 +86,11 @@ final class DeliveryEstimateService
 
         foreach ($items as $item) {
             $product = $item['product'] ?? null;
-            if (!$product instanceof Product || $product->isDigital() || $product->getShippingClass() === 'do_not_ship') {
+            if (!$product instanceof Product) {
+                continue;
+            }
+            $shippingClass = $this->effectiveShippingClass($product, $item['variation_row'] ?? null, $country);
+            if ($shippingClass === 'digital' || $shippingClass === 'do_not_ship') {
                 continue;
             }
             $estimate = $this->estimateForProduct($product, $item['variation_row'] ?? null, $country);
@@ -99,6 +103,35 @@ final class DeliveryEstimateService
         }
 
         return $this->normalize($min, $max);
+    }
+
+    /**
+     * Resolves the shipping class from variation overrides, variation class,
+     * product country overrides and finally the product class.
+     */
+    private function effectiveShippingClass(Product $product, ?array $variationRow, ?string $country): string
+    {
+        if ($variationRow !== null) {
+            $varOverrides  = $this->decodeOverrides($variationRow['shipping_country_overrides'] ?? null);
+            $varOverride   = $this->overrideForCountry($varOverrides, $country);
+            $overrideClass = $varOverride['class'] ?? '';
+            if (is_string($overrideClass) && $overrideClass !== '' && $overrideClass !== 'use_parent') {
+                return $overrideClass;
+            }
+
+            $varClass = (string) ($variationRow['shipping_class'] ?? 'use_parent');
+            if ($varClass !== '' && $varClass !== 'use_parent') {
+                return $varClass;
+            }
+        }
+
+        $productOverride = $this->overrideForCountry($product->getShippingCountryOverrides(), $country);
+        $overrideClass   = $productOverride['class'] ?? '';
+        if (is_string($overrideClass) && $overrideClass !== '' && $overrideClass !== 'use_global') {
+            return $overrideClass;
+        }
+
+        return $product->getShippingClass();
     }
 
     private function intSetting(string $key): ?int

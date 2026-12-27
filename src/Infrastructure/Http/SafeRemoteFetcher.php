@@ -149,13 +149,19 @@ final class SafeRemoteFetcher
             return $parsed['scheme'] . ':' . $location;
         }
 
+        // Fragment-only: same resource, replaced fragment.
+        if (str_starts_with($location, '#')) {
+            $withoutFragment = preg_replace('/#.*$/', '', $baseUrl) ?? $baseUrl;
+            return $withoutFragment . $location;
+        }
+
         // Query-only: same path, replaced query string.
         if (str_starts_with($location, '?')) {
             return $origin . ($parsed['path'] ?? '/') . $location;
         }
 
         if (str_starts_with($location, '/')) {
-            return $origin . $location;
+            return $origin . self::normalizePath($location);
         }
 
         // POSIX-style dirname: dirname() returns a backslash for the root
@@ -164,7 +170,38 @@ final class SafeRemoteFetcher
         $lastSlash = strrpos($path, '/');
         $dir       = $lastSlash === false ? '/' : (substr($path, 0, $lastSlash) ?: '/');
 
-        return $origin . rtrim($dir, '/') . '/' . $location;
+        return $origin . self::normalizePath(rtrim($dir, '/') . '/' . $location);
+    }
+
+    private static function normalizePath(string $path): string
+    {
+        $suffixPos = strcspn($path, '?#');
+        $suffix    = substr($path, $suffixPos);
+        $pathPart  = substr($path, 0, $suffixPos);
+        $segments  = explode('/', $pathPart);
+        $normalized = [];
+
+        foreach ($segments as $segment) {
+            if ($segment === '.') {
+                continue;
+            }
+            if ($segment === '..') {
+                if (count($normalized) > 1) {
+                    array_pop($normalized);
+                }
+                continue;
+            }
+            $normalized[] = $segment;
+        }
+
+        $result = implode('/', $normalized);
+        if ($result === '') {
+            $result = '/';
+        } elseif ($result[0] !== '/') {
+            $result = '/' . $result;
+        }
+
+        return $result . $suffix;
     }
 
     /**

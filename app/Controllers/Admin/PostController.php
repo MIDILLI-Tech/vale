@@ -145,20 +145,10 @@ final class PostController
         $repoCt  = ($contentType === 'all' || $contentType === '') ? 'post' : $contentType;
         $filters = ['content_type' => $repoCt];
 
-        if ($contentType !== 'all') {
-            $role = $request->getAttribute('user_role', $this->session->get('user_role', 'subscriber'));
-            if ($role !== 'super_admin') {
-                $permissions = $request->getAttribute('user_permissions', $this->session->get('user_permissions', []));
-                if ($contentType === 'page') {
-                    if (!in_array('pages.list', $permissions, true)) {
-                        return $response->withStatus(403);
-                    }
-                } elseif (!in_array($contentType, ['post'], true)) {
-                    if (!in_array("cpt.{$contentType}.list", $permissions, true)) {
-                        return $response->withStatus(403);
-                    }
-                }
-            }
+        $role        = $request->getAttribute('user_role', $this->session->get('user_role', 'subscriber'));
+        $permissions = (array) $request->getAttribute('user_permissions', $this->session->get('user_permissions', []));
+        if (!$this->mayListContentType($repoCt, (string) $role, $permissions)) {
+            return $response->withStatus(403);
         }
 
         if (!empty($params['status'])) {
@@ -273,6 +263,21 @@ final class PostController
             'cptEnabled'         => $this->settings->get('custom_content_types_enabled', '1') === '1',
             'blog_enabled'       => $this->settings->get('blog_enabled', '1')                 === '1',
         ]);
+    }
+
+    /** @param string[] $permissions */
+    private function mayListContentType(string $contentType, string $role, array $permissions): bool
+    {
+        if ($role === 'super_admin') {
+            return true;
+        }
+        if ($contentType === 'page') {
+            return in_array('pages.list', $permissions, true);
+        }
+        if ($contentType === 'post') {
+            return in_array('posts.list', $permissions, true);
+        }
+        return in_array("cpt.{$contentType}.list", $permissions, true);
     }
 
     /** @return string[] */
@@ -415,8 +420,13 @@ final class PostController
         }
 
         if (in_array($body['status'] ?? 'draft', ['published', 'scheduled', 'unlisted'], true) && $role !== 'super_admin') {
-            $permissions = $request->getAttribute('user_permissions', $this->session->get('user_permissions', []));
-            if (!in_array('posts.publish', $permissions, true) && !in_array("cpt.{$contentType}.publish", $permissions, true)) {
+            $permissions       = (array) $request->getAttribute('user_permissions', $this->session->get('user_permissions', []));
+            $publishPermission = match ($contentType) {
+                'post'  => 'posts.publish',
+                'page'  => 'pages.publish',
+                default => "cpt.{$contentType}.publish",
+            };
+            if (!in_array($publishPermission, $permissions, true)) {
                 return $response->withStatus(403);
             }
         }
@@ -563,6 +573,11 @@ final class PostController
         return $this->mayActOn($request, $post, 'edit');
     }
 
+    private function mayDeleteRevision(Request $request, Post $post): bool
+    {
+        return $this->mayActOn($request, $post, 'delete');
+    }
+
     /**
      * Whether the signed-in user may create, edit or delete this very record.
      * The route guard only knows that some content permission is present.
@@ -678,8 +693,13 @@ final class PostController
         $oldStatus = $existing->getStatus() ?? 'draft';
         $newStatus = $body['status']        ?? $oldStatus;
         if (in_array($newStatus, ['published', 'scheduled', 'unlisted'], true) && $newStatus !== $oldStatus && $role !== 'super_admin') {
-            $permissions = $request->getAttribute('user_permissions', $this->session->get('user_permissions', []));
-            if (!in_array('posts.publish', $permissions, true) && !$this->mayPublishCustomType($existing, $role, $permissions)) {
+            $permissions       = (array) $request->getAttribute('user_permissions', $this->session->get('user_permissions', []));
+            $publishPermission = match ($existing->getContentType()) {
+                'post'  => 'posts.publish',
+                'page'  => 'pages.publish',
+                default => 'cpt.' . $existing->getContentType() . '.publish',
+            };
+            if (!in_array($publishPermission, $permissions, true)) {
                 return $response->withStatus(403);
             }
         }
@@ -1108,6 +1128,17 @@ final class PostController
             }
         }
 
+        $listRole        = (string) $request->getAttribute('user_role', $this->session->get('user_role', 'subscriber'));
+        $listPermissions = (array) $request->getAttribute('user_permissions', $this->session->get('user_permissions', []));
+        $viewerId        = $request->getAttribute('user_id', $this->session->get('user_id'));
+        if ($viewerId !== null) {
+            $postTypes = array_values(array_filter(
+                $postTypes,
+                fn (string $candidate): bool => $this->mayListContentType($candidate, $listRole, $listPermissions)
+            ));
+        }
+
+
         // Posts & pages
         foreach ($postTypes as $contentType) {
             if ($type !== '' && $type !== $contentType) {
@@ -1180,6 +1211,12 @@ final class PostController
         $post = $this->posts->findById((int) $args['id']);
         if ($post === null) {
             return $response->withStatus(404);
+        }
+
+        $role        = (string) $request->getAttribute('user_role', $this->session->get('user_role', 'subscriber'));
+        $permissions = (array) $request->getAttribute('user_permissions', $this->session->get('user_permissions', []));
+        if (!$this->mayListContentType($post->getContentType(), $role, $permissions)) {
+            return $response->withStatus(403);
         }
 
         $data = [

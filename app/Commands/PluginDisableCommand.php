@@ -58,7 +58,9 @@ final class PluginDisableCommand extends Command
             $slug,
         ));
 
-        $this->pageCache?->flush();
+        if (!$dryRun) {
+            $this->pageCache?->flush();
+        }
 
         return Command::SUCCESS;
     }

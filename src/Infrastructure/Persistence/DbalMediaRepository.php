@@ -135,7 +135,29 @@ final class DbalMediaRepository implements MediaRepositoryInterface
 
     public function delete(int $id): void
     {
-        $this->db->delete(VL_DB_PREFIX . 'media', ['id' => $id]);
+        $this->db->transactional(function () use ($id): void {
+            $this->db->delete(VL_DB_PREFIX . 'product_images', ['media_id' => $id]);
+            $this->db->delete(VL_DB_PREFIX . 'product_download_files', ['media_id' => $id]);
+            $this->db->delete(VL_DB_PREFIX . 'product_variation_download_files', ['media_id' => $id]);
+
+            foreach ([
+                ['products', 'featured_image_id'],
+                ['products', 'download_file_id'],
+                ['product_variations', 'image_id'],
+                ['product_variations', 'download_file_id'],
+                ['product_categories', 'image_id'],
+                ['posts', 'featured_image_id'],
+                ['seo_meta', 'og_image_id'],
+            ] as [$table, $column]) {
+                $this->db->executeStatement(
+                    'UPDATE ' . VL_DB_PREFIX . $table . ' SET ' . $column . ' = NULL WHERE ' . $column . ' = ?',
+                    [$id],
+                    [ParameterType::INTEGER],
+                );
+            }
+
+            $this->db->delete(VL_DB_PREFIX . 'media', ['id' => $id]);
+        });
     }
 
     public function getTotalSizeByUser(int $userId): int
@@ -182,10 +204,13 @@ final class DbalMediaRepository implements MediaRepositoryInterface
             LEFT JOIN {$prefix}product_download_files pdf ON pdf.media_id = m.id
             LEFT JOIN {$prefix}product_variation_download_files pvdf ON pvdf.media_id = m.id
             LEFT JOIN {$prefix}product_variations pv ON pv.image_id = m.id
+            LEFT JOIN {$prefix}product_variations pvdl ON pvdl.download_file_id = m.id
+            LEFT JOIN {$prefix}products prdl ON prdl.download_file_id = m.id
             LEFT JOIN {$prefix}product_categories pc ON pc.image_id = m.id
             LEFT JOIN {$prefix}seo_meta sm ON sm.og_image_id = m.id
             WHERE p.id IS NULL AND pr.id IS NULL AND pi.id IS NULL
               AND pdf.id IS NULL AND pvdf.id IS NULL AND pv.id IS NULL
+              AND pvdl.id IS NULL AND prdl.id IS NULL
               AND pc.id IS NULL AND sm.id IS NULL"
         );
 
@@ -303,6 +328,10 @@ final class DbalMediaRepository implements MediaRepositoryInterface
              SELECT media_id FROM {$p}product_variation_download_files WHERE media_id IS NOT NULL
              UNION
              SELECT image_id FROM {$p}product_variations WHERE image_id IS NOT NULL
+             UNION
+             SELECT download_file_id FROM {$p}product_variations WHERE download_file_id IS NOT NULL
+             UNION
+             SELECT download_file_id FROM {$p}products WHERE download_file_id IS NOT NULL
              UNION
              SELECT image_id FROM {$p}product_categories WHERE image_id IS NOT NULL
              UNION

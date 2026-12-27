@@ -37,6 +37,7 @@ final class ShippingCarrierCatalog
                 continue;
             }
             $seen[$val]   = true;
+            $c['value']   = $val;
             $normalized[] = $c;
         }
 
@@ -58,6 +59,7 @@ final class ShippingCarrierCatalog
                 continue;
             }
             $seen[$val]   = true;
+            $c['value']   = $val;
             $normalized[] = $c;
         }
 
@@ -76,12 +78,18 @@ final class ShippingCarrierCatalog
      */
     public function trackingUrl(?string $carrier, string $trackingNumber): string
     {
-        if ($carrier === null || $carrier === '') {
+        if ($carrier === null || trim($carrier) === '') {
             return '';
         }
 
+        $needle = strtolower(trim($carrier));
+        if ($needle === 'other') {
+            return $trackingNumber;
+        }
+
         foreach ($this->all() as $c) {
-            if (($c['value'] ?? null) === $carrier && !empty($c['url_template'])) {
+            $value = strtolower(trim((string) ($c['value'] ?? '')));
+            if ($value === $needle && !empty($c['url_template'])) {
                 return str_replace('{tracking_number}', urlencode($trackingNumber), (string) $c['url_template']);
             }
         }

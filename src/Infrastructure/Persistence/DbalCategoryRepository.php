@@ -146,7 +146,23 @@ final class DbalCategoryRepository implements CategoryRepositoryInterface
 
     public function delete(int $id): void
     {
-        $this->db->delete(VL_DB_PREFIX . 'categories', ['id' => $id]);
+        $this->db->transactional(function () use ($id): void {
+            $parentId  = $this->db->fetchOne(
+                'SELECT parent_id FROM ' . VL_DB_PREFIX . 'categories WHERE id = ?',
+                [$id],
+                [ParameterType::INTEGER],
+            );
+            $newParent = is_numeric($parentId) ? (int) $parentId : null;
+
+            $this->db->update(VL_DB_PREFIX . 'categories', ['parent_id' => $newParent], ['parent_id' => $id]);
+            $this->db->executeStatement(
+                'UPDATE ' . VL_DB_PREFIX . 'categories SET translation_of = NULL WHERE translation_of = ?',
+                [$id],
+                [ParameterType::INTEGER],
+            );
+            $this->db->delete(VL_DB_PREFIX . 'post_categories', ['category_id' => $id]);
+            $this->db->delete(VL_DB_PREFIX . 'categories', ['id' => $id]);
+        });
     }
 
     public function slugExists(string $slug, ?int $excludeId = null, ?string $contentType = null): bool
@@ -209,7 +225,10 @@ final class DbalCategoryRepository implements CategoryRepositoryInterface
             $types[]  = ParameterType::STRING;
         }
 
-        $sql .= ' GROUP BY pc.category_id';
+        $sql     .= ' AND (p.expires_at IS NULL OR p.expires_at > ?)';
+        $params[] = (new \DateTimeImmutable())->format('Y-m-d H:i:s');
+        $types[]  = ParameterType::STRING;
+        $sql     .= ' GROUP BY pc.category_id';
 
         $rows = $this->db->fetchAllAssociative($sql, $params, $types);
         $map  = [];

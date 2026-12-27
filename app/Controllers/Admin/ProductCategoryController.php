@@ -133,9 +133,14 @@ final class ProductCategoryController
                 }
             }
         }
+        $parentId = !empty($body['parent_id']) ? (int) $body['parent_id'] : null;
+        if ($parentId !== null && $this->categories->findById($parentId) === null) {
+            $this->session->flash('error', $this->translator->get('Invalid input.'));
+            return $response->withHeader('Location', admin_url('/product-categories'))->withStatus(302);
+        }
         $cat->setTranslationOf($translationOf);
         $cat->setDescription(!empty($body['description']) ? $body['description'] : null);
-        $cat->setParentId(!empty($body['parent_id']) ? (int) $body['parent_id'] : null);
+        $cat->setParentId($parentId);
 
         $this->categories->save($cat);
         $this->pageCache?->flush();
@@ -167,35 +172,42 @@ final class ProductCategoryController
             $category->setSlug($this->slugService->unique($rawSlug, VL_DB_PREFIX . 'product_categories', 'slug', $category->getId()));
         }
 
-        $parentId = !empty($body['parent_id']) ? (int) $body['parent_id'] : null;
-        if ($this->wouldCreateCycle((int) $category->getId(), $parentId)) {
+        $categoryId = (int) $category->getId();
+        $parentId   = !empty($body['parent_id']) ? (int) $body['parent_id'] : null;
+        if ($parentId !== null && ($parentId === $categoryId || $this->categories->findById($parentId) === null)) {
+            $this->session->flash('error', $this->translator->get('Invalid input.'));
+            return $response->withHeader('Location', admin_url('/product-categories'))->withStatus(302);
+        }
+        if ($this->wouldCreateCycle($categoryId, $parentId)) {
             $this->session->flash('error', $this->translator->get('Invalid input.'));
             return $response->withHeader('Location', admin_url('/product-categories'))->withStatus(302);
         }
 
         $targetLanguage = (string) ($body['language'] ?? $category->getLanguage());
         $translationOf  = $category->getTranslationOf();
-        if (isset($body['translation_of']) && $body['translation_of'] !== '') {
-            $newId = (int) $body['translation_of'];
-            if ($newId > 0) {
-                $original = $this->categories->findById($newId);
-                if ($original === null) {
-                    $this->session->flash('error', $this->translator->get('Selected original not found.'));
+        if (array_key_exists('translation_of', $body)) {
+            $rawTranslation = trim((string) (is_scalar($body['translation_of']) ? $body['translation_of'] : ''));
+            $translationOf  = $rawTranslation !== '' && (int) $rawTranslation > 0 ? (int) $rawTranslation : null;
+        }
+        if ($translationOf !== null) {
+            if ($translationOf === $categoryId) {
+                $this->session->flash('error', $this->translator->get('Invalid input.'));
+                return $response->withHeader('Location', admin_url('/product-categories'))->withStatus(302);
+            }
+            $original = $this->categories->findById($translationOf);
+            if ($original === null) {
+                $this->session->flash('error', $this->translator->get('Selected original not found.'));
+                return $response->withHeader('Location', admin_url('/product-categories'))->withStatus(302);
+            }
+            if ($original->getLanguage() === $targetLanguage) {
+                $this->session->flash('error', $this->translator->get('Cannot translate into the same language.'));
+                return $response->withHeader('Location', admin_url('/product-categories'))->withStatus(302);
+            }
+            foreach ($this->categories->findTranslations($translationOf) as $existing) {
+                if ($existing->getLanguage() === $targetLanguage && (int) $existing->getId() !== $categoryId) {
+                    $this->session->flash('error', $this->translator->get('This original already has a translation in this language.'));
                     return $response->withHeader('Location', admin_url('/product-categories'))->withStatus(302);
                 }
-                if ($original->getLanguage() === $targetLanguage) {
-                    $this->session->flash('error', $this->translator->get('Cannot translate into the same language.'));
-                    return $response->withHeader('Location', admin_url('/product-categories'))->withStatus(302);
-                }
-                foreach ($this->categories->findTranslations($newId) as $existing) {
-                    if ($existing->getLanguage() === $targetLanguage && (int) $existing->getId() !== $category->getId()) {
-                        $this->session->flash('error', $this->translator->get('This original already has a translation in this language.'));
-                        return $response->withHeader('Location', admin_url('/product-categories'))->withStatus(302);
-                    }
-                }
-                $translationOf = $newId;
-            } else {
-                $translationOf = null;
             }
         }
         $category->setLanguage($targetLanguage);
@@ -233,7 +245,18 @@ final class ProductCategoryController
 
     public function destroy(Request $request, Response $response, array $args): Response
     {
-        $this->categories->delete((int) $args['id']);
+        $id       = (int) ($args['id'] ?? 0);
+        $category = $this->categories->findById($id);
+        if ($category !== null) {
+            $parentId = $category->getParentId();
+            foreach ($this->categories->findAll() as $child) {
+                if ((int) ($child->getParentId() ?? 0) === $id) {
+                    $child->setParentId($parentId);
+                    $this->categories->save($child);
+                }
+            }
+        }
+        $this->categories->delete($id);
         $this->pageCache?->flush();
         $this->session->flash('success', $this->translator->get('Category deleted.'));
         return $response->withHeader('Location', admin_url('/product-categories'))->withStatus(302);

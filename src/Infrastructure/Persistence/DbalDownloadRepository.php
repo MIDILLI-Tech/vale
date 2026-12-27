@@ -48,7 +48,7 @@ final class DbalDownloadRepository implements DownloadRepositoryInterface, Downl
     {
         $row = $this->db->fetchAssociative(
             'SELECT * FROM ' . VL_DB_PREFIX . 'order_downloads' . ' WHERE token = ?',
-            [$token],
+            [self::hashToken($token)],
             [ParameterType::STRING],
         );
         return $row !== false ? $row : null;

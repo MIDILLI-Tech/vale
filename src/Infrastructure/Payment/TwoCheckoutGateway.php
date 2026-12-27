@@ -170,7 +170,28 @@ final class TwoCheckoutGateway implements PaymentGatewayInterface
         return [
             'status'         => $status,
             'transaction_id' => $result['RefNo'] ?? $paymentId,
-        ];
+        ] + self::paymentFacts($result);
+    }
+
+    /**
+     * @param array<string, mixed> $order
+     * @return array{order_number?: string, amount?: int, currency?: string}
+     */
+    private static function paymentFacts(array $order): array
+    {
+        $facts = [];
+        if (!empty($order['MerchantOrderNo'])) {
+            $facts['order_number'] = (string) $order['MerchantOrderNo'];
+        }
+
+        $currency = strtoupper(trim((string) ($order['Currency'] ?? $order['currency'] ?? '')));
+        $total    = $order['Total'] ?? $order['total'] ?? null;
+        if ($currency !== '' && is_numeric($total)) {
+            $facts['amount']   = Money::toMinorUnits((float) $total, $currency);
+            $facts['currency'] = $currency;
+        }
+
+        return $facts;
     }
 
     /**
@@ -185,6 +206,9 @@ final class TwoCheckoutGateway implements PaymentGatewayInterface
         }
         if ($refNo === '') {
             throw new \RuntimeException('2Checkout RefNo is missing.');
+        }
+        if ($amount <= 0.0) {
+            throw new \RuntimeException('2Checkout refund amount must be greater than zero.');
         }
 
         $payload = [

@@ -59,11 +59,16 @@ final class ImportCommand extends Command
             $zip = new \ZipArchive();
             if ($zip->open($filePath) === true) {
                 for ($i = 0; $i < $zip->numFiles; $i++) {
-                    $entryName = $zip->getNameIndex($i);
-                    if (str_ends_with(strtolower($entryName), '.json')) {
-                        $json = $zip->getFromIndex($i);
-                        break;
+                    $entryName  = (string) $zip->getNameIndex($i);
+                    $normalized = str_replace('\\', '/', $entryName);
+                    if (!str_ends_with(strtolower($normalized), '.json')) {
+                        continue;
                     }
+                    if (str_starts_with($normalized, '__MACOSX/') || str_contains($normalized, '/__MACOSX/') || str_starts_with(basename($normalized), '._')) {
+                        continue;
+                    }
+                    $json = $zip->getFromIndex($i);
+                    break;
                 }
                 $zip->close();
             }

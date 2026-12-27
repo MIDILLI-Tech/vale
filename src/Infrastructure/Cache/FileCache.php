@@ -55,8 +55,16 @@ final class FileCache implements CacheInterface
     #[\Override]
     public function set(string $key, mixed $value, \DateInterval|int|null $ttl = null): bool
     {
-        $seconds = $this->ttlToSeconds($ttl);
-        $expires = $seconds > 0 ? time() + $seconds : 0;
+        if ($ttl === null) {
+            $seconds = $this->defaultTtl;
+            $expires = $seconds > 0 ? time() + $seconds : 0;
+        } else {
+            $seconds = $this->ttlToSeconds($ttl);
+            if ($seconds <= 0) {
+                return $this->delete($key);
+            }
+            $expires = time() + $seconds;
+        }
 
         $content = serialize(['expires' => $expires, 'value' => $value]);
 
@@ -112,6 +120,7 @@ final class FileCache implements CacheInterface
     {
         $result = [];
         foreach ($keys as $key) {
+            $key          = (string) $key;
             $result[$key] = $this->get($key, $default);
         }
         return $result;
@@ -122,7 +131,7 @@ final class FileCache implements CacheInterface
     {
         $ok = true;
         foreach ($values as $key => $value) {
-            if (!$this->set($key, $value, $ttl)) {
+            if (!$this->set((string) $key, $value, $ttl)) {
                 $ok = false;
             }
         }
@@ -134,7 +143,7 @@ final class FileCache implements CacheInterface
     {
         $ok = true;
         foreach ($keys as $key) {
-            if (!$this->delete($key)) {
+            if (!$this->delete((string) $key)) {
                 $ok = false;
             }
         }

@@ -177,7 +177,11 @@ final class PageCache
 
     private function isExcluded(string $url): bool
     {
-        $path = parse_url($url, PHP_URL_PATH) ?? '/';
+        $path = parse_url($url, PHP_URL_PATH);
+        if ($path === false) {
+            return true;
+        }
+        $path ??= '/';
 
         foreach ($this->excludePatterns as $pattern) {
             if (fnmatch($pattern, $path)) {

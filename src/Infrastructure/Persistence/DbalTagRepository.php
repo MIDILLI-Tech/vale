@@ -143,8 +143,8 @@ final class DbalTagRepository implements TagRepositoryInterface
         }
 
         if ($search !== null && trim($search) !== '') {
-            $where[]  = '(LOWER(t.name) LIKE LOWER(?) OR LOWER(t.slug) LIKE LOWER(?))';
-            $term     = '%' . trim($search) . '%';
+            $where[]  = '(LOWER(t.name) LIKE LOWER(?)' . LikePattern::ESCAPE . ' OR LOWER(t.slug) LIKE LOWER(?)' . LikePattern::ESCAPE . ')';
+            $term     = LikePattern::contains(trim($search));
             $params[] = $term;
             $params[] = $term;
             $types[]  = ParameterType::STRING;
@@ -158,10 +158,7 @@ final class DbalTagRepository implements TagRepositoryInterface
         $sql .= ' GROUP BY t.id';
 
         if ($pagination !== null) {
-            $orderBy = $pagination->orderByClause(
-                ['id', 'name', 'slug', 'created_at', 'usage_count', 'content_type'],
-                'usage_count DESC, name ASC',
-            );
+            $orderBy = $this->usageOrderByClause($pagination);
             $sql   .= $orderBy . ' LIMIT ? OFFSET ?';
             $params[] = $pagination->perPage;
             $params[] = $pagination->offset;
@@ -178,6 +175,21 @@ final class DbalTagRepository implements TagRepositoryInterface
             'tag'        => Tag::fromRow($row),
             'usageCount' => (int) $row['usage_count'],
         ], $rows);
+    }
+
+    private function usageOrderByClause(Pagination $pagination): string
+    {
+        $dir      = strtoupper($pagination->sortDir) === 'ASC' ? 'ASC' : 'DESC';
+        $sortable = ['id', 'name', 'slug', 'created_at', 'content_type'];
+
+        if ($pagination->sortBy === 'usage_count') {
+            return ' ORDER BY usage_count ' . $dir . ', t.name ASC';
+        }
+        if ($pagination->sortBy !== null && in_array($pagination->sortBy, $sortable, true)) {
+            return ' ORDER BY t.' . $pagination->sortBy . ' ' . $dir;
+        }
+
+        return ' ORDER BY usage_count DESC, t.name ASC';
     }
 
     public function count(
@@ -216,8 +228,8 @@ final class DbalTagRepository implements TagRepositoryInterface
         }
 
         if ($search !== null && trim($search) !== '') {
-            $where[]  = '(LOWER(name) LIKE LOWER(?) OR LOWER(slug) LIKE LOWER(?))';
-            $term     = '%' . trim($search) . '%';
+            $where[]  = '(LOWER(name) LIKE LOWER(?)' . LikePattern::ESCAPE . ' OR LOWER(slug) LIKE LOWER(?)' . LikePattern::ESCAPE . ')';
+            $term     = LikePattern::contains(trim($search));
             $params[] = $term;
             $params[] = $term;
             $types[]  = ParameterType::STRING;
@@ -255,7 +267,15 @@ final class DbalTagRepository implements TagRepositoryInterface
 
     public function delete(int $id): void
     {
-        $this->db->delete(VL_DB_PREFIX . 'tags', ['id' => $id]);
+        $this->db->transactional(function () use ($id): void {
+            $this->db->delete(VL_DB_PREFIX . 'post_tags', ['tag_id' => $id]);
+            $this->db->executeStatement(
+                'UPDATE ' . VL_DB_PREFIX . 'tags SET translation_of = NULL WHERE translation_of = ?',
+                [$id],
+                [ParameterType::INTEGER],
+            );
+            $this->db->delete(VL_DB_PREFIX . 'tags', ['id' => $id]);
+        });
     }
 
     /** @inheritDoc */
@@ -478,7 +498,10 @@ final class DbalTagRepository implements TagRepositoryInterface
             $types[]  = ParameterType::STRING;
         }
 
-        $sql .= ' GROUP BY pt.tag_id';
+        $sql     .= ' AND (p.expires_at IS NULL OR p.expires_at > ?)';
+        $params[] = (new \DateTimeImmutable())->format('Y-m-d H:i:s');
+        $types[]  = ParameterType::STRING;
+        $sql     .= ' GROUP BY pt.tag_id';
 
         $rows = $this->db->fetchAllAssociative($sql, $params, $types);
         $map  = [];

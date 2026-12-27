@@ -150,8 +150,12 @@ final class CommentController
             }
         }
 
-        $referer = $request->getHeaderLine('Referer') ?: admin_url();
-        return $response->withHeader('Location', $referer)->withStatus(302);
+        $referer   = $request->getHeaderLine('Referer');
+        $adminBase = rtrim(admin_url(), '/');
+        $location  = ($referer !== '' && ($referer === $adminBase || str_starts_with($referer, $adminBase . '/')))
+            ? $referer
+            : admin_url('/comments');
+        return $response->withHeader('Location', $location)->withStatus(302);
     }
 
     public function destroy(Request $request, Response $response, array $args): Response

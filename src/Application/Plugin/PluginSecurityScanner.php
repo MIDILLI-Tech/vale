@@ -100,6 +100,10 @@ final class PluginSecurityScanner
 
         // code execution
         'assert'                => self::CAPABILITY_CODE_EXECUTION,
+        'include'               => self::CAPABILITY_CODE_EXECUTION,
+        'include_once'          => self::CAPABILITY_CODE_EXECUTION,
+        'require'               => self::CAPABILITY_CODE_EXECUTION,
+        'require_once'          => self::CAPABILITY_CODE_EXECUTION,
 
         // filesystem read
         'file_get_contents'     => self::CAPABILITY_FILESYSTEM_READ,
@@ -250,7 +254,19 @@ final class PluginSecurityScanner
         for ($i = 0; $i < $count; $i++) {
             $token = $tokens[$i];
 
-            // 1. eval expression
+            // 1. eval / include / require expressions
+            if (in_array($token->id, [T_INCLUDE, T_INCLUDE_ONCE, T_REQUIRE, T_REQUIRE_ONCE], true)) {
+                foreach ([self::CAPABILITY_CODE_EXECUTION, self::CAPABILITY_FILESYSTEM_READ] as $cap) {
+                    $detectedCapabilities[$cap] = true;
+                    $occurrences[]              = [
+                        'line'       => $token->line,
+                        'capability' => $cap,
+                        'expression' => $token->text . '(...)',
+                    ];
+                }
+                continue;
+            }
+
             if ($token->id === T_EVAL) {
                 $cap                        = self::CAPABILITY_CODE_EXECUTION;
                 $detectedCapabilities[$cap] = true;
@@ -313,9 +329,7 @@ final class PluginSecurityScanner
                         $name = $name === null ? null : ($aliases[$name] ?? $name);
 
                         if ($name !== null && isset(self::FUNCTION_CAPABILITY_MAP[$name])) {
-                            $capabilities = $name === 'fopen'
-                                ? $this->fopenCapabilities($tokens, $callIdx, $count)
-                                : [self::FUNCTION_CAPABILITY_MAP[$name]];
+                            $capabilities = $this->capabilitiesForFunction($name, $tokens, $callIdx, $count);
 
                             foreach ($capabilities as $cap) {
                                 $detectedCapabilities[$cap] = true;
@@ -379,12 +393,10 @@ final class PluginSecurityScanner
                         continue;
                     }
 
-                    $capabilities = [self::FUNCTION_CAPABILITY_MAP[$target]];
+                    $capabilities = $this->capabilitiesForFunction($target, $tokens, $nextIdx, $count);
                     $expression   = $token->text . '(' . $target . ')';
                 } else {
-                    $capabilities = $callName === 'fopen'
-                        ? $this->fopenCapabilities($tokens, $nextIdx, $count)
-                        : [self::FUNCTION_CAPABILITY_MAP[$callName]];
+                    $capabilities = $this->capabilitiesForFunction($callName, $tokens, $nextIdx, $count);
                     $expression   = $token->text . '()';
                 }
 
@@ -418,9 +430,7 @@ final class PluginSecurityScanner
                     continue;
                 }
 
-                $capabilities = $name === 'fopen'
-                    ? $this->fopenCapabilities($tokens, $nextIdx, $count)
-                    : [self::FUNCTION_CAPABILITY_MAP[$name]];
+                $capabilities = $this->capabilitiesForFunction($name, $tokens, $nextIdx, $count);
 
                 foreach ($capabilities as $cap) {
                     $detectedCapabilities[$cap] = true;
@@ -446,9 +456,7 @@ final class PluginSecurityScanner
                     continue;
                 }
 
-                $capabilities = $fnName === 'fopen'
-                    ? $this->fopenCapabilities($tokens, $nextIdx, $count)
-                    : [self::FUNCTION_CAPABILITY_MAP[$fnName]];
+                $capabilities = $this->capabilitiesForFunction($fnName, $tokens, $nextIdx, $count);
 
                 foreach ($capabilities as $cap) {
                     $detectedCapabilities[$cap] = true;
@@ -746,6 +754,22 @@ final class PluginSecurityScanner
         }
 
         return $body;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function capabilitiesForFunction(string $name, array $tokens, int $openParenIdx, int $count): array
+    {
+        if ($name === 'fopen') {
+            return $this->fopenCapabilities($tokens, $openParenIdx, $count);
+        }
+
+        if (in_array($name, ['include', 'include_once', 'require', 'require_once'], true)) {
+            return [self::CAPABILITY_CODE_EXECUTION, self::CAPABILITY_FILESYSTEM_READ];
+        }
+
+        return [self::FUNCTION_CAPABILITY_MAP[$name]];
     }
 
     /**

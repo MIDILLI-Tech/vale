@@ -218,8 +218,11 @@ final class DbalWithdrawalRequestRepository implements WithdrawalRequestReposito
 
         $search = trim((string) ($filters['search'] ?? ''));
         if ($search !== '') {
-            $conditions[] = '(reference LIKE ? OR order_number LIKE ? OR customer_email LIKE ? OR customer_name LIKE ?)';
-            $like         = '%' . $search . '%';
+            $conditions[] = '(reference LIKE ?' . LikePattern::ESCAPE
+                . ' OR order_number LIKE ?' . LikePattern::ESCAPE
+                . ' OR customer_email LIKE ?' . LikePattern::ESCAPE
+                . ' OR customer_name LIKE ?' . LikePattern::ESCAPE . ')';
+            $like         = LikePattern::contains($search);
             array_push($params, $like, $like, $like, $like);
             array_push($types, ParameterType::STRING, ParameterType::STRING, ParameterType::STRING, ParameterType::STRING);
         }

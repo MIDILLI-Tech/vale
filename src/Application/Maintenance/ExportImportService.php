@@ -1033,6 +1033,7 @@ final class ExportImportService
                 'SELECT id FROM ' . VL_DB_PREFIX . 'menus WHERE slug = ?',
                 [$menu['slug'] ?? '']
             );
+            $created                = false;
             if ($existing) {
                 $menuId = (int) $existing;
                 $skipped++;
@@ -1043,17 +1044,20 @@ final class ExportImportService
                 } else {
                     $menuId = 0;
                 }
+                $created = true;
                 $imported++;
             }
             $this->idMapping['menus'][$oldId] = $menuId;
             if ($menuId > 0 && !$dryRun) {
-                if ($oldTranslation !== null && isset($this->idMapping['menus'][$oldTranslation])) {
-                    $newTranslation = $this->idMapping['menus'][$oldTranslation];
-                    if ($newTranslation) {
-                        $this->db->update(VL_DB_PREFIX . 'menus', ['translation_of' => $newTranslation], ['id' => $menuId]);
+                if ($created) {
+                    if ($oldTranslation !== null && isset($this->idMapping['menus'][$oldTranslation])) {
+                        $newTranslation = $this->idMapping['menus'][$oldTranslation];
+                        if ($newTranslation) {
+                            $this->db->update(VL_DB_PREFIX . 'menus', ['translation_of' => $newTranslation], ['id' => $menuId]);
+                        }
                     }
+                    $this->importMenuItems($menuId, is_array($items) ? $items : []);
                 }
-                $this->importMenuItems($menuId, is_array($items) ? $items : []);
             } elseif ($menuId > 0 && $dryRun) {
                 foreach (is_array($items) ? $items : [] as $item) {
                     $this->idMapping['menu_items'][(int) ($item['id'] ?? 0)] = 0;
@@ -1436,35 +1440,34 @@ final class ExportImportService
 
     private function mapEntityId(string $type, int $oldId): ?int
     {
-        $mapType = match ($type) {
-            'post'             => 'posts',
-            'page'             => 'pages',
-            'product'          => 'products',
-            'category'         => 'categories',
-            'product_category' => 'product_categories',
-            'tag'              => 'tags',
-            default            => null
+        return match ($type) {
+            'post'             => $this->idMapping['posts'][$oldId]
+                ?? $this->idMapping['pages'][$oldId] ?? null,
+            'page'             => $this->idMapping['pages'][$oldId]
+                                                                                 ?? $this->idMapping['posts'][$oldId] ?? null,
+            'product'          => $this->idMapping['products'][$oldId]           ?? null,
+            'category'         => $this->idMapping['categories'][$oldId]         ?? null,
+            'product_category' => $this->idMapping['product_categories'][$oldId] ?? null,
+            'tag'              => $this->idMapping['tags'][$oldId]               ?? null,
+            default            => $this->idMapping['posts'][$oldId]
+                ?? $this->idMapping['pages'][$oldId] ?? $oldId,
         };
-
-        if (!$mapType) {
-            return $oldId;
-        }
-
-        return $this->idMapping[$mapType][$oldId] ?? null;
     }
 
     private function mapMenuReference(string $type, int $oldRef): ?int
     {
         return match ($type) {
-            'page'     => $this->idMapping['pages'][$oldRef]    ?? null,
-            'post'     => $this->idMapping['posts'][$oldRef]    ?? null,
-            'product'  => $this->idMapping['products'][$oldRef] ?? null,
-            'category' => $this->idMapping['categories'][$oldRef]
-                ?? $this->idMapping['product_categories'][$oldRef] ?? null,
-            default => $this->idMapping['posts'][$oldRef]
+            'page'             => $this->idMapping['pages'][$oldRef]    ?? null,
+            'post'             => $this->idMapping['posts'][$oldRef]    ?? null,
+            'product'          => $this->idMapping['products'][$oldRef] ?? null,
+            'category'         => $this->idMapping['categories'][$oldRef]
+                                                                                                   ?? $this->idMapping['product_categories'][$oldRef] ?? null,
+            'product_category', 'shop_category' => $this->idMapping['product_categories'][$oldRef] ?? null,
+            default                             => $this->idMapping['posts'][$oldRef]
                 ?? $this->idMapping['pages'][$oldRef]
                 ?? $this->idMapping['products'][$oldRef]
-                ?? $this->idMapping['categories'][$oldRef] ?? null,
+                ?? $this->idMapping['categories'][$oldRef]
+                ?? $this->idMapping['product_categories'][$oldRef] ?? null,
         };
     }
 

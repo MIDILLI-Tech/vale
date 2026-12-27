@@ -41,6 +41,18 @@ class ThemeManager
     }
 
     /**
+     * Theme slugs are single directory names; separators and dot-only names
+     * could escape the themes directory when used in filesystem paths.
+     */
+    private function isValidSlug(string $slug): bool
+    {
+        return $slug !== ''
+            && $slug !== '.'
+            && $slug !== '..'
+            && preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]*$/', $slug) === 1;
+    }
+
+    /**
      * Build and return the Twig loader path stack.
      * Returns paths with the most-specific (child/active theme) first.
      *
@@ -55,7 +67,7 @@ class ThemeManager
         $parentName = $parentMeta['parent'] ?? null;
 
         // If this theme has a parent, add parent templates as middle layer
-        if ($parentName !== null) {
+        if (is_string($parentName) && $this->isValidSlug($parentName)) {
             $parentTemplates = $this->themesPath . '/' . $parentName . '/templates';
             if (is_dir($parentTemplates)) {
                 array_unshift($paths, $parentTemplates);
@@ -63,8 +75,10 @@ class ThemeManager
         }
 
         // Active theme templates (highest priority — overrides parent + core)
-        $activeTemplates = $this->themesPath . '/' . $this->activeTheme . '/templates';
-        if (is_dir($activeTemplates) && count(array_filter(scandir($activeTemplates) ?: [], fn ($f) => $f !== '.' && $f !== '..' && $f !== '.gitkeep')) > 0) {
+        $activeTemplates = $this->isValidSlug($this->activeTheme)
+            ? $this->themesPath . '/' . $this->activeTheme . '/templates'
+            : '';
+        if ($activeTemplates !== '' && is_dir($activeTemplates) && count(array_filter(scandir($activeTemplates) ?: [], fn ($f) => $f !== '.' && $f !== '..' && $f !== '.gitkeep')) > 0) {
             array_unshift($paths, $activeTemplates);
         }
 
@@ -131,8 +145,10 @@ class ThemeManager
             return $this->meta;
         }
 
-        $jsonFile = $this->themesPath . '/' . $this->activeTheme . '/theme.json';
-        if (file_exists($jsonFile)) {
+        $jsonFile = $this->isValidSlug($this->activeTheme)
+            ? $this->themesPath . '/' . $this->activeTheme . '/theme.json'
+            : '';
+        if ($jsonFile !== '' && file_exists($jsonFile)) {
             $decoded    = json_decode((string) file_get_contents($jsonFile), true);
             $this->meta = is_array($decoded) ? $decoded : [];
         }
@@ -168,8 +184,8 @@ class ThemeManager
      */
     public function getColorVariablesSchema(string $slug): array
     {
-        $jsonFile = $this->themesPath . '/' . $slug . '/theme.json';
-        if (file_exists($jsonFile)) {
+        $jsonFile = $this->isValidSlug($slug) ? $this->themesPath . '/' . $slug . '/theme.json' : '';
+        if ($jsonFile !== '' && file_exists($jsonFile)) {
             $meta = json_decode((string) file_get_contents($jsonFile), true);
             if (is_array($meta) && isset($meta['color_variables']) && is_array($meta['color_variables'])) {
                 return $meta['color_variables'];
@@ -233,8 +249,8 @@ class ThemeManager
     {
         $palette = ['border' => '#d1d5db', 'header_background' => '#f3f4f6'];
 
-        $jsonFile = $this->themesPath . '/' . $slug . '/theme.json';
-        if (!file_exists($jsonFile)) {
+        $jsonFile = $this->isValidSlug($slug) ? $this->themesPath . '/' . $slug . '/theme.json' : '';
+        if ($jsonFile === '' || !file_exists($jsonFile)) {
             return $palette;
         }
 

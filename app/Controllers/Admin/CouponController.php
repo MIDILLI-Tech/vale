@@ -82,6 +82,40 @@ final class CouponController
         return null;
     }
 
+    private static function payloadError(array $body, ?Coupon $existing = null): ?string
+    {
+        $maxRaw = trim((string) (is_scalar($body['max_uses'] ?? null) ? $body['max_uses'] : ''));
+        if ($maxRaw !== '' && (!is_numeric($maxRaw) || (int) $maxRaw < 0)) {
+            return 'Maximum uses cannot be negative.';
+        }
+        $minRaw = trim((string) (is_scalar($body['min_order'] ?? null) ? $body['min_order'] : ''));
+        if ($minRaw !== '' && (!is_numeric(str_replace(',', '.', $minRaw)) || (float) str_replace(',', '.', $minRaw) < 0.0)) {
+            return 'Minimum order cannot be negative.';
+        }
+        if (array_key_exists('amount', $body)) {
+            $amountRaw = trim((string) (is_scalar($body['amount']) ? $body['amount'] : ''));
+            if ($amountRaw === '' || !is_numeric(str_replace(',', '.', $amountRaw))) {
+                return 'Coupon amount must be a number.';
+            }
+        } elseif ($existing === null) {
+            return 'Coupon amount must be a number.';
+        }
+        $target = array_key_exists('target_type', $body) && is_scalar($body['target_type'])
+            ? (string) $body['target_type']
+            : ($existing?->getTargetType() ?? 'product');
+        if (!in_array($target, ['product', 'membership'], true)) {
+            return 'Invalid coupon target.';
+        }
+        $duration = array_key_exists('membership_duration', $body) && is_scalar($body['membership_duration'])
+            ? (string) $body['membership_duration']
+            : ($existing?->getMembershipDuration() ?? 'once');
+        if (!in_array($duration, ['once', 'forever'], true)) {
+            return 'Invalid membership duration.';
+        }
+
+        return null;
+    }
+
     public function index(Request $request, Response $response): Response
     {
         $params  = $request->getQueryParams();
@@ -146,6 +180,11 @@ final class CouponController
             return $response->withHeader('Location', admin_url('/coupons'))->withStatus(302);
         }
 
+        if (($payloadError = self::payloadError($body)) !== null) {
+            $this->session->flash('error', $this->translator->get($payloadError));
+            return $response->withHeader('Location', admin_url('/coupons'))->withStatus(302);
+        }
+
         $couponType   = in_array($body['type'] ?? '', ['percent', 'fixed_cart'], true) ? $body['type'] : 'percent';
         $couponAmount = (float) str_replace(',', '.', $body['amount'] ?? '0');
 
@@ -159,6 +198,10 @@ final class CouponController
             $startsAt  = self::parseDate($body['starts_at'] ?? null);
             $expiresAt = self::parseDate($body['expires_at'] ?? null);
         } catch (\InvalidArgumentException) {
+            $this->session->flash('error', $this->translator->get('Invalid date.'));
+            return $response->withHeader('Location', admin_url('/coupons'))->withStatus(302);
+        }
+        if ($startsAt !== null && $expiresAt !== null && $expiresAt < $startsAt) {
             $this->session->flash('error', $this->translator->get('Invalid date.'));
             return $response->withHeader('Location', admin_url('/coupons'))->withStatus(302);
         }
@@ -216,6 +259,10 @@ final class CouponController
         }
 
         $body = (array) $request->getParsedBody();
+        if (($payloadError = self::payloadError($body, $coupon)) !== null) {
+            $this->session->flash('error', $this->translator->get($payloadError));
+            return $response->withHeader('Location', admin_url('/coupons'))->withStatus(302);
+        }
         $code = self::combinePrefix((string) ($body['prefix'] ?? ''), (string) ($body['code'] ?? ''));
 
         if ($code !== '') {
@@ -243,6 +290,10 @@ final class CouponController
             $startsAt  = self::parseDate($body['starts_at'] ?? null);
             $expiresAt = self::parseDate($body['expires_at'] ?? null);
         } catch (\InvalidArgumentException) {
+            $this->session->flash('error', $this->translator->get('Invalid date.'));
+            return $response->withHeader('Location', admin_url('/coupons'))->withStatus(302);
+        }
+        if ($startsAt !== null && $expiresAt !== null && $expiresAt < $startsAt) {
             $this->session->flash('error', $this->translator->get('Invalid date.'));
             return $response->withHeader('Location', admin_url('/coupons'))->withStatus(302);
         }

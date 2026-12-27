@@ -44,6 +44,13 @@ class RedirectService
             if ($existing !== null && (bool) ($existing['is_manual'] ?? false)) {
                 return;
             }
+
+            // newPath is already a manual alias: recording an automatic redirect
+            // to it would either steal that alias or create a redirect loop.
+            $target = $this->findTargetForOldPath($newPath);
+            if ($target !== null && (bool) ($target['is_manual'] ?? false)) {
+                return;
+            }
         }
 
         // Step 1: Remove existing redirect to this old_path if any
@@ -52,19 +59,25 @@ class RedirectService
         // Step 2 (anti-loop): If a redirect currently starts at newPath (of the same kind),
         // remove it before inserting. Otherwise /blog -> /yazilar + /yazilar -> /blog would
         // create a 2-cycle. The user-facing intent of the new redirect supersedes the old.
-        $this->db->delete($p . 'redirects', [
-            'old_path'  => $newPath,
-            'is_prefix' => $typeBit,
-        ]);
+        // Automatic redirects never touch curated manual aliases.
+        $newPathFilter = ['old_path' => $newPath, 'is_prefix' => $typeBit];
+        if (!$isManual) {
+            $newPathFilter['is_manual'] = 0;
+        }
+        $this->db->delete($p . 'redirects', $newPathFilter);
 
         // Step 3: Chain flattening - if any existing redirect (of the same kind) points TO
         // the OLD path, update it to point to the NEW path.
         //   A -> B, then B -> C becomes A -> C (and B -> C stays as a separate redirect)
         // Applied to both prefix and non-prefix rows so cycles cannot form.
+        $chainFilter = ['new_path' => $oldPath, 'is_prefix' => $typeBit];
+        if (!$isManual) {
+            $chainFilter['is_manual'] = 0;
+        }
         $this->db->update(
             $p . 'redirects',
             ['new_path' => $newPath],
-            ['new_path' => $oldPath, 'is_prefix' => $typeBit]
+            $chainFilter
         );
 
         // Step 4: Insert the new redirect

@@ -47,9 +47,7 @@ final class OrderStatusEffects
             return;
         }
 
-        if (!$wasPaid && $isPaid && (
-            $order->isInventoryRestored() === true || $order->isCouponReturned() === true
-        )) {
+        if (!$wasPaid && $isPaid && $order->isCouponReturned() === true) {
             // Re-entering the paid state after a prior return: consume again.
             $coupon = $this->coupons->findByCode((string) $couponCode);
             if ($coupon !== null

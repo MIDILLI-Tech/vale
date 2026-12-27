@@ -443,8 +443,8 @@ final class MigrateUrlsCommand extends Command
         $scanned = count($rows);
         $changed = 0;
 
-        if ($scanned === 0 || ($dryRun && !$apply)) {
-            return [$scanned, $scanned];
+        if ($scanned === 0) {
+            return [0, 0];
         }
 
         foreach ($rows as $row) {

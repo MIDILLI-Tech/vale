@@ -45,8 +45,20 @@ final class ApiTokenController
         $abilities  = trim((string) ($body['abilities'] ?? '*'));
         $expiresAt  = null;
         if (!empty($body['expires_at'])) {
-            // An unreadable date must not silently become a token without expiry.
-            $timestamp = is_string($body['expires_at']) ? strtotime($body['expires_at']) : false;
+            // An unreadable or impossible date must not silently become a token without expiry.
+            $raw       = is_string($body['expires_at']) ? trim($body['expires_at']) : '';
+            $timestamp = false;
+            if ($raw !== '') {
+                try {
+                    $date   = new \DateTimeImmutable($raw);
+                    $errors = \DateTimeImmutable::getLastErrors();
+                    if ($errors === false || ($errors['warning_count'] === 0 && $errors['error_count'] === 0)) {
+                        $timestamp = $date->getTimestamp();
+                    }
+                } catch (\Throwable) {
+                    $timestamp = false;
+                }
+            }
             if ($timestamp === false) {
                 $this->session->set('flash_error', $this->translator->get('Invalid date.'));
                 return $response->withHeader('Location', admin_url('/settings?tab=advanced&subtab=api-tokens'))->withStatus(302);

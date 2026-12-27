@@ -174,13 +174,7 @@ final class CheckoutController
             return $response->withHeader('Location', $this->cartUrl())->withStatus(302);
         }
 
-        $hasPhysicalItems = false;
-        foreach ($items as $item) {
-            if (!($item['product']->isDigital())) {
-                $hasPhysicalItems = true;
-                break;
-            }
-        }
+        $hasPhysicalItems = $this->hasPhysicalItems($items);
 
         $defaultCountry             = $this->detectCountryFromRequest($request);
         $this->activeBillingCountry = $defaultCountry;
@@ -480,25 +474,33 @@ final class CheckoutController
             return $response->withHeader('Location', $this->cartUrl())->withStatus(302);
         }
 
-        $hasPhysicalItems = false;
-        foreach ($items as $item) {
-            if (!($item['product']->isDigital())) {
-                $hasPhysicalItems = true;
-                break;
+        $hasPhysicalItems = $this->hasPhysicalItems($items);
+
+        $checkoutForm     = $this->getSelectedCheckoutForm();
+        $checkoutFields   = $this->filterCheckoutExtraFields($this->normalizeCheckoutFormFields($checkoutForm));
+        $checkoutRequired = $this->checkoutRequiredMap();
+        $checkoutDisplay  = $this->checkoutDisplayMap();
+
+        // Multi-value checkbox fields post arrays; every other field must stay scalar.
+        $arrayFields = [];
+        foreach ($checkoutFields as $field) {
+            if (($field['type'] ?? '') === 'checkbox' && !empty($field['options']) && !empty($field['name'])) {
+                $arrayFields[] = (string) $field['name'];
             }
         }
-
-        // The form has no nested fields; an array would only cause a TypeError.
-        $body = array_filter((array) $request->getParsedBody(), 'is_scalar');
+        $body = [];
+        foreach ((array) $request->getParsedBody() as $key => $value) {
+            if (is_scalar($value)) {
+                $body[$key] = $value;
+            } elseif (is_array($value) && in_array((string) $key, $arrayFields, true)) {
+                $body[$key] = array_values(array_filter($value, 'is_scalar'));
+            }
+        }
         foreach (['email', 'country', 'note', 'coupon_code', 'payment_method'] as $textField) {
             if (isset($body[$textField]) && !is_string($body[$textField])) {
                 $body[$textField] = self::text($body[$textField]);
             }
         }
-        $checkoutForm     = $this->getSelectedCheckoutForm();
-        $checkoutFields   = $this->filterCheckoutExtraFields($this->normalizeCheckoutFormFields($checkoutForm));
-        $checkoutRequired = $this->checkoutRequiredMap();
-        $checkoutDisplay  = $this->checkoutDisplayMap();
         $body             = $this->normalizeCheckoutSubmission($body, $checkoutFields);
         $errors           = $this->validateBilling($body, $checkoutFields);
 
@@ -547,6 +549,12 @@ final class CheckoutController
                         'Some items cannot be shipped to selected country.'
                     );
                 }
+            }
+
+            if ($billingCountry !== '' && !array_key_exists($billingCountry, $this->resolveCheckoutCountries($items, false))) {
+                $errors['country'] ??= $this->translator->get(
+                    'We do not sell to your country you selected.'
+                );
             }
         } else {
             // Digital-only carts ignore shipping rules, but the checkout country
@@ -759,13 +767,7 @@ final class CheckoutController
 
         $billingCountryInput = strtoupper(trim((string) ($body['country'] ?? '')));
 
-        $hasPhysicalItems = false;
-        foreach ($items as $item) {
-            if (!($item['product']->isDigital())) {
-                $hasPhysicalItems = true;
-                break;
-            }
-        }
+        $hasPhysicalItems = $this->hasPhysicalItems($items);
         $sameAsBilling = !empty($body['same_as_billing']);
 
         $shippingCountry = $billingCountryInput;
@@ -1044,10 +1046,13 @@ final class CheckoutController
                     'country'    => strtoupper(trim((string) ($body['shipping_country'] ?? ''))),
                 ];
             }
-            $this->db->update(VL_DB_PREFIX . 'users', [
-                'billing_address'  => json_encode($this->encryptUserAddressFields($profileBilling)),
-                'shipping_address' => json_encode($this->encryptUserAddressFields($profileShipping)),
-            ], ['id' => $this->session->get('user_id')]);
+            $profileUpdate = [
+                'billing_address' => json_encode($this->encryptUserAddressFields($profileBilling)),
+            ];
+            if (!$sameAsBilling) {
+                $profileUpdate['shipping_address'] = json_encode($this->encryptUserAddressFields($profileShipping));
+            }
+            $this->db->update(VL_DB_PREFIX . 'users', $profileUpdate, ['id' => $this->session->get('user_id')]);
         }
 
         // Persist selected checkout form data as a real form submission for admin reporting.
@@ -1389,13 +1394,7 @@ final class CheckoutController
         }
 
         $shippingEnabled  = $this->settings->get('shipping_enabled', '0') === '1';
-        $hasPhysicalItems = false;
-        foreach ($items as $item) {
-            if (!($item['product']->isDigital())) {
-                $hasPhysicalItems = true;
-                break;
-            }
-        }
+        $hasPhysicalItems = $this->hasPhysicalItems($items);
 
         // hasDoNotShipItems() already returns false for an empty country.
         $hasDoNotShip  = $this->hasDoNotShipItems($items, $shippingCountry);
@@ -1404,6 +1403,14 @@ final class CheckoutController
             $shippingError = $this->translator ? $this->translator->get('Shipping is currently unavailable.') : 'Shipping is currently unavailable.';
         } elseif ($hasDoNotShip) {
             $shippingError = $this->translator ? $this->translator->get('Some items cannot be shipped to selected country.') : 'Some items cannot be shipped to selected country.';
+        } elseif ($hasPhysicalItems && $shippingEnabled) {
+            $checkCountry = $shippingCountry !== '' ? $shippingCountry : $country;
+            if ($checkCountry !== '') {
+                $allowedShipping = $this->resolveCheckoutCountries($items, true);
+                if (!array_key_exists($checkCountry, $allowedShipping)) {
+                    $shippingError = $this->translator ? $this->translator->get('We do not sell to your country you selected.') : 'We do not sell to your country you selected.';
+                }
+            }
         } elseif (!$hasPhysicalItems && $country !== '') {
             $allowedCheckout = $this->resolveCheckoutCountries($items, false);
             if (!array_key_exists($country, $allowedCheckout)) {
@@ -1455,6 +1462,11 @@ final class CheckoutController
         if ($order === null) {
             return $response->withHeader('Location', $this->checkoutUrl())->withStatus(302);
         }
+
+        $pendingPaymentOrder = (string) ($this->session->get('pending_payment_order', '') ?? '');
+        if ($pendingPaymentOrder === '' || $pendingPaymentOrder !== $order->getOrderNumber()) {
+            return $response->withHeader('Location', $this->checkoutUrl())->withStatus(302);
+        }
         $stripeKey = $this->settings->get('stripe_publishable_key', '');
 
         return $this->twig->render($response, 'shop/checkout-payment.twig', [
@@ -1487,9 +1499,8 @@ final class CheckoutController
         // created the order. This is the immediate checkout result, not a
         // reusable order-status link sent by email. Applies to every gateway
         // (Stripe/PayPal/Mollie/2Checkout/Checkout.com) as well as free and
-        // bank-transfer orders — none of them append payment_intent.
-        $isPaymentReturn = empty($params['order'])
-            && $orderNumber !== ''
+        // bank-transfer orders — the pending order number binds the session.
+        $isPaymentReturn = $orderNumber !== ''
             && (string) $this->session->get('pending_order_number', '') === $orderNumber;
 
         // Logged in but not the owner -> deny (super admins may inspect any
@@ -1996,6 +2007,9 @@ final class CheckoutController
                 if ($overrideMode === 'custom') {
                     return $this->normalizeVatRate($override['rate'] ?? 0.0);
                 }
+                if ($overrideMode === 'use_global') {
+                    return $globalRate;
+                }
             }
         }
 
@@ -2465,13 +2479,41 @@ final class CheckoutController
         if ($shClass === null) {
             $shClass = $product->getShippingClass();
             $shCost  = (float) ($product->getShippingCost() ?? 0.0);
-            // Backward compat: non_digital variation on a digital parent -> treat as physical
-            if ($varRow !== null && ($varRow['download_mode'] ?? '') === 'non_digital' && $shClass === 'digital') {
-                $shClass = 'use_global';
-            }
+        }
+
+        // A physical variation always ships, even on a digital parent product.
+        $variationDownloadMode = (string) ($varRow['download_mode'] ?? '');
+        if ($varRow !== null && in_array($variationDownloadMode, ['physical', 'non_digital'], true) && $shClass === 'digital') {
+            $shClass = 'use_global';
+            $shCost  = 0.0;
         }
 
         return [$shClass, $shCost];
+    }
+
+    /** @param array<string, mixed> $item */
+    private function isPhysicalItem(array $item): bool
+    {
+        $variation = is_array($item['variation_row'] ?? null) ? $item['variation_row'] : null;
+        if ($variation !== null && in_array((string) ($variation['download_mode'] ?? ''), ['physical', 'non_digital'], true)) {
+            return true;
+        }
+
+        $product = $item['product'] ?? null;
+
+        return $product instanceof Product && !$product->isDigital();
+    }
+
+    /** @param array<int, array<string, mixed>> $items */
+    private function hasPhysicalItems(array $items): bool
+    {
+        foreach ($items as $item) {
+            if ($this->isPhysicalItem($item)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -2707,10 +2749,10 @@ final class CheckoutController
         $hasPhysical  = false;
         $hasDigital   = false;
         foreach ($items as $item) {
-            if ($item['product']->isDigital()) {
-                $hasDigital = true;
-            } else {
+            if ($this->isPhysicalItem($item)) {
                 $hasPhysical = true;
+            } else {
+                $hasDigital = true;
             }
         }
 
@@ -2726,32 +2768,16 @@ final class CheckoutController
 
         // Mixed cart: billing uses checkout rules, shipping uses intersection.
         if ($hasDigital && $hasPhysical) {
-            if ($forShipping) {
-                $shippingFiltered = $this->filterCountriesByShippingRules($allCountries);
-                $checkoutFiltered = $this->filterCountriesByCheckoutRules($allCountries);
-                if (empty($checkoutFiltered)) {
-                    return $shippingFiltered;
-                }
-                $intersection = array_intersect_key($shippingFiltered, $checkoutFiltered);
-                if ($intersection === [] && !empty($checkoutFiltered)) {
-                    return $checkoutFiltered;
-                }
-                return $intersection;
-            }
-            return $this->filterCountriesByCheckoutRules($allCountries);
+            return $forShipping
+                ? array_intersect_key($this->filterCountriesByShippingRules($allCountries), $this->filterCountriesByCheckoutRules($allCountries))
+                : $this->filterCountriesByCheckoutRules($allCountries);
         }
 
         // Physical-only cart: intersection of shipping and checkout rules.
-        $shippingFiltered = $this->filterCountriesByShippingRules($allCountries);
-        $checkoutFiltered = $this->filterCountriesByCheckoutRules($allCountries);
-        if (empty($checkoutFiltered)) {
-            return $shippingFiltered;
-        }
-        $intersection = array_intersect_key($shippingFiltered, $checkoutFiltered);
-        if ($forShipping && $intersection === [] && !empty($checkoutFiltered)) {
-            return $checkoutFiltered;
-        }
-        return $intersection;
+        return array_intersect_key(
+            $this->filterCountriesByShippingRules($allCountries),
+            $this->filterCountriesByCheckoutRules($allCountries),
+        );
     }
 
     /** Returns countries filtered by shipping_countries (allowed) and shipping_blocked_countries (blocked) settings. */
@@ -3663,7 +3689,7 @@ final class CheckoutController
             try {
                 $this->mail->sendTemplate(
                     $email,
-                    $this->mailSubject('Order Confirmation — #:number', [':number' => $order->getOrderNumber()]),
+                    $this->mailSubject('Order Confirmation — #:number', [':number' => $order->getOrderNumber()], $customerLocale),
                     'mail/order-confirmation',
                     $templateData,
                     locale: $customerLocale,
@@ -3710,7 +3736,7 @@ final class CheckoutController
             try {
                 $this->mail->sendTemplate(
                     $email,
-                    $this->mailSubject('Payment Received — #:number', [':number' => $order->getOrderNumber()]),
+                    $this->mailSubject('Payment Received — #:number', [':number' => $order->getOrderNumber()], $customerLocale),
                     'mail/payment-received',
                     $this->orderMailContext($order) + [
                         'policy_links'     => $policyLinks,
@@ -3769,7 +3795,7 @@ final class CheckoutController
             try {
                 $this->mail->sendTemplate(
                     $customerEmail,
-                    $this->translator?->get('Refund Request Approved — #:number', [':number' => $order->getOrderNumber()]) ?? 'Refund Request Approved',
+                    $this->translator?->get('Refund Request Approved — #:number', [':number' => $order->getOrderNumber()], $customerLocale) ?? 'Refund Request Approved',
                     'mail/refund-request-auto-approved',
                     [
                         'order'            => $order,
@@ -3818,7 +3844,7 @@ final class CheckoutController
             try {
                 $this->mail->sendTemplate(
                     $customerEmail,
-                    $this->translator?->get('Refund Request Received — #:number', [':number' => $order->getOrderNumber()]) ?? 'Refund Request Received',
+                    $this->translator?->get('Refund Request Received — #:number', [':number' => $order->getOrderNumber()], $customerLocale) ?? 'Refund Request Received',
                     'mail/refund-request-customer',
                     [
                         'order'            => $order,
@@ -3857,6 +3883,9 @@ final class CheckoutController
         // Unpaid orders have nothing to refund, and a refund status would make
         // the payment that is still under way unassignable.
         if (in_array($status, ['pending', 'failed', 'cancelled', 'refunded', 'refund_requested'], true)) {
+            return false;
+        }
+        if ($status === 'on-hold' && $order->getPaidAt() === null) {
             return false;
         }
 
@@ -4121,6 +4150,10 @@ final class CheckoutController
 
         $ok = in_array($fromSession, array_values($allowed), true)
            && !in_array($fromSession, array_values($blocked), true);
+
+        if ($ok && $fromSession !== $default) {
+            $ok = $this->exchangeRates !== null && $this->exchangeRates->hasRate($default, $fromSession);
+        }
 
         return $ok ? $fromSession : $default;
     }

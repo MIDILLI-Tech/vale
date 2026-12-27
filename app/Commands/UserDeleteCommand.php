@@ -11,6 +11,7 @@ use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Question\ConfirmationQuestion;
 use Symfony\Component\Console\Question\Question;
+use ValeApp\Application\Membership\SubscriptionService;
 use ValeApp\Infrastructure\Auth\PasswordHasher;
 use ValeApp\Infrastructure\Media\AvatarStorage;
 use ValeApp\Infrastructure\Persistence\UserContentTransfer;
@@ -21,6 +22,7 @@ final class UserDeleteCommand extends Command
         private readonly Connection $connection,
         private readonly PasswordHasher $hasher,
         private readonly ?AvatarStorage $avatars = null,
+        private readonly ?SubscriptionService $subscriptions = null,
     ) {
         parent::__construct();
     }
@@ -117,42 +119,94 @@ final class UserDeleteCommand extends Command
             [$user['id']],
         );
 
+        $userId = (int) $user['id'];
+        $email  = (string) $user['email'];
+
         if ($force) {
-            $this->connection->transactional(function () use ($user, $heirId): void {
+            $this->endSubscriptions($userId);
+            $this->connection->transactional(function () use ($userId, $email, $heirId): void {
                 if ($heirId !== null) {
-                    (new UserContentTransfer($this->connection))->transfer((int) $user['id'], $heirId);
+                    (new UserContentTransfer($this->connection))->transfer($userId, $heirId);
                 }
-                $this->connection->delete(VL_DB_PREFIX . 'user_roles', ['user_id' => $user['id']]);
-                $this->connection->delete(VL_DB_PREFIX . 'users', ['id' => $user['id']]);
+                $this->connection->delete(VL_DB_PREFIX . 'password_resets', ['user_id' => $userId]);
+                $this->cleanupReferences($userId, $email);
+                $this->connection->delete(VL_DB_PREFIX . 'user_roles', ['user_id' => $userId]);
+                $this->connection->delete(VL_DB_PREFIX . 'users', ['id' => $userId]);
             });
             $this->avatars?->delete($avatar === false ? null : (string) $avatar);
             $output->writeln("<info>User '{$user['name']}' permanently deleted.</info>");
         } else {
             $anonymizedEmail = 'deleted-' . $user['id'] . '-' . bin2hex(random_bytes(8)) . '@anonymized.invalid';
+            $this->endSubscriptions($userId);
 
-            $this->connection->update(VL_DB_PREFIX . 'users', [
-                'name'                          => 'Deleted User',
-                'email'                         => $anonymizedEmail,
-                'password'                      => bin2hex(random_bytes(32)),
-                'avatar'                        => null,
-                'is_active'                     => 0,
-                'email_verified_at'             => null,
-                'verification_token'            => null,
-                'verification_token_expires_at' => null,
-                'billing_address'               => null,
-                'shipping_address'              => null,
-                'updated_at'                    => date('Y-m-d H:i:s'),
-            ], ['id' => $user['id']]);
+            $this->connection->transactional(function () use ($userId, $email, $anonymizedEmail): void {
+                $this->connection->update(VL_DB_PREFIX . 'users', [
+                    'name'                          => 'Deleted User',
+                    'email'                         => $anonymizedEmail,
+                    'password'                      => bin2hex(random_bytes(32)),
+                    'avatar'                        => null,
+                    'is_active'                     => 0,
+                    'email_verified_at'             => null,
+                    'verification_token'            => null,
+                    'verification_token_expires_at' => null,
+                    'billing_address'               => null,
+                    'shipping_address'              => null,
+                    'bio'                           => null,
+                    'display_name'                  => null,
+                    'sso_provider'                  => null,
+                    'sso_provider_id'               => null,
+                    'two_factor_enabled'            => 0,
+                    'two_factor_secret'             => null,
+                    'two_factor_recovery_codes'     => null,
+                    'updated_at'                    => date('Y-m-d H:i:s'),
+                ], ['id' => $userId]);
+
+                $this->connection->executeStatement(
+                    'UPDATE ' . VL_DB_PREFIX . 'users SET session_version = session_version + 1 WHERE id = ?',
+                    [$userId],
+                );
+                $this->connection->delete(VL_DB_PREFIX . 'password_resets', ['user_id' => $userId]);
+                $this->cleanupReferences($userId, $email);
+            });
 
             $this->avatars?->delete($avatar === false ? null : (string) $avatar);
-
-            $this->connection->update(VL_DB_PREFIX . 'orders', [
-                'user_id' => null,
-            ], ['user_id' => $user['id']]);
 
             $output->writeln("<info>User '{$user['name']}' anonymized (soft-deleted).</info>");
         }
 
         return Command::SUCCESS;
+    }
+
+    private function endSubscriptions(int $userId): void
+    {
+        if ($this->subscriptions !== null) {
+            $this->subscriptions->endForDeletedUser($userId);
+
+            return;
+        }
+
+        $this->connection->executeStatement(
+            'UPDATE ' . VL_DB_PREFIX . 'user_subscriptions SET status = ?, updated_at = ? WHERE user_id = ? AND status IN (?, ?, ?, ?)',
+            ['cancelled', date('Y-m-d H:i:s'), $userId, 'active', 'trialing', 'cancelling', 'past_due'],
+        );
+    }
+
+    private function cleanupReferences(int $userId, string $email): void
+    {
+        $this->connection->update(VL_DB_PREFIX . 'comments', [
+            'author_name'  => 'Deleted User',
+            'author_ip'    => null,
+            'author_url'   => null,
+            'user_id'      => null,
+        ], ['user_id' => $userId]);
+
+        $this->connection->update(VL_DB_PREFIX . 'orders', [
+            'user_id' => null,
+        ], ['user_id' => $userId]);
+
+        $this->connection->executeStatement(
+            'UPDATE ' . VL_DB_PREFIX . 'newsletter_subscribers SET status = ? WHERE user_id = ? OR LOWER(email) = ?',
+            ['unsubscribed', $userId, strtolower($email)],
+        );
     }
 }

@@ -15,6 +15,8 @@ final class SubscriberApiController
 {
     private const ALLOWED_STATUSES = ['pending', 'active', 'unsubscribed'];
 
+    private const MAX_PAGE = 1_000_000;
+
     public function __construct(
         private readonly SubscriberRepositoryInterface $subscribers,
         private readonly EventDispatcherInterface $events,
@@ -29,7 +31,7 @@ final class SubscriberApiController
         $canWrite = $this->canWrite($request);
 
         $params  = $request->getQueryParams();
-        $page    = max(1, (int) ($params['page'] ?? 1));
+        $page    = min(self::MAX_PAGE, max(1, (int) ($params['page'] ?? 1)));
         $perPage = min(100, max(1, (int) ($params['per_page'] ?? 30)));
 
         $filters = [];
@@ -159,7 +161,7 @@ final class SubscriberApiController
     private function applyWritableFields(Subscriber $subscriber, array $data): void
     {
         if (isset($data['email'])) {
-            $subscriber->setEmail((string) $data['email']);
+            $subscriber->setEmail(trim((string) $data['email']));
         }
         if (array_key_exists('name', $data)) {
             $name = $data['name'] !== null && $data['name'] !== '' ? (string) $data['name'] : null;

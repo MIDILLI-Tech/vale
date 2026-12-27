@@ -80,7 +80,11 @@ final class ForgotPasswordController
                 'created_at' => date('Y-m-d H:i:s'),
             ]);
 
-            $resetUrl = absolute_url('/reset-password/' . $token, [], ['lang' => $user->getLocale()]);
+            $resetPrefix = trim((string) ($this->settings->get('routing_reset_password_prefix', '/reset-password') ?? '/reset-password'));
+            if ($resetPrefix === '') {
+                $resetPrefix = '/reset-password';
+            }
+            $resetUrl = absolute_url('/' . ltrim($resetPrefix, '/') . '/' . $token, [], ['lang' => $user->getLocale()]);
 
             try {
                 $this->mail->sendTemplate(

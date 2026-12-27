@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace ValeApp\Infrastructure\Analytics;
 
 use Psr\Http\Message\ServerRequestInterface;
+use ValeApp\Infrastructure\Http\SafeRemoteFetcher;
 use ValeApp\Infrastructure\Payment\HttpTransport;
 
 final class GeoIpResolver
@@ -89,7 +90,7 @@ final class GeoIpResolver
 
     public function getDatabasePath(string $mode): ?string
     {
-        $base = $this->storageDir !== '' ? $this->storageDir : (string) getcwd() . '/storage';
+        $base = rtrim($this->storageDir !== '' ? $this->storageDir : (string) getcwd() . '/storage', '/');
 
         $fileName = match ($mode) {
             self::MODE_IP2LOCATION_COUNTRY => 'ip2location-db1.bin',
@@ -104,8 +105,8 @@ final class GeoIpResolver
         }
 
         $isGeo    = str_ends_with($base, '/geo');
-        $geoPath  = rtrim($base, '/') . ($isGeo ? '' : '/geo') . '/' . $fileName;
-        $rootPath = rtrim($base, '/') . '/' . $fileName;
+        $geoPath  = ($isGeo ? $base : $base . '/geo') . '/' . $fileName;
+        $rootPath = $base . '/' . $fileName;
 
         if (file_exists($geoPath)) {
             return $geoPath;
@@ -150,38 +151,17 @@ final class GeoIpResolver
                 return false;
             }
 
-            $downloaded = false;
-            $resp       = HttpTransport::request(
-                'GET',
-                $url,
-                ['User-Agent: ValeCMS/1.0'],
-                null,
-                300
-            );
-
-            if ($resp['ok'] && $resp['status'] === 200) {
-                $written = @file_put_contents($tmp, $resp['body']);
-                if ($written !== false) {
-                    $downloaded = true;
-                }
+            $fetcher  = new SafeRemoteFetcher();
+            $response = $fetcher->open($url, 'ValeCMS/1.0', 300);
+            $dst      = @fopen($tmp, 'wb');
+            if ($dst === false) {
+                fclose($response['stream']);
+                @unlink($tmp);
+                return false;
             }
-
-            if (!$downloaded) {
-                $src = @fopen($url, 'r');
-                if ($src === false) {
-                    @unlink($tmp);
-                    return false;
-                }
-                $dst = @fopen($tmp, 'w');
-                if ($dst === false) {
-                    @fclose($src);
-                    @unlink($tmp);
-                    return false;
-                }
-                stream_copy_to_stream($src, $dst);
-                fclose($src);
-                fclose($dst);
-            }
+            stream_copy_to_stream($response['stream'], $dst);
+            fclose($dst);
+            fclose($response['stream']);
 
             if (!file_exists($tmp) || filesize($tmp) < 1000) {
                 @unlink($tmp);
@@ -449,14 +429,11 @@ final class GeoIpResolver
                 }
 
                 $ipFromBin = substr($bin, $off, 16);
-                $maxHex    = "\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF";
-                $ipToBin   = ($mid < $ipv6Count - 1 && $off + $stride + 16 <= $binLen)
-                    ? substr($bin, $off + $stride, 16)
-                    : $maxHex . $maxHex;
+                $hasNext   = $mid < $ipv6Count - 1 && $off + $stride + 16 <= $binLen;
 
                 if (strcmp($targetBin, $ipFromBin) < 0) {
                     $high = $mid - 1;
-                } elseif (strcmp($targetBin, $ipToBin) > 0) {
+                } elseif ($hasNext && strcmp($targetBin, substr($bin, $off + $stride, 16)) >= 0) {
                     $low = $mid + 1;
                 } else {
                     $pos = $off;

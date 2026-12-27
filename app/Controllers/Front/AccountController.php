@@ -90,6 +90,23 @@ final class AccountController
         return '/' . (trim((string) $this->settings->get('routing_account_prefix', '/account'), '/') ?: 'account');
     }
 
+    private function loginUrl(): string
+    {
+        $prefix = trim((string) $this->settings->get('routing_login_prefix', '/login'));
+
+        return site_url('/' . ltrim($prefix !== '' ? $prefix : '/login', '/'));
+    }
+
+    private function verifyEmailUrl(string $token, string $locale): string
+    {
+        $prefix = trim((string) $this->settings->get('routing_verify_email_prefix', '/verify-email'));
+
+        return absolute_url('/' . ltrim($prefix !== '' ? $prefix : '/verify-email', '/'), [], [
+            'lang'  => $locale,
+            'token' => $token,
+        ]);
+    }
+
     public function index(Request $request, Response $response): Response
     {
         return $response->withHeader('Location', $this->accountPrefix() . '/profile')->withStatus(302);
@@ -102,11 +119,10 @@ final class AccountController
 
         if ($user === null) {
             $this->session->flash('error', __('User not found.'));
-            return $response->withHeader('Location', site_url('/login'))->withStatus(302);
+            return $response->withHeader('Location', $this->loginUrl())->withStatus(302);
         }
 
         if ($request->getMethod() === 'POST') {
-            $this->savePublicProfile($request, $user);
             return $this->updateProfile($request, $response, $user);
         }
 
@@ -123,10 +139,10 @@ final class AccountController
     }
 
     /**
-     * Stores the public profile bio (markdown subset) when the form carries it.
-     * Author pages are cached, so a changed bio flushes the page cache.
+     * Applies the public profile bio and display name to the user object.
+     * Persistence happens only after the whole form validates.
      */
-    private function savePublicProfile(Request $request, \ValeApp\Domain\User\Entity\User $user): void
+    private function applyPublicProfile(Request $request, \ValeApp\Domain\User\Entity\User $user): bool
     {
         $body    = (array) $request->getParsedBody();
         $changed = false;
@@ -149,12 +165,7 @@ final class AccountController
             }
         }
 
-        if (!$changed) {
-            return;
-        }
-
-        $this->users->save($user);
-        $this->pageCache->flush();
+        return $changed;
     }
 
     public function uploadAvatar(Request $request, Response $response): Response
@@ -164,7 +175,7 @@ final class AccountController
 
         if ($user === null) {
             $this->session->flash('error', __('User not found.'));
-            return $response->withHeader('Location', site_url('/login'))->withStatus(302);
+            return $response->withHeader('Location', $this->loginUrl())->withStatus(302);
         }
 
         $maxKb  = AvatarStorage::maxKilobytes((int) $this->settings->get('avatar_max_kb', '1024'));
@@ -206,7 +217,7 @@ final class AccountController
 
         if ($user === null) {
             $this->session->flash('error', __('User not found.'));
-            return $response->withHeader('Location', site_url('/login'))->withStatus(302);
+            return $response->withHeader('Location', $this->loginUrl())->withStatus(302);
         }
 
         $this->avatars->delete($user->getAvatar());
@@ -225,7 +236,7 @@ final class AccountController
 
         if ($user === null) {
             $this->session->flash('error', __('User not found.'));
-            return $response->withHeader('Location', site_url('/login'))->withStatus(302);
+            return $response->withHeader('Location', $this->loginUrl())->withStatus(302);
         }
 
         if ($user->getEmailVerifiedAt() !== null) {
@@ -244,7 +255,7 @@ final class AccountController
 
         if ($this->mailer !== null) {
             try {
-                $verifyUrl = absolute_url('/verify-email', [], ['lang' => $user->getLocale(), 'token' => $user->getVerificationToken()]);
+                $verifyUrl = $this->verifyEmailUrl((string) $user->getVerificationToken(), $user->getLocale());
                 $this->mailer->sendTemplate(
                     (string) $user->getEmail(),
                     'Verify your email address',
@@ -276,7 +287,7 @@ final class AccountController
         $user   = $this->users->findById($userId);
 
         if ($user === null) {
-            return $response->withHeader('Location', site_url('/login'))->withStatus(302);
+            return $response->withHeader('Location', $this->loginUrl())->withStatus(302);
         }
 
         $body   = (array) $request->getParsedBody();
@@ -339,7 +350,7 @@ final class AccountController
         $user   = $this->users->findById($userId);
 
         if ($user === null) {
-            return $response->withHeader('Location', site_url('/login'))->withStatus(302);
+            return $response->withHeader('Location', $this->loginUrl())->withStatus(302);
         }
 
         if ($this->settings->get('two_factor_forced_global', '0') === '1') {
@@ -399,7 +410,7 @@ final class AccountController
         $user   = $this->users->findById($userId);
 
         if ($user === null) {
-            return $response->withHeader('Location', site_url('/login'))->withStatus(302);
+            return $response->withHeader('Location', $this->loginUrl())->withStatus(302);
         }
 
         if ($user->isTwoFactorEnabled()) {
@@ -478,12 +489,13 @@ final class AccountController
 
     private function updateProfile(Request $request, Response $response, User $user): Response
     {
-        $body            = (array) $request->getParsedBody();
-        $name            = trim($this->stringInput($body, 'name'));
-        $email           = mb_strtolower(trim($this->stringInput($body, 'email')));
-        $currentPassword = $this->stringInput($body, 'current_password');
-        $newPassword     = $this->stringInput($body, 'new_password');
-        $locale          = trim($this->stringInput($body, 'locale', $user->getLocale()));
+        $body                 = (array) $request->getParsedBody();
+        $publicProfileChanged = $this->applyPublicProfile($request, $user);
+        $name                 = trim($this->stringInput($body, 'name'));
+        $email                = mb_strtolower(trim($this->stringInput($body, 'email', (string) $user->getEmail())));
+        $currentPassword      = $this->stringInput($body, 'current_password');
+        $newPassword          = $this->stringInput($body, 'new_password');
+        $locale               = trim($this->stringInput($body, 'locale', $user->getLocale()));
         if (preg_match('/^[a-z]{2,3}([_-][a-z0-9]{2,8})*$/iD', $locale) !== 1) {
             $locale = $user->getLocale();
         }
@@ -584,7 +596,7 @@ final class AccountController
 
             if ($this->settings->get('registration_verify_email', '1') === '1' && $this->mailer !== null) {
                 try {
-                    $verifyUrl = absolute_url('/verify-email', [], ['lang' => $user->getLocale(), 'token' => $user->getVerificationToken()]);
+                    $verifyUrl = $this->verifyEmailUrl((string) $user->getVerificationToken(), $user->getLocale());
                     $this->mailer->sendTemplate(
                         (string) $user->getEmail(),
                         'Verify your email address',
@@ -607,6 +619,10 @@ final class AccountController
         }
 
         $this->users->save($user);
+
+        if ($publicProfileChanged) {
+            $this->pageCache->flush();
+        }
 
         if ($newPassword !== '') {
             $this->db->executeStatement(
@@ -736,7 +752,7 @@ final class AccountController
 
         return $this->twig->render($response, 'account/orders.twig', [
             'orders'     => $allOrders,
-            'ordersJson' => json_encode($ordersJson, JSON_UNESCAPED_UNICODE),
+            'ordersJson' => json_encode($ordersJson, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT),
         ]);
     }
 
@@ -771,7 +787,7 @@ final class AccountController
         }
 
         if ($userId === 0) {
-            return $response->withHeader('Location', site_url('/login'))->withStatus(302);
+            return $response->withHeader('Location', $this->loginUrl())->withStatus(302);
         }
 
         $sub = $this->subscriptionService->findActiveByUserId($userId);
@@ -787,15 +803,13 @@ final class AccountController
             $gatewaySubId = (string) ($sub['gateway_subscription_id'] ?? '');
             $isLifetime   = str_starts_with($gatewaySubId, 'LIFETIME-');
 
-            if (!$isLifetime) {
-                if ($gateway === 'stripe' && $gatewaySubId !== '' && $this->stripe !== null) {
-                    $this->stripe->cancelSubscription($gatewaySubId);
-                } elseif ($gateway === 'paypal' && $gatewaySubId !== '' && $this->paypal !== null) {
-                    $this->paypal->cancelBillingAgreement($gatewaySubId);
+            if ($gatewaySubId !== '') {
+                if (!$this->subscriptionService->cancelByGatewayId($gatewaySubId, true)) {
+                    throw new \RuntimeException(__('Subscription could not be found.'));
                 }
+            } else {
+                $this->subscriptionService->cancelSubscription($gatewaySubId);
             }
-
-            $this->subscriptionService->cancelSubscription($gatewaySubId);
 
             $orderRow = $this->db->fetchAssociative(
                 'SELECT id FROM ' . VL_DB_PREFIX . 'orders' . ' WHERE subscription_id = ? AND order_type = ? ORDER BY id DESC LIMIT 1',
@@ -813,8 +827,19 @@ final class AccountController
                 );
             }
 
+            $planName = trim((string) ($sub['plan_name'] ?? ''));
+            if ($planName === '') {
+                $plan = $this->plans->findById((int) ($sub['plan_id'] ?? 0));
+                if ($plan !== null) {
+                    $planName = $plan->getName();
+                }
+            }
+            if ($planName === '') {
+                $planName = 'Membership';
+            }
+
             $expiresAt = !empty($sub['expires_at']) ? (new \DateTimeImmutable($sub['expires_at']))->format('Y-m-d') : null;
-            $this->sendSubscriptionMail('cancelled', $userId, $sub['plan_name'] ?? 'Membership', $expiresAt);
+            $this->sendSubscriptionMail('cancelled', $userId, $planName, $expiresAt);
 
             // PayPal agreements and lifetime purchases terminate immediately;
             // Stripe cancellations take effect at the end of the period.
@@ -846,7 +871,7 @@ final class AccountController
         $user = $this->users->findById($userId);
         if ($user === null) {
             $this->session->flash('error', __('User not found.'));
-            return $response->withHeader('Location', site_url('/login'))->withStatus(302);
+            return $response->withHeader('Location', $this->loginUrl())->withStatus(302);
         }
 
         $canDelete = $this->canDeleteOwnAccount($user);
@@ -1075,7 +1100,7 @@ final class AccountController
         $user = $this->users->findById($userId);
         if ($user === null) {
             $this->session->flash('error', __('User not found.'));
-            return $response->withHeader('Location', site_url('/login'))->withStatus(302);
+            return $response->withHeader('Location', $this->loginUrl())->withStatus(302);
         }
 
         if (!$this->canDeleteOwnAccount($user)) {
@@ -1202,7 +1227,8 @@ final class AccountController
                     $recipientLocale = $userEntity->getLocale();
                 }
             }
-            $context['membership_url'] = absolute_url('/membership', [], ['lang' => $recipientLocale]);
+            $membershipPrefix          = trim((string) $this->settings->get('routing_membership_prefix', '/membership'));
+            $context['membership_url'] = absolute_url('/' . ltrim($membershipPrefix !== '' ? $membershipPrefix : '/membership', '/'), [], ['lang' => $recipientLocale]);
             $this->mailer->sendTemplate($user['email'], $subject, $template, $context, locale: $recipientLocale, recipientType: 'customer');
         } catch (\Throwable $e) {
             error_log('Failed to send subscription mail: ' . $e->getMessage());

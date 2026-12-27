@@ -171,6 +171,9 @@ final class MollieGateway implements PaymentGatewayInterface
         if ($paymentId === '') {
             throw new \RuntimeException('Mollie payment ID is missing.');
         }
+        if ($amount <= 0.0) {
+            throw new \RuntimeException('Mollie refund amount must be greater than zero.');
+        }
 
         $payload = [
             'amount' => [
@@ -244,7 +247,10 @@ final class MollieGateway implements PaymentGatewayInterface
         );
         // Mollie repeats the call until it gets a 2xx. Acknowledging it without
         // knowing the payment state would lose a paid order.
-        if (!$http['ok'] || $http['status'] === 429 || $http['status'] >= 500) {
+        if (!$http['ok']
+            || in_array($http['status'], [401, 403, 429], true)
+            || $http['status'] >= 500
+        ) {
             throw new \RuntimeException('Mollie payment lookup failed (HTTP ' . $http['status'] . ').');
         }
         $raw = $http['body'];

@@ -306,8 +306,9 @@ final class FormFrontController
             if ($plainToken !== '') {
                 $hashed = hash('sha256', $plainToken);
                 $row    = $this->db->fetchAssociative(
-                    'SELECT id, abilities FROM ' . VL_DB_PREFIX . 'api_tokens'
-                    . ' WHERE token = ? AND (expires_at IS NULL OR expires_at > ?)',
+                    'SELECT t.id, t.abilities FROM ' . VL_DB_PREFIX . 'api_tokens t'
+                    . ' INNER JOIN ' . VL_DB_PREFIX . 'users u ON u.id = t.user_id AND u.is_active = TRUE'
+                    . ' WHERE t.token = ? AND (t.expires_at IS NULL OR t.expires_at > ?)',
                     [$hashed, date('Y-m-d H:i:s')],
                 );
                 if ($row !== false) {

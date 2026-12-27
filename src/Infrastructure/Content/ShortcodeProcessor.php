@@ -397,10 +397,14 @@ final class ShortcodeProcessor
                 $fit        = $attrs['fit'] ?? 'cover';
                 $lightbox   = ($attrs['lightbox'] ?? 'false') === 'true';
                 $fit        = in_array($fit, ['cover', 'contain', 'fill', 'none', 'scale-down']) ? $fit : 'cover';
-                $height     = $attrs['height']     ?? '200px';
+                $height     = trim($attrs['height'] ?? '200px');
+                if (preg_match('/^(?:auto|\d+(?:\.\d+)?(?:px|%|vh|vw|rem|em))$/', $height) !== 1) {
+                    $height = '200px';
+                }
                 $transition = $attrs['transition'] ?? 'fade';
 
-                $bgColor = $attrs['bg'] ?? '';
+                $rawBg   = strtolower(trim($attrs['bg'] ?? ''));
+                $bgColor = $rawBg === 'transparent' ? 'transparent' : $this->normalizeHexColor($rawBg);
 
                 // Theme-aware colors
                 $theme = $this->settings->get('active_theme', 'default');
@@ -536,7 +540,7 @@ final class ShortcodeProcessor
                         if ($lightbox) {
                             $imgStyle .= ';cursor:pointer';
                         }
-                        $clickAttr = $lightbox ? ' @click="openLightbox(\'' . htmlspecialchars($url, ENT_QUOTES, 'UTF-8') . '\')"' : '';
+                        $clickAttr = $lightbox ? ' @click="openLightbox(' . htmlspecialchars((string) json_encode($url), ENT_QUOTES, 'UTF-8') . ')"' : '';
                         $titleAttr = '';
                         if ($lightbox) {
                             $titleAttr = ' title="'
@@ -767,7 +771,7 @@ final class ShortcodeProcessor
                     }
                     $usedIdsForSegment[$id] = true;
 
-                    if (!str_contains($attrs, 'id=')) {
+                    if (!preg_match('/(?:^|\s)id\s*=/i', $attrs)) {
                         $attrs .= ' id="' . htmlspecialchars($id, ENT_QUOTES, 'UTF-8') . '"';
                     }
 
@@ -807,7 +811,7 @@ final class ShortcodeProcessor
                         ];
                     }
 
-                    if (!str_contains($attrs, 'id=')) {
+                    if (!preg_match('/(?:^|\s)id\s*=/i', $attrs)) {
                         $attrs .= ' id="' . htmlspecialchars($id, ENT_QUOTES, 'UTF-8') . '"';
                     }
 
@@ -840,8 +844,13 @@ final class ShortcodeProcessor
 
         $tocHtml .= '</ol></nav>';
 
-        // Replace <p>[toc ...]</p> or bare [toc ...] with the generated nav
-        return preg_replace('/<p>\s*\[toc(?:[^\]]*)\]\s*<\/p>|\[toc(?:[^\]]*)\]/', $tocHtml, $content);
+        // Replace <p>[toc ...]</p> or bare [toc ...] with the generated nav.
+        // A callback keeps "$1"/backslashes in heading text literal.
+        return preg_replace_callback(
+            '/<p>\s*\[toc(?:[^\]]*)\]\s*<\/p>|\[toc(?:[^\]]*)\]/',
+            static fn (): string => $tocHtml,
+            $content,
+        ) ?? $content;
     }
 
     private function tocIncludesLevel(int $level, int $maxLevel, int $onlyLevel): bool
@@ -872,7 +881,11 @@ final class ShortcodeProcessor
 
         $parentId = null;
         if ($parentSlug !== null) {
-            $parentPage = $this->posts->findBySlug(new Slug($parentSlug), 'page');
+            try {
+                $parentPage = $this->posts->findBySlug(new Slug($parentSlug), 'page');
+            } catch (\Throwable) {
+                $parentPage = null;
+            }
             if ($parentPage !== null && !$parentPage->isExpired()) {
                 $parentId = $parentPage->getId();
             }
@@ -887,7 +900,11 @@ final class ShortcodeProcessor
         }
 
         $html = $this->renderPageTree($children, $maxLevel, 1);
-        return preg_replace('/<p>\s*\[pages(?:[^\]]*)\]\s*<\/p>|\[pages(?:[^\]]*)\]/', $html, $content);
+        return preg_replace_callback(
+            '/<p>\s*\[pages(?:[^\]]*)\]\s*<\/p>|\[pages(?:[^\]]*)\]/',
+            static fn (): string => $html,
+            $content,
+        ) ?? $content;
     }
 
     private function processMetaFields(string $content): string
@@ -1605,7 +1622,11 @@ final class ShortcodeProcessor
         }
 
         if ($privacyPageSlug !== '') {
-            $privacyPage = $this->posts->findBySlug(new Slug($privacyPageSlug), 'page');
+            try {
+                $privacyPage = $this->posts->findBySlug(new Slug($privacyPageSlug), 'page');
+            } catch (\Throwable) {
+                $privacyPage = null;
+            }
             if ($privacyPage !== null && !$privacyPage->isExpired()) {
                 $pagePrefix = $this->settings->get('routing_page_prefix', '');
                 $path       = $this->basePath . ($pagePrefix ? '/' . ltrim($pagePrefix, '/') : '');
@@ -1651,7 +1672,7 @@ final class ShortcodeProcessor
         }
 
         $this->hadShortcodes = true;
-        return preg_replace($pattern, $adCode, $content) ?? $content;
+        return preg_replace_callback($pattern, static fn (): string => $adCode, $content) ?? $content;
     }
 
     // ── Redirect ────────────────────────────────────────────────────────
@@ -1758,8 +1779,12 @@ final class ShortcodeProcessor
                 }
 
                 $escapedUrl = htmlspecialchars($resolvedUrl, ENT_QUOTES, 'UTF-8');
-                if (preg_match('/\bhref=["\'].*?["\']/i', $attrsHtml)) {
-                    $newAttrs = preg_replace('/\bhref=["\'].*?["\']/i', 'href="' . $escapedUrl . '"', $attrsHtml);
+                if (preg_match('/\bhref=(["\']).*?\1/i', $attrsHtml)) {
+                    $newAttrs = preg_replace_callback(
+                        '/\bhref=(["\']).*?\1/i',
+                        static fn (): string => 'href="' . $escapedUrl . '"',
+                        $attrsHtml,
+                    ) ?? $attrsHtml;
                 } else {
                     $newAttrs = 'href="' . $escapedUrl . '" ' . $attrsHtml;
                 }
@@ -1843,7 +1868,7 @@ final class ShortcodeProcessor
         // render as informational boxes with a manual link.
         if (!$this->redirectRendered) {
             $this->redirectRendered = true;
-            $html .= '<script nonce="' . CspNonce::PLACEHOLDER . '">(function(){var u=' . json_encode($url, JSON_UNESCAPED_SLASHES) . ',s=' . $seconds . ';';
+            $html .= '<script nonce="' . CspNonce::PLACEHOLDER . '">(function(){var u=' . json_encode($url, JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) . ',s=' . $seconds . ';';
             $html .= 'function go(){window.location.replace(u);}';
             if ($seconds > 0) {
                 // Every box shows its own countdown — update all of them.
@@ -2085,6 +2110,8 @@ final class ShortcodeProcessor
                 break;
         }
 
+        $rawBg        = strtolower(trim($bgColor));
+        $bgColor      = $rawBg === 'transparent' ? 'transparent' : $this->normalizeHexColor($rawBg);
         $finalBg      = $bgColor !== '' ? $bgColor : $defaultBg;
         $imgBg        = $bgColor === 'transparent' ? 'transparent' : $imgPlaceholderBg;
 
@@ -2346,6 +2373,9 @@ final class ShortcodeProcessor
 
         if ($embedUrl === null) {
             $safe = htmlspecialchars($url, ENT_QUOTES, 'UTF-8');
+            if (preg_match('#^https?://#i', $url) !== 1) {
+                return '<p>' . $safe . '</p>';
+            }
             return '<p><a href="' . $safe . '">' . $safe . '</a></p>';
         }
 
@@ -2642,9 +2672,58 @@ final class ShortcodeProcessor
      */
     private function sanitizeCardText(string $html): string
     {
-        $clean = strip_tags($html, '<strong><em><b><i><u><s><code><br><span><a>');
+        $allowed = ['strong', 'em', 'b', 'i', 'u', 's', 'code', 'br', 'span', 'a'];
+        $clean   = strip_tags($html, '<strong><em><b><i><u><s><code><br><span><a>');
+
+        $clean = preg_replace_callback(
+            '/<\s*(\/?)\s*([a-z0-9]+)([^>]*)>/i',
+            function (array $m) use ($allowed): string {
+                $tag = strtolower($m[2]);
+                if (!in_array($tag, $allowed, true)) {
+                    return '';
+                }
+                if ($m[1] === '/') {
+                    return '</' . $tag . '>';
+                }
+                if ($tag !== 'a') {
+                    return $tag === 'br' ? '<br>' : '<' . $tag . '>';
+                }
+
+                $attrs = '';
+                if (preg_match('/\bhref\s*=\s*(["\'])(.*?)\1/is', $m[3], $hm)) {
+                    $href = trim(html_entity_decode($hm[2], ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+                    if ($this->isSafeCardHref($href)) {
+                        $attrs .= ' href="' . htmlspecialchars($href, ENT_QUOTES, 'UTF-8') . '"';
+                    }
+                }
+                if (preg_match('/\btarget\s*=\s*(["\'])(.*?)\1/is', $m[3], $tm) && $tm[2] === '_blank') {
+                    $attrs .= ' target="_blank" rel="noopener noreferrer"';
+                }
+
+                return '<a' . $attrs . '>';
+            },
+            $clean,
+        ) ?? '';
 
         return trim($clean);
+    }
+
+    private function isSafeCardHref(string $href): bool
+    {
+        if ($href === '') {
+            return false;
+        }
+        if (preg_match('#^https?://#i', $href) === 1) {
+            return true;
+        }
+        if (str_starts_with($href, '/') && !str_starts_with($href, '//')) {
+            return true;
+        }
+        if (str_starts_with($href, '#')) {
+            return true;
+        }
+
+        return preg_match('#^mailto:#i', $href) === 1;
     }
 
     private function processCardGroup(string $content): string

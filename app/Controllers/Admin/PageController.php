@@ -15,6 +15,7 @@ use ValeApp\Domain\Content\Repository\PostRepositoryInterface;
 use ValeApp\Domain\Content\Repository\RevisionRepositoryInterface;
 use ValeApp\Domain\Membership\Repository\PlanRepositoryInterface;
 use ValeApp\Domain\Seo\Repository\SeoMetaRepositoryInterface;
+use ValeApp\Domain\Shared\Event\EventDispatcherInterface;
 use ValeApp\Domain\Shared\Exception\ValidationException;
 use ValeApp\Domain\Shared\ValueObject\Pagination;
 use ValeApp\Domain\Shared\ValueObject\Slug;
@@ -43,6 +44,11 @@ final class PageController
         return true;
     }
 
+    private function mayDeleteRevision(Request $request, Post $post): bool
+    {
+        return true;
+    }
+
     public function __construct(
         private readonly Translator $translator,
         private readonly Twig $twig,
@@ -58,6 +64,7 @@ final class PageController
         private readonly ContentTypeRepositoryInterface $contentTypes,
         private readonly PlanRepositoryInterface $plans,
         private readonly RedirectService $redirects,
+        private readonly EventDispatcherInterface $events,
         private readonly ?AliasConflictResolver $aliasResolver = null,
     ) {
     }
@@ -251,6 +258,10 @@ final class PageController
         try {
             $post = $this->savePost->execute($body);
             $this->saveSeo->execute('page', $post->getId(), $seoData);
+            $this->events->doAction('post.created', $post);
+            if ($post->getStatus() === 'published') {
+                $this->events->doAction('post.published', $post);
+            }
             $this->flashTemplateFallbackWarning($body, $post);
             $this->flashAliasShadowWarning($this->pageCanonicalPath($post));
             $this->session->set('flash_success', $this->translator->get('Page created successfully.'));
@@ -383,6 +394,10 @@ final class PageController
         try {
             $post = $this->savePost->execute($body, $id);
             $this->saveSeo->execute('page', $id, $seoData);
+            $this->events->doAction('post.updated', $post);
+            if ($oldStatus !== 'published' && $post->getStatus() === 'published') {
+                $this->events->doAction('post.published', $post);
+            }
             $this->flashTemplateFallbackWarning($body, $post);
             $this->flashAliasShadowWarning($this->pageCanonicalPath($post));
             $this->session->set('flash_success', $this->translator->get('Page updated successfully.'));
@@ -446,6 +461,7 @@ final class PageController
 
         $this->posts->delete($id);
         $this->redirects->deleteManualByTarget($this->pageCanonicalPath($existing));
+        $this->events->doAction('post.deleted', $existing);
         $this->session->set('flash_success', $this->translator->get('Page deleted.'));
         return $response->withHeader('Location', admin_url('/pages'))->withStatus(302);
     }

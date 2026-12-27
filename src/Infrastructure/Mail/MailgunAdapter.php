@@ -234,8 +234,11 @@ final class MailgunAdapter implements MailInterface
         }
 
         foreach ($attachments as $att) {
-            $filename  = addslashes($att['name']);
-            $mime      = $att['mime'] !== '' ? $att['mime'] : 'application/octet-stream';
+            $filename  = str_replace(['"', '\\', "\r", "\n", "\0"], '', $att['name']);
+            $mime      = trim($att['mime']);
+            if (preg_match('/^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*\/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*$/', $mime) !== 1) {
+                $mime = 'application/octet-stream';
+            }
             $dispoName = 'name="attachment"; filename="' . $filename . '"';
             $body .= "--{$boundary}\r\n"
                 . "Content-Disposition: form-data; {$dispoName}\r\n"

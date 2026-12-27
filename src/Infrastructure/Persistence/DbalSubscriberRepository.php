@@ -29,11 +29,12 @@ final class DbalSubscriberRepository implements SubscriberRepositoryInterface
     {
         // PostgreSQL and SQLite compare case-sensitively: new rows are stored in
         // lower case, older ones may carry the exact spelling that was entered.
-        $row = $this->db->fetchAssociative(
-            'SELECT * FROM ' . VL_DB_PREFIX . 'newsletter_subscribers' . ' WHERE email IN (?, ?)'
-            . ' ORDER BY CASE WHEN email = ? THEN 0 ELSE 1 END LIMIT 1',
-            [$email, strtolower($email), $email],
-            [ParameterType::STRING, ParameterType::STRING, ParameterType::STRING],
+        $normalized = strtolower(trim($email));
+        $row        = $this->db->fetchAssociative(
+            'SELECT * FROM ' . VL_DB_PREFIX . 'newsletter_subscribers' . ' WHERE email IN (?, ?) OR LOWER(email) = ?'
+            . ' ORDER BY CASE WHEN email = ? THEN 0 WHEN LOWER(email) = ? THEN 1 ELSE 2 END LIMIT 1',
+            [$email, $normalized, $normalized, $email, $normalized],
+            [ParameterType::STRING, ParameterType::STRING, ParameterType::STRING, ParameterType::STRING, ParameterType::STRING],
         );
         if ($row === false) {
             return null;
@@ -268,7 +269,12 @@ final class DbalSubscriberRepository implements SubscriberRepositoryInterface
 
     public function delete(int $id): void
     {
-        $this->db->delete(VL_DB_PREFIX . 'newsletter_subscribers', ['id' => $id]);
+        $this->db->transactional(function () use ($id): void {
+            $this->db->delete(VL_DB_PREFIX . 'newsletter_subscriber_tags', ['subscriber_id' => $id]);
+            $this->db->delete(VL_DB_PREFIX . 'newsletter_campaign_recipients', ['subscriber_id' => $id]);
+            $this->db->delete(VL_DB_PREFIX . 'automation_enrollments', ['subscriber_id' => $id]);
+            $this->db->delete(VL_DB_PREFIX . 'newsletter_subscribers', ['id' => $id]);
+        });
     }
 
     /** @return string[] All unique tag names across all subscribers */
@@ -332,10 +338,11 @@ final class DbalSubscriberRepository implements SubscriberRepositoryInterface
             $types[]      = ParameterType::STRING;
         }
         if (!empty($filters['search'])) {
-            $conditions[] = '(LOWER(' . $p . 'email) LIKE LOWER(?) OR LOWER(' . $p . 'name) LIKE LOWER(?)'
+            $conditions[] = '(LOWER(' . $p . 'email) LIKE LOWER(?)' . LikePattern::ESCAPE
+                . ' OR LOWER(' . $p . 'name) LIKE LOWER(?)' . LikePattern::ESCAPE
                 . ' OR EXISTS (SELECT 1 FROM ' . VL_DB_PREFIX . 'newsletter_subscriber_tags'
-                . ' st WHERE st.subscriber_id = ' . $p . 'id AND LOWER(st.tag) LIKE LOWER(?)))';
-            $term     = '%' . $filters['search'] . '%';
+                . ' st WHERE st.subscriber_id = ' . $p . 'id AND LOWER(st.tag) LIKE LOWER(?)' . LikePattern::ESCAPE . '))';
+            $term     = LikePattern::contains((string) $filters['search']);
             $params[] = $term;
             $params[] = $term;
             $params[] = $term;

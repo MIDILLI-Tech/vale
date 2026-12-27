@@ -115,6 +115,12 @@ final class EmergencyResetController
             [$user['id']],
         );
 
+        // Outstanding self-service reset links must not survive the emergency reset.
+        $this->db->executeStatement(
+            'DELETE FROM ' . VL_DB_PREFIX . 'password_resets WHERE user_id = ?',
+            [$user['id']],
+        );
+
         return $this->twig->render($response, 'auth/emergency-reset.twig', [
             'token'   => $token,
             'success' => true,

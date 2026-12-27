@@ -46,6 +46,14 @@ final class MailController
 
         $data = array_intersect_key($body, array_flip($allowed));
 
+        if (array_key_exists('mail_driver', $data)) {
+            $validDrivers = ['log', 'phpmail', 'smtp', 'resend', 'unosend', 'mailgun', 'sendgrid'];
+            if (!is_string($data['mail_driver']) || !in_array($data['mail_driver'], $validDrivers, true)) {
+                $this->session->set('flash_error', $this->translator->get('Invalid mail driver.'));
+                return $this->redirectToMail($request, $response);
+            }
+        }
+
         // Log driver always logs; force enabled so checkbox stays checked
         if (($data['mail_driver'] ?? $body['mail_driver'] ?? '') === 'log') {
             $data['mail_log_enabled'] = '1';
@@ -107,8 +115,8 @@ final class MailController
         $body = (array) $request->getParsedBody();
         $to   = is_string($body['test_to'] ?? null) ? trim($body['test_to']) : '';
 
-        if ($to === '') {
-            $this->session->set('flash_error', $this->translator->get('Please enter a recipient email address.'));
+        if ($to === '' || !filter_var($to, FILTER_VALIDATE_EMAIL)) {
+            $this->session->set('flash_error', $this->translator->get('Please enter a valid recipient email address.'));
             return $this->redirectToMail($request, $response);
         }
 
@@ -297,6 +305,7 @@ final class MailController
         $total   = count($filtered);
         $perPage = 20;
         $page    = max(1, (int) ($params['page'] ?? 1));
+        $page    = min($page, max(1, (int) ceil($total / $perPage)));
         $sliced  = array_slice($filtered, ($page - 1) * $perPage, $perPage);
 
         return $this->twig->render($response, 'admin/mail/logs.twig', [

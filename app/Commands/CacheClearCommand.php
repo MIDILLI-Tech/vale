@@ -35,6 +35,12 @@ final class CacheClearCommand extends Command
 
         $storageBase = base_path('storage/cache');
 
+        if (!in_array($type, ['all', 'pages', 'data', 'views', 'container'], true)) {
+            $output->writeln('<error>Unknown cache type: ' . $type . '. Allowed: all, pages, data, views, container.</error>');
+
+            return Command::INVALID;
+        }
+
         $targets = match ($type) {
             'pages'     => ['pages'],
             'data'      => ['data'],

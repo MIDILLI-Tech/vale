@@ -104,7 +104,20 @@ final class RateLimiter
     private function filePath(string $key, string $ip): string
     {
         $safeKey = preg_replace('/[^a-z0-9_-]/i', '_', $key);
-        return $this->storagePath . '/' . $safeKey . '_' . md5($ip) . '.rate';
+        return $this->storagePath . '/' . $safeKey . '_' . md5($this->normalizeIp($ip)) . '.rate';
+    }
+
+    private function normalizeIp(string $ip): string
+    {
+        if (filter_var($ip, FILTER_VALIDATE_IP) === false) {
+            return $ip;
+        }
+        $packed = @inet_pton($ip);
+        if ($packed === false) {
+            return $ip;
+        }
+        $normalized = @inet_ntop($packed);
+        return is_string($normalized) ? $normalized : $ip;
     }
 
     /**

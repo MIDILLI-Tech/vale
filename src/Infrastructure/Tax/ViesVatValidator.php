@@ -34,8 +34,9 @@ final class ViesVatValidator implements VatNumberValidatorInterface
             return VatValidation::invalid();
         }
 
-        $key    = 'vies_' . $vatNumber->formatted();
-        $cached = $this->cache->get($key);
+        $country = VatNumber::normalizeCountry($vatNumber->country());
+        $key     = 'vies_' . $country . $vatNumber->number();
+        $cached  = $this->cache->get($key);
         if (is_array($cached) && isset($cached['status'])) {
             return match ($cached['status']) {
                 VatValidation::VALID   => VatValidation::valid($cached['trader_name'] ?? null),
@@ -47,7 +48,7 @@ final class ViesVatValidator implements VatNumberValidatorInterface
         try {
             $url  = sprintf(
                 $this->endpoint !== '' ? $this->endpoint : self::DEFAULT_ENDPOINT,
-                rawurlencode($vatNumber->country()),
+                rawurlencode($country),
                 rawurlencode($vatNumber->number()),
             );
             $response = $this->fetcher->open($url, 'Vale CMS VAT validation', 8);
@@ -61,8 +62,18 @@ final class ViesVatValidator implements VatNumberValidatorInterface
                 return VatValidation::unavailable();
             }
 
+            $userError = strtoupper(trim((string) ($data['userError'] ?? '')));
+            $definite  = in_array($userError, ['', 'VALID', 'INVALID', 'INVALID_INPUT'], true);
+            if ((bool) $data['isValid'] !== true && !$definite) {
+                return VatValidation::unavailable();
+            }
+
             if ((bool) $data['isValid'] === true) {
-                $result = VatValidation::valid(isset($data['name']) ? trim((string) $data['name']) : null);
+                $name = isset($data['name']) ? trim((string) $data['name']) : null;
+                if ($name === '' || $name === '---') {
+                    $name = null;
+                }
+                $result = VatValidation::valid($name);
             } else {
                 $result = VatValidation::invalid();
             }

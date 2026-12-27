@@ -131,11 +131,18 @@ final class AvatarStorage
      */
     public function version(?string $value): ?string
     {
-        if ($value === null || preg_match('#^https?://#i', trim($value)) === 1) {
+        if ($value === null) {
             return null;
         }
 
-        $path = rtrim($this->uploadDir, '/\\') . '/' . ltrim(trim($value), '/');
+        $value = trim($value);
+        if (preg_match('#^https?://#i', $value) === 1
+            || preg_match('#^' . self::DIRECTORY . '/[A-Za-z0-9._-]+$#', $value) !== 1
+        ) {
+            return null;
+        }
+
+        $path = rtrim($this->uploadDir, '/\\') . '/' . $value;
         if (!is_file($path)) {
             return null;
         }

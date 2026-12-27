@@ -26,6 +26,8 @@ final class PostApiController
     private const WRITE_ABILITY      = 'write:posts';
     private const PAGE_WRITE_ABILITY = 'write:pages';
 
+    private const MAX_PAGE = 1_000_000;
+
     public function __construct(
         private readonly PostRepositoryInterface $posts,
         private readonly SavePostUseCase $savePost,
@@ -40,7 +42,7 @@ final class PostApiController
     public function index(ServerRequestInterface $request, ResponseInterface $response): ResponseInterface
     {
         $params  = $request->getQueryParams();
-        $page    = max(1, (int) ($params['page'] ?? 1));
+        $page    = min(self::MAX_PAGE, max(1, (int) ($params['page'] ?? 1)));
         $perPage = min(100, max(1, (int) ($params['per_page'] ?? 15)));
 
         try {
@@ -226,14 +228,39 @@ final class PostApiController
         }
 
         if ($publishedAt !== null && $publishedAt !== '') {
-            $ts                     = \DateTimeImmutable::createFromFormat(\DateTimeInterface::ATOM, (string) $publishedAt)
-                ?: \DateTimeImmutable::createFromFormat('Y-m-d H:i:s', (string) $publishedAt);
-            $data['status']         = $ts !== false && $ts > new \DateTimeImmutable() ? 'scheduled' : $status;
-            $data['published_at']   = $ts !== false ? $ts->format('Y-m-d\TH:i') : null;
-            $data['_explicit_date'] = $ts !== false ? $ts : null;
+            $ts                     = self::parsePublishedAt($publishedAt);
+            $data['status']         = $ts !== null && $ts > new \DateTimeImmutable() ? 'scheduled' : $status;
+            $data['published_at']   = $ts?->format('Y-m-d\TH:i');
+            $data['_explicit_date'] = $ts;
         }
 
         return $data;
+    }
+
+    /**
+     * @throws ValidationException when the value is not a real calendar date
+     */
+    private static function parsePublishedAt(mixed $value): ?\DateTimeImmutable
+    {
+        if (!is_scalar($value)) {
+            throw ValidationException::withMessages(['published_at' => 'The published_at field must be a valid date.']);
+        }
+
+        $raw = trim((string) $value);
+        if ($raw === '') {
+            return null;
+        }
+
+        foreach ([\DateTimeInterface::ATOM, 'Y-m-d H:i:s', 'Y-m-d\TH:i'] as $format) {
+            $parsed = \DateTimeImmutable::createFromFormat($format, $raw);
+            $errors = \DateTimeImmutable::getLastErrors();
+            if ($parsed !== false
+                && ($errors === false || ($errors['warning_count'] === 0 && $errors['error_count'] === 0))) {
+                return $parsed;
+            }
+        }
+
+        throw ValidationException::withMessages(['published_at' => 'The published_at field must be a valid date.']);
     }
 
     /**
@@ -284,7 +311,7 @@ final class PostApiController
     public function pageIndex(ServerRequestInterface $request, ResponseInterface $response): ResponseInterface
     {
         $params  = $request->getQueryParams();
-        $page    = max(1, (int) ($params['page'] ?? 1));
+        $page    = min(self::MAX_PAGE, max(1, (int) ($params['page'] ?? 1)));
         $perPage = min(100, max(1, (int) ($params['per_page'] ?? 15)));
 
         try {

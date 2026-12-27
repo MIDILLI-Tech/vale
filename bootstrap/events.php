@@ -173,7 +173,12 @@ return static function (Container $container): void {
             }
 
             $product = $pRepo->findById($productId);
-            if ($product === null || !$product->isDigital()) {
+            if ($product === null) {
+                continue;
+            }
+
+            $parentDigital = $product->isDigital();
+            if (!$parentDigital && $variationId === null) {
                 continue;
             }
 
@@ -183,7 +188,7 @@ return static function (Container $container): void {
 
             /** @var array<int,array{source_type:string,source_file_id:int|null,source_url:string|null,download_url_proxy:bool,download_limit:int,download_expiry_days:int}> $parentSources */
             $parentSources    = [];
-            $parentSourceType = $product->getDownloadSource();
+            $parentSourceType = $parentDigital ? $product->getDownloadSource() : 'none';
             if ($parentSourceType === 'internal') {
                 $downloadFileIds = $pRepo->findDownloadFileIds($productId);
                 if ($downloadFileIds === []) {
@@ -230,7 +235,7 @@ return static function (Container $container): void {
                         $mode = 'physical';
                     }
 
-                    if ($mode === 'physical') {
+                    if ($mode === 'physical' || ($mode === 'use_parent' && !$parentDigital)) {
                         $skipDownloads = true;
                         break;
                     }

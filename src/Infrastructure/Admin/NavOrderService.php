@@ -52,6 +52,9 @@ final class NavOrderService
 
         // First pass: items in saved order that still exist
         foreach ($savedOrder as $id) {
+            if (!is_string($id)) {
+                continue;
+            }
             if (isset($canonicalById[$id])) {
                 $ordered[] = $canonicalById[$id];
                 unset($canonicalById[$id]);

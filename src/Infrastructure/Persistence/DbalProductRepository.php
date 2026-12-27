@@ -286,8 +286,28 @@ final class DbalProductRepository implements ProductRepositoryInterface
 
     public function delete(int $id): void
     {
-        $this->db->delete(VL_DB_PREFIX . 'product_price_history', ['product_id' => $id]);
-        $this->db->delete(VL_DB_PREFIX . 'products', ['id' => $id]);
+        $this->db->transactional(function () use ($id): void {
+            $variationIds = array_map('intval', $this->db->fetchFirstColumn(
+                'SELECT id FROM ' . VL_DB_PREFIX . 'product_variations WHERE product_id = ?',
+                [$id],
+                [ParameterType::INTEGER],
+            ));
+            if ($variationIds !== []) {
+                $placeholders = implode(',', array_fill(0, count($variationIds), '?'));
+                $this->db->executeStatement(
+                    'DELETE FROM ' . VL_DB_PREFIX . 'product_variation_download_files WHERE variation_id IN (' . $placeholders . ')',
+                    $variationIds,
+                    array_fill(0, count($variationIds), ParameterType::INTEGER),
+                );
+            }
+            $this->db->delete(VL_DB_PREFIX . 'product_variations', ['product_id' => $id]);
+            $this->db->delete(VL_DB_PREFIX . 'product_images', ['product_id' => $id]);
+            $this->db->delete(VL_DB_PREFIX . 'product_download_files', ['product_id' => $id]);
+            $this->db->delete(VL_DB_PREFIX . 'product_to_categories', ['product_id' => $id]);
+            $this->db->delete(VL_DB_PREFIX . 'product_votes', ['product_id' => $id]);
+            $this->db->delete(VL_DB_PREFIX . 'product_price_history', ['product_id' => $id]);
+            $this->db->delete(VL_DB_PREFIX . 'products', ['id' => $id]);
+        });
     }
 
     /** @return Product[] */
@@ -784,10 +804,13 @@ final class DbalProductRepository implements ProductRepositoryInterface
             if (!empty($filters['language_fallback'])) {
                 $conditions[] = '(p.language = ? OR (p.translation_of IS NULL AND NOT EXISTS (
                     SELECT 1 FROM ' . VL_DB_PREFIX . 'products' . ' t2
-                    WHERE t2.translation_of = p.id AND t2.language = ?
+                    WHERE t2.translation_of = p.id AND t2.language = ? AND t2.status = \'published\'
+                      AND (t2.expires_at IS NULL OR t2.expires_at > ?)
                 )))';
                 $params[]     = $filters['language'];
                 $params[]     = $filters['language'];
+                $params[]     = (new \DateTimeImmutable())->format('Y-m-d H:i:s');
+                $types[]      = ParameterType::STRING;
                 $types[]      = ParameterType::STRING;
                 $types[]      = ParameterType::STRING;
             } else {

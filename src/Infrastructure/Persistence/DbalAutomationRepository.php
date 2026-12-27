@@ -64,7 +64,11 @@ final class DbalAutomationRepository implements AutomationRepositoryInterface
 
     public function deleteSequence(int $id): void
     {
-        $this->db->delete(VL_DB_PREFIX . 'automation_sequences', ['id' => $id]);
+        $this->db->transactional(function () use ($id): void {
+            $this->db->delete(VL_DB_PREFIX . 'automation_steps', ['sequence_id' => $id]);
+            $this->db->delete(VL_DB_PREFIX . 'automation_enrollments', ['sequence_id' => $id]);
+            $this->db->delete(VL_DB_PREFIX . 'automation_sequences', ['id' => $id]);
+        });
     }
 
     // ── Steps ─────────────────────────────────────────────────────

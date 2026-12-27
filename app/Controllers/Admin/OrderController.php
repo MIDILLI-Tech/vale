@@ -543,6 +543,9 @@ final class OrderController
 
         $this->orderStatusEffects->syncDownloadRevocation($order, $newStatus);
         $this->orderStatusEffects->syncCouponUsage($order, $oldStatus, $newStatus);
+        if (OrderStatus::isReversal($newStatus)) {
+            $this->orderStatusEffects->tagSubscriberReversed($order);
+        }
 
         if ($order->getOrderType() === 'subscription' && $this->subscriptionService !== null) {
             $subscriptionId = $order->getSubscriptionId();
@@ -631,7 +634,7 @@ final class OrderController
 
         if ($code !== '') {
             $coupon = $this->coupons->findByCode($code);
-            if ($coupon !== null && $coupon->isValid($subtotal)) {
+            if ($coupon !== null && $coupon->getTargetType() === 'product' && $coupon->isValid($subtotal)) {
                 $payload['valid']         = true;
                 $payload['discount']      = round($coupon->calculateDiscount($subtotal), 2);
                 $payload['free_shipping'] = $coupon->hasFreeShipping();
@@ -714,9 +717,10 @@ final class OrderController
         $taxPolicy = $this->resolveTaxPolicyForCountry(strtoupper($billing['country']));
 
         // --- Line items ---
-        $rawItems = $body['items'] ?? [];
-        $items    = [];
-        $subtotal = 0.0;
+        $rawItems    = $body['items'] ?? [];
+        $items       = [];
+        $couponLines = [];
+        $subtotal    = 0.0;
 
         foreach ((array) $rawItems as $row) {
             $qty   = max(1, (int) ($row['qty'] ?? 1));
@@ -788,6 +792,13 @@ final class OrderController
 
             $lineSubtotal = round($price * $qty, 2);
             $subtotal    += $lineSubtotal;
+            $couponLines[] = [
+                'price'        => $price,
+                'qty'          => $qty,
+                'product_id'   => (int) ($pid ?? 0),
+                'category_ids' => $product !== null ? array_map('intval', $product->getCategoryIds()) : [],
+                'variation_id' => (int) ($vid ?? 0),
+            ];
             $items[] = [
                 'product_id'     => $pid,
                 'variation_id'   => $vid,
@@ -806,23 +817,37 @@ final class OrderController
             return $response->withHeader('Location', admin_url('/orders/create'))->withStatus(302);
         }
 
+        $paymentMethod = trim((string) (is_scalar($body['payment_method'] ?? null) ? $body['payment_method'] : ''));
+        if ($paymentMethod !== '' && !array_key_exists($paymentMethod, $this->availablePaymentMethods())) {
+            $this->session->flash('error', $this->translator->get('Invalid payment method.'));
+            return $response->withHeader('Location', admin_url('/orders/create'))->withStatus(302);
+        }
+
         // --- Shipping & discount ---
         $shipping       = max(0.0, (float) str_replace(',', '.', $body['shipping'] ?? '0'));
         $manualDiscount = max(0.0, (float) str_replace(',', '.', $body['discount'] ?? '0'));
         $couponCode     = strtoupper(trim($body['coupon_code'] ?? ''));
         $couponDiscount = 0.0;
         $resolvedCode   = null;
+        $usedCoupon     = null;
 
         if ($couponCode !== '') {
             $coupon = $this->coupons->findByCode($couponCode);
-            if ($coupon !== null && $coupon->isValid($subtotal)) {
-                $billingEmail = strtolower(trim($body['email'] ?? ''));
+            if ($coupon !== null && $coupon->getTargetType() === 'product' && $coupon->isValid($subtotal)) {
+                $billingEmail = strtolower(trim((string) ($body['email'] ?? '')));
                 $allowed      = $coupon->getAllowedEmails();
                 $emailOk      = empty($allowed) || ($billingEmail !== '' && in_array($billingEmail, $allowed, true));
-                if ($emailOk) {
-                    $couponDiscount = $coupon->calculateDiscount($subtotal);
-                    $resolvedCode   = $coupon->getCode();
-                    $this->coupons->incrementUses($coupon->getId());
+                $maxPerEmail  = $coupon->getMaxUsesPerEmail();
+                $emailUseOk   = $maxPerEmail <= 0
+                    || $billingEmail === ''
+                    || $this->coupons->countUsesByEmail($coupon->getCode(), $billingEmail) < $maxPerEmail;
+                if ($emailOk && $emailUseOk && $coupon->eligibleLines($couponLines) !== []) {
+                    $couponDiscount = $coupon->calculateDiscountForLines($couponLines);
+                    if ($coupon->hasFreeShipping()) {
+                        $shipping = 0.0;
+                    }
+                    $resolvedCode = $coupon->getCode();
+                    $usedCoupon   = $coupon;
                 }
             }
         }
@@ -872,7 +897,7 @@ final class OrderController
         $order->setCouponCode($resolvedCode);
         $order->setStatus($status);
         $order->setCurrency($currency);
-        $order->setPaymentMethod($body['payment_method'] ?? null);
+        $order->setPaymentMethod($paymentMethod !== '' ? $paymentMethod : null);
         $order->setCustomerNote(trim($body['customer_note'] ?? '') ?: null);
         if (!empty($body['transaction_id'])) {
             $order->setTransactionId(trim($body['transaction_id']));
@@ -880,16 +905,16 @@ final class OrderController
         if ($status === 'completed') {
             $order->setPaidAt(new \DateTimeImmutable());
         }
-        if (OrderStatus::isUnpaidTerminal($status) && $resolvedCode !== null) {
-            // The coupon use was reserved at validation time but the order
-            // is already terminal — mark it returned so a later delete never
-            // gives the (unearned) use back.
-            $order->setCouponReturned(true);
-        }
         $order->setTax(round($tax, 2));
         $order->setTotal(round($subtotal + $shipping - $totalDiscount, 2));
 
         $this->orders->save($order);
+        if ($usedCoupon !== null) {
+            $this->coupons->incrementUses((int) $usedCoupon->getId());
+        }
+        if (OrderStatus::isUnpaidTerminal($status) && $resolvedCode !== null) {
+            $this->orderStatusEffects->syncCouponUsage($order, 'pending', $status);
+        }
         $this->searchCache?->bump('order_search');
 
         if (in_array($order->getStatus(), OrderStatus::PAID, true)) {
@@ -2368,15 +2393,35 @@ final class OrderController
         );
     }
 
+    private function downloadGrantBelongsToOrder(int $orderId, int $grantId): bool
+    {
+        if ($this->downloadRepo === null) {
+            return false;
+        }
+        foreach ($this->downloadRepo->findGrantsByOrderId($orderId) as $grant) {
+            if ((int) ($grant['id'] ?? 0) === $grantId) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /** POST /admin/orders/{id}/downloads/{dlId}/revoke */
     public function revokeDownload(Request $request, Response $response, array $args): Response
     {
         if ($this->downloadRepo === null) {
             return $response->withStatus(503);
         }
+        $orderId = (int) ($args['id'] ?? 0);
+        $grantId = (int) ($args['dlId'] ?? 0);
+        if (!$this->downloadGrantBelongsToOrder($orderId, $grantId)) {
+            $this->session->flash('error', $this->translator->get('Download link not found for this order.'));
+            return $response->withHeader('Location', admin_url('/orders/' . $args['id']))->withStatus(302);
+        }
         $body   = (array) $request->getParsedBody();
         $action = (string) ($body['action'] ?? 'revoke');
-        $this->downloadRepo->setRevoked((int) $args['dlId'], $action !== 'unrevoke');
+        $this->downloadRepo->setRevoked($grantId, $action !== 'unrevoke');
 
         $this->session->flash('success', $action === 'unrevoke' ? $this->translator->get('Download link restored.') : $this->translator->get('Download link revoked.'));
         return $response->withHeader('Location', admin_url('/orders/' . $args['id']))->withStatus(302);
@@ -2388,7 +2433,13 @@ final class OrderController
         if ($this->downloadRepo === null) {
             return $response->withStatus(503);
         }
-        $this->downloadRepo->regenerateToken((int) $args['dlId']);
+        $orderId = (int) ($args['id'] ?? 0);
+        $grantId = (int) ($args['dlId'] ?? 0);
+        if (!$this->downloadGrantBelongsToOrder($orderId, $grantId)) {
+            $this->session->flash('error', $this->translator->get('Download link not found for this order.'));
+            return $response->withHeader('Location', admin_url('/orders/' . $args['id']))->withStatus(302);
+        }
+        $this->downloadRepo->regenerateToken($grantId);
 
         $this->session->flash('success', $this->translator->get('Download token regenerated and count reset.'));
         return $response->withHeader('Location', admin_url('/orders/' . $args['id']))->withStatus(302);
@@ -2400,11 +2451,26 @@ final class OrderController
         if ($this->downloadRepo === null) {
             return $response->withStatus(503);
         }
+        $orderId = (int) ($args['id'] ?? 0);
+        $grantId = (int) ($args['dlId'] ?? 0);
+        if (!$this->downloadGrantBelongsToOrder($orderId, $grantId)) {
+            $this->session->flash('error', $this->translator->get('Download link not found for this order.'));
+            return $response->withHeader('Location', admin_url('/orders/' . $args['id']))->withStatus(302);
+        }
         $body   = (array) $request->getParsedBody();
         $count  = max(0, (int) ($body['download_count'] ?? 0));
         $limit  = max(0, (int) ($body['download_limit'] ?? 0));
-        $expiry = trim((string) ($body['expires_at'] ?? ''));
-        $this->downloadRepo->updateDownloadMeta((int) $args['dlId'], $count, $limit, $expiry ?: null);
+        $expiry = trim((string) (is_scalar($body['expires_at'] ?? null) ? $body['expires_at'] : ''));
+        if ($expiry !== '') {
+            $parsed = \DateTimeImmutable::createFromFormat('!Y-m-d', $expiry);
+            $errors = \DateTimeImmutable::getLastErrors();
+            if ($parsed === false || ($errors !== false && ($errors['warning_count'] > 0 || $errors['error_count'] > 0))) {
+                $this->session->flash('error', $this->translator->get('Enter a valid expiry date.'));
+                return $response->withHeader('Location', admin_url('/orders/' . $args['id']))->withStatus(302);
+            }
+            $expiry = $parsed->format('Y-m-d');
+        }
+        $this->downloadRepo->updateDownloadMeta($grantId, $count, $limit, $expiry !== '' ? $expiry : null);
 
         $this->session->flash('success', $this->translator->get('Download meta updated.'));
         return $response->withHeader('Location', admin_url('/orders/' . $args['id']))->withStatus(302);

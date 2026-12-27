@@ -114,7 +114,11 @@ final class DbalRoleRepository implements RoleRepositoryInterface
 
     public function delete(int $id): void
     {
-        $this->db->delete(VL_DB_PREFIX . 'roles', ['id' => $id]);
+        $this->db->transactional(function () use ($id): void {
+            $this->db->delete(VL_DB_PREFIX . 'role_permissions', ['role_id' => $id]);
+            $this->db->delete(VL_DB_PREFIX . 'user_roles', ['role_id' => $id]);
+            $this->db->delete(VL_DB_PREFIX . 'roles', ['id' => $id]);
+        });
     }
 
     public function syncPermissions(int $roleId, array $permissionIds): void

@@ -393,7 +393,7 @@ final class UpdateController
         $base = rtrim(str_replace('\\', '/', $base), '/');
         $real = rtrim(str_replace('\\', '/', $real), '/');
 
-        return $real === $base || str_starts_with($real, $base . '/');
+        return $real !== $base && str_starts_with($real, $base . '/');
     }
 
     private function isSignatureRequired(): bool

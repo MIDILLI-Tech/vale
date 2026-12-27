@@ -48,8 +48,13 @@ final class NewsletterFrontController
         // The captcha type is rendered into the session when the form HTML is
         // generated. It is deliberately NOT read from the request body: a
         // visitor-supplied value would let bots downgrade or disable the check.
-        $captchaType = strtolower(trim((string) $this->session->get('newsletter_captcha_type', 'disabled')));
-        if (in_array($captchaType, ['none', 'off', '0', ''], true)) {
+        // A request without any rendered form has no stored type, so it must
+        // fail closed instead of silently skipping spam protection.
+        $storedType  = $this->session->get('newsletter_captcha_type', '__missing__');
+        $captchaType = is_string($storedType) ? strtolower(trim($storedType)) : '';
+        if ($storedType === '__missing__' || $storedType === null || $captchaType === '') {
+            $captchaType = 'math';
+        } elseif (in_array($captchaType, ['none', 'off', '0'], true)) {
             $captchaType = 'disabled';
         }
         if ($captchaType !== 'disabled') {
@@ -80,6 +85,24 @@ final class NewsletterFrontController
 
         $existing = $this->subscribers->findByEmail($email);
         if ($existing !== null && $existing->isActive()) {
+            if ($tag !== '') {
+                $tags  = $existing->getTags();
+                $added = [];
+                foreach ($this->visitorTags($tag) as $singleTag) {
+                    if (!in_array($singleTag, $tags, true)) {
+                        $tags[]  = $singleTag;
+                        $added[] = $singleTag;
+                    }
+                }
+                if ($added !== []) {
+                    $existing->setTags($tags);
+                    $this->subscribers->save($existing);
+                    foreach ($added as $addedTag) {
+                        $this->automationService->enrollSubscriberByTag($existing, $addedTag);
+                    }
+                }
+            }
+
             if ($isAjax) {
                 $response->getBody()->write(json_encode(['success' => true, 'message' => $this->translator->get('You are already subscribed!')]));
                 return $response->withHeader('Content-Type', 'application/json');

@@ -120,7 +120,7 @@ class AuthController
 
             if ($ssoProviderId === '') {
                 $this->session->flash('error', __('Steam session expired. Please try again.'));
-                return $response->withHeader('Location', site_url('/register'))->withStatus(302);
+                return $response->withHeader('Location', site_url($this->registerPath()))->withStatus(302);
             }
 
             try {
@@ -162,7 +162,7 @@ class AuthController
                 $this->issueVerification($user);
                 $this->session->flash('success', __('Account created! Please check your email to verify your address before logging in.'));
 
-                return $response->withHeader('Location', site_url('/login'))->withStatus(302);
+                return $response->withHeader('Location', site_url($this->loginPath()))->withStatus(302);
             }
 
             $user->setEmailVerifiedAt(new \DateTimeImmutable());
@@ -180,7 +180,7 @@ class AuthController
                     [
                         'name'      => $user->getName(),
                         'site_name' => $this->settings->get('site_name', 'Vale'),
-                        'login_url' => absolute_url('/login', [], ['lang' => $user->getLocale()]),
+                        'login_url' => absolute_url($this->loginPath(), [], ['lang' => $user->getLocale()]),
                     ],
                     locale: $user->getLocale(),
                     recipientType: 'customer',
@@ -208,6 +208,15 @@ class AuthController
         }
 
         // ── Normal email/password registration ──
+        $registrationEnabled = $this->settings->get('registration_enabled', '1');
+        $emailRegEnabled     = $this->settings->get('email_registration_enabled', '1');
+        if ($registrationEnabled === '0' || $emailRegEnabled === '0') {
+            return $this->twig->render($response->withStatus(404), 'errors/feature-disabled.twig', [
+                'feature' => 'registration',
+                'title'   => 'Registration Disabled',
+            ]);
+        }
+
         $captchaError = $this->validateCaptcha($body, 'register_captcha_type');
         if ($captchaError !== null) {
             return $this->twig->render($response->withStatus(422), 'auth/register.twig', [
@@ -224,7 +233,7 @@ class AuthController
 
             $token = $user->getVerificationToken();
             if ($token !== null) {
-                $verifyUrl = absolute_url('/verify-email', [], ['lang' => $user->getLocale(), 'token' => $token]);
+                $verifyUrl = absolute_url($this->verifyEmailPath(), [], ['lang' => $user->getLocale(), 'token' => $token]);
 
                 try {
                     $this->mail->sendTemplate(
@@ -256,7 +265,7 @@ class AuthController
                         [
                             'name'      => $user->getName(),
                             'site_name' => $this->settings->get('site_name', 'Vale'),
-                            'login_url' => absolute_url('/login', [], ['lang' => $user->getLocale()]),
+                            'login_url' => absolute_url($this->loginPath(), [], ['lang' => $user->getLocale()]),
                         ],
                         locale: $user->getLocale(),
                         recipientType: 'customer',
@@ -274,7 +283,7 @@ class AuthController
                 $this->session->flash('success', __('Account created! Please check your email to verify your address before logging in.'));
             }
 
-            $target = site_url('/login');
+            $target = site_url($this->loginPath());
             if ($redirect !== '') {
                 $target .= '?redirect=' . urlencode($redirect);
             }
@@ -400,7 +409,7 @@ class AuthController
     public function showTwoFactorChallenge(Request $request, Response $response): Response
     {
         if (!$this->session->has('two_factor_user_id')) {
-            return $response->withHeader('Location', site_url('/login'))->withStatus(302);
+            return $response->withHeader('Location', site_url($this->loginPath()))->withStatus(302);
         }
 
         return $this->twig->render($response, 'auth/two-factor.twig');
@@ -410,7 +419,7 @@ class AuthController
     {
         $userId = $this->session->get('two_factor_user_id');
         if (!$userId) {
-            return $response->withHeader('Location', site_url('/login'))->withStatus(302);
+            return $response->withHeader('Location', site_url($this->loginPath()))->withStatus(302);
         }
 
         $user      = $this->users->findById((int) $userId);
@@ -424,7 +433,7 @@ class AuthController
             // its password reset since the password step, or the step is stale.
             $this->clearTwoFactorChallenge();
 
-            return $response->withHeader('Location', site_url('/login'))->withStatus(302);
+            return $response->withHeader('Location', site_url($this->loginPath()))->withStatus(302);
         }
 
         $body = (array) $request->getParsedBody();
@@ -532,7 +541,7 @@ class AuthController
 
         if (!$isRegistration) {
             $this->session->flash('success', __('Email verified! You can now log in.'));
-            return $response->withHeader('Location', site_url('/login'))->withStatus(302);
+            return $response->withHeader('Location', site_url($this->loginPath()))->withStatus(302);
         }
 
         // Fire user.registered event after email verification
@@ -547,7 +556,7 @@ class AuthController
                 [
                     'name'      => $user->getName(),
                     'site_name' => $this->settings->get('site_name', 'Vale'),
-                    'login_url' => absolute_url('/login', [], ['lang' => $user->getLocale()]),
+                    'login_url' => absolute_url($this->loginPath(), [], ['lang' => $user->getLocale()]),
                 ],
                 locale: $user->getLocale(),
                 recipientType: 'customer',
@@ -557,7 +566,7 @@ class AuthController
         }
 
         $this->session->flash('success', __('Email verified! You can now log in.'));
-        return $response->withHeader('Location', site_url('/login'))->withStatus(302);
+        return $response->withHeader('Location', site_url($this->loginPath()))->withStatus(302);
     }
 
     public function logout(Request $request, Response $response): Response
@@ -570,7 +579,7 @@ class AuthController
 
         $this->logoutUseCase->execute();
 
-        $target = site_url('/login');
+        $target = site_url($this->loginPath());
         if ($redirect !== '') {
             $target .= '?redirect=' . urlencode($redirect);
         }
@@ -600,8 +609,9 @@ class AuthController
         }
 
         if ($isRegister) {
-            $regEnabled = $this->settings->get('sso_registration_enabled', '0');
-            if ($regEnabled !== '1') {
+            $regEnabled    = $this->settings->get('registration_enabled', '1');
+            $ssoRegEnabled = $this->settings->get('sso_registration_enabled', '0');
+            if ($regEnabled === '0' || $ssoRegEnabled !== '1') {
                 return $this->twig->render($response->withStatus(404), 'errors/feature-disabled.twig', [
                     'feature' => 'registration',
                     'title'   => 'Registration Disabled',
@@ -615,6 +625,13 @@ class AuthController
                     'title'   => 'SSO Login Disabled',
                 ]);
             }
+        }
+
+        if ($this->settings->get('sso_reg_provider_' . $provider, '0') !== '1') {
+            return $this->twig->render($response->withStatus(404), 'errors/feature-disabled.twig', [
+                'feature' => 'sso provider',
+                'title'   => 'SSO Provider Disabled',
+            ]);
         }
 
         $this->session->set('sso_provider', $provider);
@@ -636,7 +653,7 @@ class AuthController
 
         if ($clientId === '' || $clientSecret === '') {
             $this->session->flash('error', __('%s SSO is not yet configured. An administrator must set the OAuth client credentials.', ['%s' => $ssoProviders[$provider]['label'] ?? $provider]));
-            $target = $isRegister ? site_url('/register') : site_url('/login');
+            $target = $isRegister ? site_url($this->registerPath()) : site_url($this->loginPath());
             return $response->withHeader('Location', $target)->withStatus(302);
         }
 
@@ -667,7 +684,7 @@ class AuthController
         $this->session->remove('sso_state');
         if ($expectedState === '' || $expectedProvider !== $provider || !hash_equals($expectedState, $givenState)) {
             $this->session->flash('error', __('Invalid SSO state. Please try again.'));
-            return $response->withHeader('Location', site_url('/login'))->withStatus(302);
+            return $response->withHeader('Location', site_url($this->loginPath()))->withStatus(302);
         }
 
         // ── Steam OpenID callback ──
@@ -679,13 +696,13 @@ class AuthController
         $error = $this->stringInput($request->getQueryParams(), 'error');
         if ($error !== '') {
             $this->session->flash('error', __('SSO authentication was cancelled or failed.'));
-            return $response->withHeader('Location', site_url('/login'))->withStatus(302);
+            return $response->withHeader('Location', site_url($this->loginPath()))->withStatus(302);
         }
 
         $code = $this->stringInput($request->getQueryParams(), 'code');
         if ($code === '') {
             $this->session->flash('error', __('No authorization code received from provider.'));
-            return $response->withHeader('Location', site_url('/login'))->withStatus(302);
+            return $response->withHeader('Location', site_url($this->loginPath()))->withStatus(302);
         }
 
         $clientId     = $this->settings->get('sso_' . $provider . '_client_id', '');
@@ -693,7 +710,7 @@ class AuthController
 
         if ($clientId === '' || $clientSecret === '') {
             $this->session->flash('error', __('SSO client credentials are not configured.'));
-            return $response->withHeader('Location', site_url('/login'))->withStatus(302);
+            return $response->withHeader('Location', site_url($this->loginPath()))->withStatus(302);
         }
 
         $callbackUrl = $this->buildSiteUrl() . '/auth/sso/callback/' . $provider;
@@ -702,20 +719,20 @@ class AuthController
         $tokenResponse = $this->exchangeCodeForToken($provider, $ssoProviders[$provider]['token_url'] ?? '', $clientId, $clientSecret, $code, $callbackUrl);
         if ($tokenResponse === null) {
             $this->session->flash('error', __('Failed to obtain access token from provider.'));
-            return $response->withHeader('Location', site_url('/login'))->withStatus(302);
+            return $response->withHeader('Location', site_url($this->loginPath()))->withStatus(302);
         }
 
         $accessToken = $tokenResponse['access_token'] ?? '';
         if ($accessToken === '') {
             $this->session->flash('error', __('No access token received from provider.'));
-            return $response->withHeader('Location', site_url('/login'))->withStatus(302);
+            return $response->withHeader('Location', site_url($this->loginPath()))->withStatus(302);
         }
 
         // Fetch user info from provider
         $userInfo = $this->fetchOAuthUserInfo($provider, $ssoProviders[$provider]['user_url'] ?? '', $accessToken);
         if ($userInfo === null) {
             $this->session->flash('error', __('Failed to fetch user info from provider.'));
-            return $response->withHeader('Location', site_url('/login'))->withStatus(302);
+            return $response->withHeader('Location', site_url($this->loginPath()))->withStatus(302);
         }
 
         // Extract standardised fields
@@ -756,7 +773,7 @@ class AuthController
 
         if ($ssoProviderId === null || $ssoProviderId === '') {
             $this->session->flash('error', __('Could not identify your account from the provider response.'));
-            return $response->withHeader('Location', site_url('/login'))->withStatus(302);
+            return $response->withHeader('Location', site_url($this->loginPath()))->withStatus(302);
         }
 
         // Find or create user
@@ -768,7 +785,7 @@ class AuthController
                 $emailVo = new Email($email);
             } catch (ValidationException) {
                 $this->session->flash('error', __('Invalid email received from SSO provider.'));
-                return $response->withHeader('Location', site_url('/login'))->withStatus(302);
+                return $response->withHeader('Location', site_url($this->loginPath()))->withStatus(302);
             }
             $existingUser = $this->users->findByEmail($emailVo);
             if ($existingUser !== null) {
@@ -776,7 +793,7 @@ class AuthController
                     // Never auto-link an unverified provider email to an
                     // existing local account — that would enable takeover.
                     $this->session->flash('error', __('An account with this email already exists. Please log in with your password to link it.'));
-                    return $response->withHeader('Location', site_url('/login'))->withStatus(302);
+                    return $response->withHeader('Location', site_url($this->loginPath()))->withStatus(302);
                 }
                 if ($existingUser->getEmailVerifiedAt() === null && $existingUser->getLastLoginAt() === null) {
                     // Somebody registered this address without ever confirming it.
@@ -801,23 +818,28 @@ class AuthController
 
             if ($regEnabled !== '1') {
                 $this->session->flash('error', __('Registration is currently closed to new members.'));
-                return $response->withHeader('Location', site_url('/login'))->withStatus(302);
+                return $response->withHeader('Location', site_url($this->loginPath()))->withStatus(302);
             }
 
             $ssoRegEnabled = $this->settings->get('sso_registration_enabled', '0');
             if ($ssoRegEnabled !== '1') {
                 $this->session->flash('info', __('No account found with this SSO. You can register with your email and link your SSO account later.'));
-                $target = site_url('/register');
+                $target = site_url($this->registerPath());
                 if ($this->session->has('redirect_after_login')) {
                     $target .= '?redirect=' . urlencode($this->session->get('redirect_after_login'));
                 }
                 return $response->withHeader('Location', $target)->withStatus(302);
             }
 
+            if ($this->settings->get('sso_reg_provider_' . $provider, '0') !== '1') {
+                $this->session->flash('error', __('SSO registration is disabled for this provider.'));
+                return $response->withHeader('Location', site_url($this->loginPath()))->withStatus(302);
+            }
+
             // Create new user
             if ($email === null) {
                 $this->session->flash('error', __('Email is required but was not provided by the SSO provider.'));
-                $target = site_url('/register');
+                $target = site_url($this->registerPath());
                 if ($this->session->has('redirect_after_login')) {
                     $target .= '?redirect=' . urlencode($this->session->get('redirect_after_login'));
                 }
@@ -828,7 +850,7 @@ class AuthController
                 $emailVo = new Email($email);
             } catch (ValidationException) {
                 $this->session->flash('error', __('Invalid email received from SSO provider.'));
-                $target = site_url('/register');
+                $target = site_url($this->registerPath());
                 if ($this->session->has('redirect_after_login')) {
                     $target .= '?redirect=' . urlencode($this->session->get('redirect_after_login'));
                 }
@@ -860,7 +882,7 @@ class AuthController
                     [
                         'name'      => $user->getName(),
                         'site_name' => $this->settings->get('site_name', 'Vale'),
-                        'login_url' => absolute_url('/login', [], ['lang' => $user->getLocale()]),
+                        'login_url' => absolute_url($this->loginPath(), [], ['lang' => $user->getLocale()]),
                     ],
                     locale: $user->getLocale(),
                     recipientType: 'customer',
@@ -945,7 +967,7 @@ class AuthController
 
         if ($mode === 'cancel') {
             $this->session->flash('error', __('Steam login was cancelled.'));
-            return $response->withHeader('Location', site_url('/login'))->withStatus(302);
+            return $response->withHeader('Location', site_url($this->loginPath()))->withStatus(302);
         }
 
         if ($mode !== 'id_res') {
@@ -956,7 +978,7 @@ class AuthController
                 $params = $body;
             } else {
                 $this->session->flash('error', __('Steam auth failed'));
-                return $response->withHeader('Location', site_url('/login'))->withStatus(302);
+                return $response->withHeader('Location', site_url($this->loginPath()))->withStatus(302);
             }
         }
 
@@ -969,7 +991,7 @@ class AuthController
             || array_diff(['claimed_id', 'return_to'], $signedFields) !== []
         ) {
             $this->session->flash('error', __('Steam OpenID verification failed.'));
-            return $response->withHeader('Location', site_url('/login'))->withStatus(302);
+            return $response->withHeader('Location', site_url($this->loginPath()))->withStatus(302);
         }
 
         // Build verification request
@@ -996,13 +1018,13 @@ class AuthController
 
         if ($resp === false || preg_match('/^is_valid:true\s*$/m', $resp) !== 1) {
             $this->session->flash('error', __('Steam OpenID verification failed.'));
-            return $response->withHeader('Location', site_url('/login'))->withStatus(302);
+            return $response->withHeader('Location', site_url($this->loginPath()))->withStatus(302);
         }
 
         // Extract Steam ID from claimed_id (format: https://steamcommunity.com/openid/id/76561197960287930)
         if (preg_match('~^https?://steamcommunity\.com/openid/id/(\d{1,20})$~D', $this->stringInput($params, 'openid.claimed_id'), $m) !== 1) {
             $this->session->flash('error', __('Could not extract Steam ID'));
-            return $response->withHeader('Location', site_url('/login'))->withStatus(302);
+            return $response->withHeader('Location', site_url($this->loginPath()))->withStatus(302);
         }
         $steamId = $m[1];
 
@@ -1038,17 +1060,22 @@ class AuthController
 
             if ($regEnabled !== '1') {
                 $this->session->flash('error', __('Registration is currently closed to new members.'));
-                return $response->withHeader('Location', site_url('/login'))->withStatus(302);
+                return $response->withHeader('Location', site_url($this->loginPath()))->withStatus(302);
             }
 
             $ssoRegEnabled = $this->settings->get('sso_registration_enabled', '0');
             if ($ssoRegEnabled !== '1') {
                 $this->session->flash('info', __('No account found with this SSO. You can register with your email and link your SSO account later.'));
-                $target = site_url('/register');
+                $target = site_url($this->registerPath());
                 if ($this->session->has('redirect_after_login')) {
                     $target .= '?redirect=' . urlencode($this->session->get('redirect_after_login'));
                 }
                 return $response->withHeader('Location', $target)->withStatus(302);
+            }
+
+            if ($this->settings->get('sso_reg_provider_steam', '0') !== '1') {
+                $this->session->flash('error', __('SSO registration is disabled for this provider.'));
+                return $response->withHeader('Location', site_url($this->loginPath()))->withStatus(302);
             }
 
             // Cannot create a Steam user without email — require the user to provide it
@@ -1057,7 +1084,7 @@ class AuthController
             $this->session->set('sso_temp_provider', 'steam');
             $this->session->set('sso_temp_provider_id', $steamId);
             $this->session->flash('info', __('Steam account verified! Please provide an email address to complete registration.'));
-            $target = site_url('/register') . '?steam=1';
+            $target = site_url($this->registerPath()) . '?steam=1';
             if ($this->session->has('redirect_after_login')) {
                 $target .= '&redirect=' . urlencode($this->session->get('redirect_after_login'));
             }
@@ -1339,6 +1366,36 @@ class AuthController
         $this->session->set('user_locale', $user->getLocale());
         $this->session->set('user_permissions', $this->roleRepo->findPermissionSlugsForUser($user->getId()));
         $this->session->set('session_version', $user->getSessionVersion());
+
+        $this->session->remove('two_factor_pending');
+        if (($this->settings->get('two_factor_forced_global', '0') ?? '0') === '1' && !$user->isTwoFactorEnabled()) {
+            $this->session->set('two_factor_pending', true);
+        }
+    }
+
+    private function routePath(string $key, string $default): string
+    {
+        $value = $this->settings->get($key, $default);
+        if (!is_string($value) || trim($value) === '') {
+            $value = $default;
+        }
+
+        return '/' . ltrim(trim($value), '/');
+    }
+
+    private function loginPath(): string
+    {
+        return $this->routePath('routing_login_prefix', '/login');
+    }
+
+    private function registerPath(): string
+    {
+        return $this->routePath('routing_register_prefix', '/register');
+    }
+
+    private function verifyEmailPath(): string
+    {
+        return $this->routePath('routing_verify_email_prefix', '/verify-email');
     }
 
     /**
@@ -1376,7 +1433,7 @@ class AuthController
         $this->session->set('two_factor_started_at', time());
         $this->session->set('two_factor_session_version', $user->getSessionVersion());
 
-        return $response->withHeader('Location', site_url('/login/two-factor'))->withStatus(302);
+        return $response->withHeader('Location', site_url($this->loginPath() . '/two-factor'))->withStatus(302);
     }
 
     private function clearTwoFactorChallenge(): void
@@ -1395,7 +1452,7 @@ class AuthController
         if (!$user->isActive()) {
             $this->session->flash('error', __('Your account has been deactivated.'));
 
-            return $response->withHeader('Location', site_url('/login'))->withStatus(302);
+            return $response->withHeader('Location', site_url($this->loginPath()))->withStatus(302);
         }
 
         if (!$user->isTwoFactorEnabled()) {
@@ -1436,7 +1493,7 @@ class AuthController
                 'mail/email-verify',
                 [
                     'name'       => $user->getName(),
-                    'verify_url' => absolute_url('/verify-email', [], ['lang' => $user->getLocale(), 'token' => $token]),
+                    'verify_url' => absolute_url($this->verifyEmailPath(), [], ['lang' => $user->getLocale(), 'token' => $token]),
                 ],
                 locale: $user->getLocale(),
                 recipientType: 'customer',

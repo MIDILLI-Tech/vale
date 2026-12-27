@@ -439,6 +439,9 @@ final class UserController
             if ($user->hasRole('admin') && !$this->mayAssignRole('admin', (string) $currentRole)) {
                 continue;
             }
+            if (!$this->mayControlAccount($user, (string) $currentRole)) {
+                continue;
+            }
 
             if ($action === 'delete') {
                 $this->deleteUser($user);
@@ -504,6 +507,9 @@ final class UserController
         if ($user->hasRole('admin') && !$this->mayAssignRole('admin', (string) $currentRole)) {
             return $this->denyPrivileged($response);
         }
+        if (!$this->mayControlAccount($user, (string) $currentRole)) {
+            return $this->denyPrivileged($response);
+        }
 
         $this->deleteUser($user);
         $this->searchCache->bump('user_search');
@@ -542,6 +548,9 @@ final class UserController
         }
 
         if ($user->hasRole('admin') && !$this->mayAssignRole('admin', (string) $currentRole)) {
+            return $this->denyPrivileged($response);
+        }
+        if (!$this->mayControlAccount($user, (string) $currentRole)) {
             return $this->denyPrivileged($response);
         }
 

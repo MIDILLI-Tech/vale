@@ -51,7 +51,13 @@ final class ExportCommand extends Command
         $data = $this->exportImportService->export($types, [
             'include_secrets' => (bool) $input->getOption('include-secrets'),
         ]);
-        $json = json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
+        try {
+            $json = json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        } catch (\JsonException $e) {
+            $io->error('Failed to encode export data as JSON: ' . $e->getMessage());
+
+            return Command::FAILURE;
+        }
 
         if ((bool) $input->getOption('dry-run')) {
             $io->text('DRY RUN — no files will be written.');
