@@ -78,6 +78,34 @@ class AutomationServiceTest extends TestCase
         $this->service->processDue();
     }
 
+    /** @return iterable<string, array{0: callable(AutomationStep): void, 1: int}> */
+    public static function guestFilters(): iterable
+    {
+        yield 'minimum spend' => [static fn (AutomationStep $s) => $s->setMinTotalSpendFilter(100.0), 0];
+        yield 'maximum spend' => [static fn (AutomationStep $s) => $s->setMaxTotalSpendFilter(0.0), 1];
+        yield 'recent buyers' => [static fn (AutomationStep $s) => $s->setMaxDaysSinceLastPurchaseFilter(30), 0];
+        yield 'lapsed buyers' => [static fn (AutomationStep $s) => $s->setMinDaysSinceLastPurchaseFilter(30), 1];
+    }
+
+    #[DataProvider('guestFilters')]
+    public function testGuestsCountAsSubscribersWithoutPurchases(callable $filter, int $mails): void
+    {
+        $enrollment = new AutomationEnrollment(1, 7, 0, new \DateTimeImmutable('-1 hour'));
+        $enrollment->setId(1);
+        $step = new AutomationStep(1, 0, 60, 'Subject', 'Body');
+        $filter($step);
+
+        $this->mail    = $this->createMock(MailInterface::class);
+        $this->service = $this->buildService();
+        $this->automations->method('findDueEnrollments')->willReturn([$enrollment]);
+        $this->automations->method('findStepsBySequenceId')->willReturn([$step]);
+        $this->subscribers->method('findById')->willReturn($this->subscriber('active'));
+
+        $this->mail->expects($this->exactly($mails))->method('send');
+
+        $this->service->processDue();
+    }
+
     public function testProcessDueUsesVariationB(): void
     {
         $subscriber = new Subscriber('test@example.com', 'token');

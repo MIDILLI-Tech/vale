@@ -286,8 +286,8 @@ final class AutomationService
                 }
 
                 // Total spend
-                if ($hasSpendFilter && $userId !== null) {
-                    $totalSpend = $this->orders->getTotalSpendByUserId($userId);
+                if ($hasSpendFilter) {
+                    $totalSpend = $userId !== null ? $this->orders->getTotalSpendByUserId($userId) : 0.0;
                     if ($step->getMinTotalSpendFilter() !== null && $totalSpend < $step->getMinTotalSpendFilter()) {
                         $this->advanceOrComplete($enrollment, $steps, $currentStepIndex);
                         $this->automations->updateEnrollment($enrollment);
@@ -301,8 +301,8 @@ final class AutomationService
                 }
 
                 // Days since last purchase
-                if ($hasDaysFilter && $userId !== null) {
-                    $lastOrderDate         = $this->orders->getLastOrderDateByUserId($userId);
+                if ($hasDaysFilter) {
+                    $lastOrderDate         = $userId        !== null ? $this->orders->getLastOrderDateByUserId($userId) : null;
                     $daysSinceLastPurchase = $lastOrderDate !== null
                         ? (int) $lastOrderDate->diff(new \DateTimeImmutable())->days
                         : 999999;

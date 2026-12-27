@@ -201,6 +201,10 @@ final class AutomationController
             $newStep->setMaxOpenRateFilter($step->getMaxOpenRateFilter());
             $newStep->setMinClickRateFilter($step->getMinClickRateFilter());
             $newStep->setMaxClickRateFilter($step->getMaxClickRateFilter());
+            $newStep->setMinTotalSpendFilter($step->getMinTotalSpendFilter());
+            $newStep->setMaxTotalSpendFilter($step->getMaxTotalSpendFilter());
+            $newStep->setMinDaysSinceLastPurchaseFilter($step->getMinDaysSinceLastPurchaseFilter());
+            $newStep->setMaxDaysSinceLastPurchaseFilter($step->getMaxDaysSinceLastPurchaseFilter());
             $this->automations->saveStep($newStep);
         }
 
@@ -300,10 +304,10 @@ final class AutomationController
             $step->setMaxOpenRateFilter($this->optionalInt($raw['max_open_rate_filter'] ?? null));
             $step->setMinClickRateFilter($this->optionalInt($raw['min_click_rate_filter'] ?? null));
             $step->setMaxClickRateFilter($this->optionalInt($raw['max_click_rate_filter'] ?? null));
-            $step->setMinTotalSpendFilter(!empty($raw['min_total_spend_filter']) ? (float) str_replace(',', '.', $raw['min_total_spend_filter']) : null);
-            $step->setMaxTotalSpendFilter(!empty($raw['max_total_spend_filter']) ? (float) str_replace(',', '.', $raw['max_total_spend_filter']) : null);
-            $step->setMinDaysSinceLastPurchaseFilter(!empty($raw['min_days_since_last_purchase_filter']) ? (int) $raw['min_days_since_last_purchase_filter'] : null);
-            $step->setMaxDaysSinceLastPurchaseFilter(!empty($raw['max_days_since_last_purchase_filter']) ? (int) $raw['max_days_since_last_purchase_filter'] : null);
+            $step->setMinTotalSpendFilter($this->optionalFloat($raw['min_total_spend_filter'] ?? null));
+            $step->setMaxTotalSpendFilter($this->optionalFloat($raw['max_total_spend_filter'] ?? null));
+            $step->setMinDaysSinceLastPurchaseFilter($this->optionalInt($raw['min_days_since_last_purchase_filter'] ?? null));
+            $step->setMaxDaysSinceLastPurchaseFilter($this->optionalInt($raw['max_days_since_last_purchase_filter'] ?? null));
             if (isset($previousSteps[$i])) {
                 $step->setOpensCount($previousSteps[$i]->getOpensCount());
                 $step->setClicksCount($previousSteps[$i]->getClicksCount());
@@ -320,11 +324,19 @@ final class AutomationController
         return is_numeric($value) ? (int) $value : null;
     }
 
+    private function optionalFloat(mixed $value): ?float
+    {
+        $value = is_string($value) ? str_replace(',', '.', $value) : $value;
+
+        return is_numeric($value) ? (float) $value : null;
+    }
+
     private function toMinutes(int $amount, string $unit): int
     {
         return match ($unit) {
             'hours' => $amount * 60,
             'days'  => $amount * 1440,
+            'weeks' => $amount * 10080,
             default => $amount,   // 'minutes'
         };
     }
