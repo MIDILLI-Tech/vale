@@ -257,6 +257,10 @@ final class CommentController
             $this->session->flash('error', $this->translator->get('Comment cannot be empty.'));
             return $response->withHeader('Location', $request->getHeaderLine('Referer') ?: '/')->withStatus(302);
         }
+        if (mb_strlen($content) > self::MAX_LENGTH) {
+            $this->session->flash('error', $this->translator->get('Your comment is too long.'));
+            return $response->withHeader('Location', $request->getHeaderLine('Referer') ?: '/')->withStatus(302);
+        }
 
         $comment->setBody($content);
         $comment->setNotifyReplies(($body['notify_replies'] ?? '0') === '1');

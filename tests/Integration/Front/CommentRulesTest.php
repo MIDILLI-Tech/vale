@@ -135,4 +135,36 @@ final class CommentRulesTest extends TestCase
         self::assertSame(1, $this->comment(['entity_id' => 1, 'parent_id' => $parentId]));
         self::assertSame(2, $this->comment(['entity_id' => 4, 'parent_id' => $parentId]));
     }
+
+    public function testEditingKeepsTheLengthLimit(): void
+    {
+        $this->db->insert(VL_DB_PREFIX . 'comments', [
+            'entity_type'  => 'post',
+            'entity_id'    => 1,
+            'user_id'      => 1,
+            'author_name'  => 'Author',
+            'author_email' => 'a@example.com',
+            'body'         => 'Original',
+            'status'       => 'approved',
+        ]);
+        $id                  = (int) $this->db->lastInsertId();
+        $_SESSION['user_id'] = 1;
+
+        try {
+            self::assertSame('Original', $this->editComment($id, str_repeat('a', 10001)));
+            self::assertSame('Changed', $this->editComment($id, 'Changed'));
+        } finally {
+            unset($_SESSION['user_id']);
+        }
+    }
+
+    private function editComment(int $id, string $content): string
+    {
+        $path = '/comments/' . $id . '/edit';
+        $this->app->handle((new ServerRequestFactory())->createServerRequest('POST', $path, ['REMOTE_ADDR' => '198.51.100.' . ++self::$requests])
+            ->withHeader('X-CSRF-Token', 'comment-csrf')
+            ->withParsedBody(['content' => $content]));
+
+        return (string) $this->db->fetchOne('SELECT body FROM ' . VL_DB_PREFIX . 'comments WHERE id = ?', [$id]);
+    }
 }

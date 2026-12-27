@@ -7,10 +7,12 @@ namespace ValeApp\Application\Comment\Service;
 use ValeApp\Application\Mail\MailService;
 use ValeApp\Domain\Comment\Entity\Comment;
 use ValeApp\Domain\Comment\Repository\CommentRepositoryInterface;
+use ValeApp\Domain\Content\Entity\Post;
 use ValeApp\Domain\Content\Repository\ContentTypeRepositoryInterface;
 use ValeApp\Domain\Content\Repository\PostRepositoryInterface;
 use ValeApp\Domain\Shared\Repository\SettingsRepositoryInterface;
 use ValeApp\Domain\Shared\ValueObject\Pagination;
+use ValeApp\Domain\Shared\ValueObject\Slug;
 use ValeApp\Domain\Shop\Repository\ProductRepositoryInterface;
 
 final class CommentNotificationService
@@ -43,23 +45,17 @@ final class CommentNotificationService
 
         $entityTitle = '';
         $entityUrl   = '';
-        if ($reply->getEntityType() === 'post') {
-            $post = $this->posts->findById($reply->getEntityId());
-            if ($post !== null) {
-                $entityTitle = $post->getTitle();
-                $entityUrl   = absolute_url('/' . ltrim((string) $post->getSlug(), '/'));
-            }
-        } elseif ($reply->getEntityType() === 'product') {
+        if ($reply->getEntityType() === 'product') {
             $product = $this->products->findById($reply->getEntityId());
             if ($product !== null) {
                 $entityTitle = $product->getName();
-                $entityUrl   = absolute_url('/shop/' . $product->getSlug());
+                $entityUrl   = absolute_url($this->prefix('routing_shop_prefix', '/shop') . '/' . $product->getSlug());
             }
         } else {
             $post = $this->posts->findById($reply->getEntityId());
             if ($post !== null) {
                 $entityTitle = $post->getTitle();
-                $entityUrl   = absolute_url('/' . ltrim((string) $post->getSlug(), '/'));
+                $entityUrl   = absolute_url($this->postPath($post));
             }
         }
 
@@ -85,6 +81,29 @@ final class CommentNotificationService
         } catch (\Throwable) {
             // Non-fatal
         }
+    }
+
+    private function postPath(Post $post): string
+    {
+        $type = $post->getContentType();
+
+        if ($type === 'page') {
+            return $this->prefix('routing_page_prefix', '') . '/' . $this->posts->buildPagePath($post);
+        }
+
+        $base = $type === 'post'
+            ? null
+            : $this->contentTypes->findBySlug(new Slug($type))?->getPublicBasePath();
+
+        return ($base ?? $this->prefix('routing_blog_prefix', '/blog')) . '/' . $post->getSlug();
+    }
+
+    /** A configured route prefix with a leading and without a trailing slash. */
+    private function prefix(string $key, string $default): string
+    {
+        $prefix = trim((string) $this->settings->get($key, $default), '/');
+
+        return $prefix === '' ? '' : '/' . $prefix;
     }
 
     private function buildCommentUrl(Comment $reply, string $entityUrl): string
