@@ -6,6 +6,49 @@ Versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.93.0] - 2026-12-27
+
+More feature fixes and security patches.
+
+### Added
+- enroll subscribers in manual automations from the admin panel
+
+### Fixed
+- resolve regressions in imports, payments, redirects, invoices and admin forms
+- close remaining deferred audit findings with regression tests
+- require password for 2FA disable, scope post slugs by language, align membership cancellation
+- correct checkout, payment, admin and infrastructure defects
+- save emptied menus and refuse coupons with invalid dates
+- link reply mails to the public address and limit edited comments
+- store purchase filters and week delays of automation steps
+- keep posts and media when a user is deleted
+- fire subscriber.created for every new subscriber
+- refund PayPal subscription payments from the admin panel
+- keep omitted post fields on API updates
+- correct content, shop, newsletter, cache and update handling
+- correct e-invoice totals and withdrawal deadlines
+- repair third-party comments and enforce comment rules
+- exclude expired content from sitemap, feeds and public pages
+
+### Security
+- harden login, SSO, API tokens, payments and role permissions
+- close deferred SSRF, mail header and pagination overflow defects
+- keep 2FA secrets out of the user list and stop privilege escalation
+- harden login, sessions, permissions and API access
+- verify amount, currency and order on every payment
+- patch Slim XML DoS advisory and refresh dependencies
+
+### Performance
+- load less JavaScript and CSS on front end and admin
+
+### Changed
+- rename 2FA setup session key constant flagged by the secret scan
+- update npm and composer dependencies
+
+### Documentation
+- update AGENTS.md to the current code
+- correct the agent skills against the current code
+
 ## [0.90.2] - 2026-12-19
 
 Minor improvements and bug fixes on compliance and upcoming e-invoices.

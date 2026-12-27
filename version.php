@@ -1,3 +1,3 @@
 <?php
 // Auto-updated by scripts/prepare-release.php during release builds
-return '0.90.2';
+return '0.93.0';
