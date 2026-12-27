@@ -69,6 +69,11 @@ final class SaveMenuUseCase
         $menu->setLocation($data['location'] ?? null);
         $this->menus->save($menu);
 
+        if ($items === [] && $id !== null) {
+            // Every item was removed in the editor.
+            $this->menus->replaceItems($id, []);
+        }
+
         // Replace menu items
         if (!empty($items)) {
             $menuItems      = [];

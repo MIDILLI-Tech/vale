@@ -53,6 +53,24 @@ final class CouponController
         return $prefix . $code;
     }
 
+    /**
+     * Empty means "no limit"; anything unreadable, including days that do not
+     * exist, must not silently turn into that.
+     */
+    private static function parseDate(mixed $value): ?\DateTimeImmutable
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+
+        $parsed = is_string($value) ? date_parse($value) : false;
+        if ($parsed === false || $parsed['error_count'] + $parsed['warning_count'] > 0 || $parsed['year'] === false) {
+            throw new \InvalidArgumentException('Invalid date.');
+        }
+
+        return new \DateTimeImmutable($value);
+    }
+
     public static function validateAmount(string $type, float $amount): ?string
     {
         if ($amount < 0) {
@@ -137,6 +155,14 @@ final class CouponController
             return $response->withHeader('Location', admin_url('/coupons'))->withStatus(302);
         }
 
+        try {
+            $startsAt  = self::parseDate($body['starts_at'] ?? null);
+            $expiresAt = self::parseDate($body['expires_at'] ?? null);
+        } catch (\InvalidArgumentException) {
+            $this->session->flash('error', $this->translator->get('Invalid date.'));
+            return $response->withHeader('Location', admin_url('/coupons'))->withStatus(302);
+        }
+
         $coupon = new Coupon(
             $code,
             $couponType,
@@ -145,12 +171,7 @@ final class CouponController
         $coupon->setMinOrder(!empty($body['min_order']) ? (float) str_replace(',', '.', $body['min_order']) : null);
         $coupon->setMaxUses(!empty($body['max_uses']) ? (int) $body['max_uses'] : null);
         $coupon->setMaxUsesPerEmail(!empty($body['max_uses_per_email']) ? (int) $body['max_uses_per_email'] : 0);
-        if (!empty($body['starts_at'])) {
-            try {
-                $coupon->setStartsAt(new \DateTimeImmutable($body['starts_at']));
-            } catch (\Throwable) {
-            }
-        }
+        $coupon->setStartsAt($startsAt);
         $coupon->setEnabled(!empty($body['enabled']));
         $coupon->setFreeShipping(!empty($body['free_shipping']));
         $coupon->setOnlyUsers(!empty($body['only_users']));
@@ -166,12 +187,7 @@ final class CouponController
         $coupon->setAllowedMembershipIds(self::parseIds($body['allowed_membership_ids'] ?? ''));
         $coupon->setBlockedMembershipIds(self::parseIds($body['blocked_membership_ids'] ?? ''));
         $coupon->setMembershipDuration($body['membership_duration'] ?? 'once');
-        if (!empty($body['expires_at'])) {
-            try {
-                $coupon->setExpiresAt(new \DateTimeImmutable($body['expires_at']));
-            } catch (\Throwable) {
-            }
-        }
+        $coupon->setExpiresAt($expiresAt);
 
         $this->coupons->save($coupon);
         $this->session->flash('success', $this->translator->get('Coupon created.'));
@@ -223,19 +239,20 @@ final class CouponController
             return $response->withHeader('Location', admin_url('/coupons'))->withStatus(302);
         }
 
+        try {
+            $startsAt  = self::parseDate($body['starts_at'] ?? null);
+            $expiresAt = self::parseDate($body['expires_at'] ?? null);
+        } catch (\InvalidArgumentException) {
+            $this->session->flash('error', $this->translator->get('Invalid date.'));
+            return $response->withHeader('Location', admin_url('/coupons'))->withStatus(302);
+        }
+
         $coupon->setAmount($couponAmount);
         $minOrder = !empty($body['min_order']) ? (float) str_replace(',', '.', (string) $body['min_order']) : null;
         $coupon->setMinOrder($minOrder);
         $coupon->setMaxUses(!empty($body['max_uses']) ? (int) $body['max_uses'] : null);
         $coupon->setMaxUsesPerEmail(!empty($body['max_uses_per_email']) ? (int) $body['max_uses_per_email'] : 0);
-        if (!empty($body['starts_at'])) {
-            try {
-                $coupon->setStartsAt(new \DateTimeImmutable($body['starts_at']));
-            } catch (\Throwable) {
-            }
-        } else {
-            $coupon->setStartsAt(null);
-        }
+        $coupon->setStartsAt($startsAt);
         $coupon->setEnabled(!empty($body['enabled']));
         $coupon->setFreeShipping(!empty($body['free_shipping']));
         $coupon->setOnlyUsers(!empty($body['only_users']));
@@ -251,14 +268,7 @@ final class CouponController
         $coupon->setAllowedMembershipIds(self::parseIds($body['allowed_membership_ids'] ?? ''));
         $coupon->setBlockedMembershipIds(self::parseIds($body['blocked_membership_ids'] ?? ''));
         $coupon->setMembershipDuration($body['membership_duration'] ?? 'once');
-        if (!empty($body['expires_at'])) {
-            try {
-                $coupon->setExpiresAt(new \DateTimeImmutable($body['expires_at']));
-            } catch (\Throwable) {
-            }
-        } else {
-            $coupon->setExpiresAt(null);
-        }
+        $coupon->setExpiresAt($expiresAt);
 
         $this->coupons->save($coupon);
         $this->session->flash('success', $this->translator->get('Coupon updated.'));

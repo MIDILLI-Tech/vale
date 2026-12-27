@@ -14,6 +14,7 @@ use ValeApp\Domain\Content\Repository\PostRepositoryInterface;
 use ValeApp\Domain\Menu\Entity\Menu;
 use ValeApp\Domain\Menu\Entity\MenuItem;
 use ValeApp\Domain\Menu\Repository\MenuRepositoryInterface;
+use ValeApp\Domain\Shared\Exception\DomainException;
 use ValeApp\Domain\Shared\Exception\ValidationException;
 use ValeApp\Domain\Shared\ValueObject\Pagination;
 use ValeApp\Domain\Shared\ValueObject\Slug;
@@ -161,6 +162,7 @@ final class MenuController
 
         $clone = new Menu($name, $slug);
         $clone->setLocation($original->getLocation());
+        $clone->setLanguage($original->getLanguage());
         $newId = $this->menus->save($clone);
 
         $items = $this->menus->findItemsByMenuId($original->getId());
@@ -293,18 +295,31 @@ final class MenuController
             default:
                 // Custom content type (CPT) — type is the slug
                 $filters['content_type'] = $type;
+                $basePath                = $this->contentTypeBasePath($type);
                 foreach ($this->posts->findAll(new Pagination(1, $limit, 'title', 'asc'), $filters) as $p) {
                     $title = trim((string) $p->getTitle());
                     if ($title === '') {
                         continue;
                     }
-                    $items[] = ['id' => $p->getId(), 'label' => $title, 'url' => site_url('/' . $type . '/') . $p->getSlug()];
+                    $items[] = ['id' => $p->getId(), 'label' => $title, 'url' => site_url($basePath . '/') . $p->getSlug()];
                 }
                 break;
         }
 
         $response->getBody()->write(json_encode($items, JSON_THROW_ON_ERROR));
         return $response->withHeader('Content-Type', 'application/json');
+    }
+
+    /** The public path includes the optional route prefix of the content type. */
+    private function contentTypeBasePath(string $type): string
+    {
+        try {
+            $contentType = $this->contentTypes->findBySlug(new Slug($type));
+        } catch (DomainException) {
+            $contentType = null;
+        }
+
+        return $contentType?->getPublicBasePath() ?? '/' . $type;
     }
 
     /**
