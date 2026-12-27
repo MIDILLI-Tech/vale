@@ -2272,6 +2272,7 @@ return [
             $c->get(PreUpdateChecker::class),
             $c->get(BackupService::class),
             $c->get(MaintenanceMode::class),
+            fetcher: $c->get(SafeRemoteFetcher::class),
         );
     }),
 

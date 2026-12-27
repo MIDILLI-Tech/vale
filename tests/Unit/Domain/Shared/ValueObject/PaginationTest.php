@@ -58,4 +58,38 @@ final class PaginationTest extends TestCase
         self::assertSame('desc', $pagination->sortDir);
         self::assertSame(0, $pagination->offset);
     }
+
+    public function testHugePageDoesNotOverflowOffset(): void
+    {
+        $pagination = new Pagination(page: PHP_INT_MAX, perPage: 20);
+
+        self::assertGreaterThanOrEqual(0, $pagination->offset);
+        self::assertLessThanOrEqual(PHP_INT_MAX, $pagination->offset);
+        self::assertSame(20, $pagination->perPage);
+        self::assertSame(0, $pagination->offset % 20);
+    }
+
+    public function testNonPositivePageAndPerPageAreClamped(): void
+    {
+        $pagination = new Pagination(page: 0, perPage: 0);
+
+        self::assertSame(1, $pagination->page);
+        self::assertSame(1, $pagination->perPage);
+        self::assertSame(0, $pagination->offset);
+        self::assertSame(15, $pagination->totalPages(15));
+
+        $negative = new Pagination(page: -5, perPage: -10);
+
+        self::assertSame(1, $negative->page);
+        self::assertSame(1, $negative->perPage);
+        self::assertSame(0, $negative->offset);
+    }
+
+    public function testTotalPagesDoesNotOverflowForLargeTotals(): void
+    {
+        $pagination = new Pagination(page: 1, perPage: 1);
+
+        self::assertSame(PHP_INT_MAX, $pagination->totalPages(PHP_INT_MAX));
+        self::assertSame(0, $pagination->totalPages(-5));
+    }
 }

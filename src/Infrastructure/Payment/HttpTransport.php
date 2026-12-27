@@ -22,6 +22,17 @@ final class HttpTransport
         ?string $body = null,
         int $timeout = 15,
     ): array {
+        $scheme = strtolower((string) parse_url($url, PHP_URL_SCHEME));
+        if (!in_array($scheme, ['http', 'https'], true)) {
+            return [
+                'ok'      => false,
+                'status'  => 0,
+                'body'    => '',
+                'headers' => '',
+                'error'   => 'Only http and https URLs are allowed.',
+            ];
+        }
+
         if (\function_exists('curl_init')) {
             $ch = \curl_init($url);
             if ($ch === false) {

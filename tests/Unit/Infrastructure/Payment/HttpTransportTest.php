@@ -34,4 +34,33 @@ final class HttpTransportTest extends TestCase
 
         $this->assertSame("\r\n", $result);
     }
+
+    public function testFileUrlIsRejectedWithoutReadingLocalFiles(): void
+    {
+        $path   = sys_get_temp_dir() . '/vl_http_transport_' . bin2hex(random_bytes(6)) . '.txt';
+        $secret = 'local-secret-' . bin2hex(random_bytes(8));
+        file_put_contents($path, $secret);
+
+        try {
+            $result = HttpTransport::request('GET', 'file://' . $path);
+        } finally {
+            @unlink($path);
+        }
+
+        $this->assertFalse($result['ok']);
+        $this->assertSame('', $result['body']);
+        $this->assertStringNotContainsString($secret, $result['body']);
+        $this->assertStringContainsString('Only http and https', $result['error']);
+    }
+
+    public function testNonHttpSchemesAreRejected(): void
+    {
+        foreach (['ftp://127.0.0.1/file', 'gopher://127.0.0.1/_x', 'data://text/plain,hello'] as $url) {
+            $result = HttpTransport::request('GET', $url);
+
+            $this->assertFalse($result['ok'], $url);
+            $this->assertSame('', $result['body'], $url);
+            $this->assertStringContainsString('Only http and https', $result['error'], $url);
+        }
+    }
 }

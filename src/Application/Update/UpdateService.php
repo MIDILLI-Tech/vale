@@ -7,6 +7,8 @@ namespace ValeApp\Application\Update;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use ValeApp\Domain\Shared\Repository\SettingsRepositoryInterface;
+use ValeApp\Infrastructure\Http\RemoteFetchException;
+use ValeApp\Infrastructure\Http\SafeRemoteFetcher;
 
 /**
  * UpdateService — checks for new Vale releases and applies them.
@@ -82,6 +84,7 @@ final class UpdateService
         private readonly ?BackupService $backupService = null,
         private readonly ?MaintenanceMode $maintenanceMode = null,
         private readonly LoggerInterface $logger = new NullLogger(),
+        private readonly ?SafeRemoteFetcher $fetcher = null,
     ) {
     }
 
@@ -260,22 +263,21 @@ final class UpdateService
 
         $dest = $dir . '/release-' . uniqid() . '.zip';
 
-        $ctx = stream_context_create([
-            'http' => [
-                'timeout'         => 120,
-                'follow_location' => 1,
-                'max_redirects'   => 3,
-                'user_agent'      => 'Vale/' . $this->getCurrentVersion(),
-            ],
-            'ssl'  => [
-                'verify_peer'      => true,
-                'verify_peer_name' => true,
-            ],
-        ]);
+        $fetcher = $this->fetcher ?? new SafeRemoteFetcher();
 
-        $in = @fopen($url, 'rb', false, $ctx);
-        if ($in === false) {
-            throw new \RuntimeException("Failed to open download URL: {$url}");
+        try {
+            $response = $fetcher->open($url, 'Vale/' . $this->getCurrentVersion(), 120);
+        } catch (RemoteFetchException $e) {
+            throw new \RuntimeException('Failed to open download URL: ' . $e->getMessage(), 0, $e);
+        }
+
+        $in = $response['stream'];
+
+        try {
+            $this->validateDownloadUrl($response['url']);
+        } catch (\RuntimeException $e) {
+            fclose($in);
+            throw $e;
         }
 
         $out = fopen($dest, 'wb');
@@ -284,12 +286,17 @@ final class UpdateService
             throw new \RuntimeException("Cannot write to: {$dest}");
         }
 
-        stream_copy_to_stream($in, $out);
+        $copied = stream_copy_to_stream($in, $out);
         fclose($in);
         fclose($out);
 
+        if ($copied === false) {
+            @unlink($dest);
+            throw new \RuntimeException('Failed to write the downloaded update package.');
+        }
+
         $actual = hash_file('sha256', $dest);
-        if (strtolower((string) $actual) !== strtolower($expectedSha256)) {
+        if (!is_string($actual) || !hash_equals(strtolower($expectedSha256), strtolower($actual))) {
             unlink($dest);
             throw new \RuntimeException(
                 "SHA-256 mismatch. Expected: {$expectedSha256}, got: {$actual}"

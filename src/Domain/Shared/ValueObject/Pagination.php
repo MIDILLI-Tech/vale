@@ -9,20 +9,34 @@ namespace ValeApp\Domain\Shared\ValueObject;
  */
 final readonly class Pagination
 {
+    public int $page;
+    public int $perPage;
     public int $offset;
 
     public function __construct(
-        public int $page = 1,
-        public int $perPage = 20,
+        int $page = 1,
+        int $perPage = 20,
         public ?string $sortBy = null,
         public string $sortDir = 'desc',
     ) {
-        $this->offset = ($this->page - 1) * $this->perPage;
+        $page    = max(1, $page);
+        $perPage = max(1, $perPage);
+
+        // (page - 1) * perPage must stay inside PHP_INT_MAX.
+        $maxPage = $perPage === 1 ? PHP_INT_MAX : intdiv(PHP_INT_MAX, $perPage) + 1;
+
+        $this->page    = min($page, $maxPage);
+        $this->perPage = $perPage;
+        $this->offset  = ($this->page - 1) * $perPage;
     }
 
     public function totalPages(int $totalItems): int
     {
-        return (int) ceil($totalItems / $this->perPage);
+        if ($totalItems <= 0) {
+            return 0;
+        }
+
+        return intdiv($totalItems - 1, $this->perPage) + 1;
     }
 
     /**

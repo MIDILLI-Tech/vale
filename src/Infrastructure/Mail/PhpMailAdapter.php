@@ -58,7 +58,7 @@ final class PhpMailAdapter implements MailInterface
             }
 
             if ($message->listUnsubscribeUrl !== null) {
-                $headers .= 'List-Unsubscribe: <' . $message->listUnsubscribeUrl . ">\r\n";
+                $headers .= 'List-Unsubscribe: <' . $this->stripLineBreaks($message->listUnsubscribeUrl) . ">\r\n";
                 $headers .= "List-Unsubscribe-Post: List-Unsubscribe=One-Click\r\n";
             }
 
@@ -71,8 +71,9 @@ final class PhpMailAdapter implements MailInterface
             }
 
             $subject = '=?UTF-8?B?' . base64_encode($message->subject) . '?=';
+            $to      = $this->stripLineBreaks($message->to);
 
-            $sent = mail($message->to, $subject, $body, $headers);
+            $sent = mail($to, $subject, $body, $headers);
 
             if (!$sent) {
                 throw new \RuntimeException('php mail() returned false — check server sendmail configuration.');
@@ -113,7 +114,10 @@ final class PhpMailAdapter implements MailInterface
 
         foreach ($message->attachments as $att) {
             $filename = str_replace(['"', "\r", "\n"], '', $att['name']);
-            $mime     = $att['mime'] !== '' ? $att['mime'] : 'application/octet-stream';
+            $mime     = trim($att['mime']);
+            if (preg_match('/^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*\/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*$/', $mime) !== 1) {
+                $mime = 'application/octet-stream';
+            }
             $body .= "--{$boundary}\r\n"
                 . "Content-Type: {$mime}\r\n"
                 . "Content-Transfer-Encoding: base64\r\n"

@@ -100,4 +100,21 @@ final class PhpMailMultipartTest extends TestCase
         $this->assertStringNotContainsString("Bcc: victim@example.com\"\r\nBcc:", $body);
         $this->assertStringContainsString('filename="evilBcc: victim@example.com"', $body);
     }
+
+    public function testAttachmentMimeCannotInjectHeaders(): void
+    {
+        $message = new MailMessage(
+            to: 'a@example.com',
+            subject: 's',
+            htmlBody: '<p>hi</p>',
+            attachments: [
+                ['name' => 'file.pdf', 'content' => 'data', 'mime' => "application/pdf\r\nBcc: victim@example.com"],
+            ],
+        );
+
+        [$body] = $this->buildBody($message);
+
+        $this->assertDoesNotMatchRegularExpression('/^Bcc:/mi', $body);
+        $this->assertStringContainsString('Content-Type: application/octet-stream', $body);
+    }
 }
