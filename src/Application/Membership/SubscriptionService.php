@@ -1397,6 +1397,46 @@ final class SubscriptionService
         return $row !== false ? $row : null;
     }
 
+    /**
+     * The account is going away: stop every agreement that could still charge
+     * the customer, not just the newest one. A gateway failure is logged and
+     * never blocks the deletion.
+     */
+    public function endForDeletedUser(int $userId): void
+    {
+        $rows = $this->db->fetchAllAssociative(
+            'SELECT * FROM ' . VL_DB_PREFIX . 'user_subscriptions'
+            . ' WHERE user_id = ? AND status IN (?, ?, ?, ?)',
+            [$userId, 'active', 'trialing', 'cancelling', 'past_due'],
+        );
+
+        foreach ($rows as $row) {
+            $gatewayId = (string) ($row['gateway_subscription_id'] ?? '');
+            $gateway   = (string) ($row['gateway'] ?? '');
+
+            if ($gatewayId !== '' && !str_starts_with($gatewayId, self::LIFETIME_PREFIX)) {
+                try {
+                    if ($gateway === 'stripe' && $this->stripe !== null) {
+                        // Stripe keeps retrying the open invoice of an overdue
+                        // subscription until the subscription itself is gone.
+                        $row['status'] === 'past_due'
+                            ? $this->stripe->cancelImmediately($gatewayId)
+                            : $this->stripe->cancelSubscription($gatewayId);
+                    } elseif ($gateway === 'paypal' && $this->paypal !== null) {
+                        $this->paypal->cancelBillingAgreement($gatewayId);
+                    }
+                } catch (\Throwable $e) {
+                    error_log('[Account] Subscription ' . $gatewayId . ' not cancelled on account deletion: ' . $e->getMessage());
+                }
+            }
+
+            $this->db->update(VL_DB_PREFIX . 'user_subscriptions', [
+                'status'     => 'cancelled',
+                'updated_at' => (new \DateTimeImmutable())->format('Y-m-d H:i:s'),
+            ], ['id' => (int) $row['id']]);
+        }
+    }
+
     public function terminateByUserId(int $userId): void
     {
         $rows = $this->db->fetchAllAssociative(

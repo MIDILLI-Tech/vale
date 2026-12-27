@@ -166,6 +166,172 @@ final class AccountSecurityTest extends TestCase
         self::assertSame(1, (int) $row['session_version']);
     }
 
+    public function testTheUserListNeverContainsSecondFactorSecrets(): void
+    {
+        $id    = $this->createUser('secret@example.com', 'admin');
+        $users = $this->app->getContainer()->get(\ValeApp\Domain\User\Repository\UserRepositoryInterface::class);
+        $user  = $users->findById($id);
+        self::assertNotNull($user);
+        $user->setTwoFactorSecret('TOTPSECRETVALUE');
+        $user->setTwoFactorEnabled(true);
+        $user->setTwoFactorRecoveryCodes(['recovery-one', 'recovery-two']);
+        $users->save($user);
+
+        $this->login($this->createUser('reader@example.com', 'editor'), 'editor', ['users.list']);
+        $response = $this->send('GET', '/admin/users');
+        $html     = (string) $response->getBody();
+
+        self::assertSame(200, $response->getStatusCode());
+        self::assertStringContainsString('secret@example.com', $html);
+        self::assertStringNotContainsString('TOTPSECRETVALUE', $html);
+        self::assertStringNotContainsString('recovery-one', $html);
+    }
+
+    public function testRegeneratedRecoveryCodesAreShownOnce(): void
+    {
+        $id = $this->createUser('codes@example.com', 'subscriber');
+        $this->login($this->createUser('root@example.com', 'super_admin'), 'super_admin');
+        $this->send('PUT', '/admin/users/' . $id, [
+            'name'                 => 'Codes',
+            'email'                => 'codes@example.com',
+            'regenerate_2fa_codes' => '1',
+        ]);
+        $codes = $_SESSION['two_factor_new_codes'] ?? [];
+
+        self::assertCount(8, $codes);
+        self::assertStringContainsString($codes[0], (string) $this->send('GET', '/admin/users')->getBody());
+        self::assertStringNotContainsString($codes[0], (string) $this->send('GET', '/admin/users')->getBody());
+    }
+
+    public function testAUserManagerCannotHandOutMorePermissionsThanTheirOwn(): void
+    {
+        $this->createRole('user-manager', ['users.list', 'users.create', 'users.edit']);
+        $this->createRole('role-manager', ['roles.manage']);
+        $target = $this->createUser('promoted@example.com', 'subscriber');
+        $this->login($this->createUser('manager@example.com', 'user-manager'), 'user-manager', ['users.list', 'users.create', 'users.edit']);
+
+        $new = ['name' => 'New', 'password' => 'Str0ng!pass', 'password_confirmation' => 'Str0ng!pass'];
+        $this->send('POST', '/admin/users', $new + ['email' => 'strong@example.com', 'role' => 'role-manager']);
+        $this->send('POST', '/admin/users', $new + ['email' => 'weak@example.com', 'role' => 'subscriber']);
+        $edit = ['name' => 'Promoted', 'email' => 'promoted@example.com', 'is_active' => '1'];
+        $this->send('PUT', '/admin/users/' . $target, $edit + ['role' => 'role-manager']);
+
+        self::assertFalse($this->db->fetchOne('SELECT id FROM ' . VL_DB_PREFIX . 'users WHERE email = ?', ['strong@example.com']));
+        self::assertNotFalse($this->db->fetchOne('SELECT id FROM ' . VL_DB_PREFIX . 'users WHERE email = ?', ['weak@example.com']));
+        self::assertSame('subscriber', $this->roleOf($target));
+
+        $this->send('PUT', '/admin/users/' . $target, $edit + ['role' => 'user-manager']);
+        self::assertSame('user-manager', $this->roleOf($target));
+    }
+
+    public function testAUserManagerCannotTakeOverAStrongerAccount(): void
+    {
+        $this->createRole('helpdesk', ['users.list', 'users.edit']);
+        $victim = $this->createUser('strong-editor@example.com', 'editor');
+        $this->login($this->createUser('desk@example.com', 'helpdesk'), 'helpdesk', ['users.list', 'users.edit']);
+        $body = ['name' => 'Renamed', 'email' => 'strong-editor@example.com', 'is_active' => '1', 'role' => 'editor'];
+
+        $this->send('PUT', '/admin/users/' . $victim, $body + ['password' => 'Attack3r!pass']);
+        $this->send('PUT', '/admin/users/' . $victim, ['email' => 'attacker@example.com'] + $body);
+        $row = $this->db->fetchAssociative('SELECT * FROM ' . VL_DB_PREFIX . 'users WHERE id = ?', [$victim]);
+        self::assertIsArray($row);
+        self::assertFalse(password_verify('Attack3r!pass', (string) $row['password']));
+        self::assertSame('strong-editor@example.com', $row['email']);
+        self::assertSame('Test', $row['name']);
+
+        // Changes that give no access to the account stay possible.
+        $this->send('PUT', '/admin/users/' . $victim, $body);
+        self::assertSame('Renamed', $this->db->fetchOne('SELECT name FROM ' . VL_DB_PREFIX . 'users WHERE id = ?', [$victim]));
+    }
+
+    public function testRoleManagersCanOnlyGrantPermissionsTheyHold(): void
+    {
+        $roleId = $this->createRole('limited', ['posts.list']);
+        $plugin = $this->permissionId('system.plugins');
+        $list   = $this->permissionId('posts.list');
+        $manage = $this->permissionId('roles.manage');
+        $actor  = $this->createUser('roles@example.com', 'editor');
+
+        $this->login($actor, 'editor', ['roles.manage']);
+        $this->send('PUT', '/admin/roles/' . $roleId, ['name' => 'limited', 'permission_ids' => [$list, $plugin]]);
+        self::assertSame(['posts.list'], $this->permissionsOf($roleId));
+        $this->send('POST', '/admin/roles', ['name' => 'Backdoor', 'permission_ids' => [$plugin]]);
+        self::assertFalse($this->db->fetchOne('SELECT id FROM ' . VL_DB_PREFIX . "roles WHERE slug = 'backdoor'"));
+
+        // Existing permissions may stay, own ones may be added.
+        $this->send('PUT', '/admin/roles/' . $roleId, ['name' => 'limited', 'permission_ids' => [$list, $manage]]);
+        self::assertSame(['posts.list', 'roles.manage'], $this->permissionsOf($roleId));
+
+        $this->login($actor, 'super_admin');
+        $this->send('PUT', '/admin/roles/' . $roleId, ['name' => 'limited', 'permission_ids' => [$plugin]]);
+        self::assertSame(['system.plugins'], $this->permissionsOf($roleId));
+    }
+
+    public function testDeletingAnAccountEndsNewsletterSignUpsMadeWithItsAddress(): void
+    {
+        $own        = $this->createUser('Reader1@example.com', 'subscriber');
+        $anonymized = $this->createUser('reader2@example.com', 'subscriber');
+        foreach (['reader1@example.com', 'reader2@example.com', 'other@example.com'] as $i => $email) {
+            $this->db->insert(VL_DB_PREFIX . 'newsletter_subscribers', [
+                'email'  => $email,
+                'status' => 'active',
+                'token'  => 'deletion-token-' . $i,
+            ]);
+        }
+
+        $this->login($own, 'subscriber');
+        $this->send('POST', '/account/delete', ['confirm' => 'DELETE']);
+        $this->login($this->createUser('root2@example.com', 'super_admin'), 'super_admin');
+        $this->send('POST', '/admin/users/' . $anonymized . '/anonymize');
+
+        $status = $this->db->fetchAllKeyValue('SELECT email, status FROM ' . VL_DB_PREFIX . "newsletter_subscribers WHERE token LIKE 'deletion-token-%'");
+        self::assertSame('unsubscribed', $status['reader1@example.com']);
+        self::assertSame('unsubscribed', $status['reader2@example.com']);
+        self::assertSame('active', $status['other@example.com']);
+    }
+
+    /** @param string[] $permissions */
+    private function createRole(string $slug, array $permissions): int
+    {
+        $this->db->insert(VL_DB_PREFIX . 'roles', ['slug' => $slug, 'name' => $slug]);
+        $roleId = (int) $this->db->lastInsertId();
+        foreach ($permissions as $permission) {
+            $this->db->insert(VL_DB_PREFIX . 'role_permissions', [
+                'role_id'       => $roleId,
+                'permission_id' => $this->permissionId($permission),
+            ]);
+        }
+
+        return $roleId;
+    }
+
+    private function permissionId(string $slug): int
+    {
+        $id = $this->db->fetchOne('SELECT id FROM ' . VL_DB_PREFIX . 'permissions WHERE slug = ?', [$slug]);
+        self::assertNotFalse($id, 'Seeded permission missing: ' . $slug);
+
+        return (int) $id;
+    }
+
+    /** @return string[] */
+    private function permissionsOf(int $roleId): array
+    {
+        return $this->db->fetchFirstColumn(
+            'SELECT p.slug FROM ' . VL_DB_PREFIX . 'permissions p INNER JOIN ' . VL_DB_PREFIX
+            . 'role_permissions rp ON rp.permission_id = p.id WHERE rp.role_id = ? ORDER BY p.slug',
+            [$roleId],
+        );
+    }
+
+    private function roleOf(int $userId): string
+    {
+        return (string) $this->db->fetchOne(
+            'SELECT r.slug FROM ' . VL_DB_PREFIX . 'roles r INNER JOIN ' . VL_DB_PREFIX
+            . 'user_roles ur ON ur.role_id = r.id WHERE ur.user_id = ?',
+            [$userId],
+        );
+    }
+
     /** @param array<string, mixed> $extra */
     private function createUser(string $email, string $role, array $extra = []): int
     {

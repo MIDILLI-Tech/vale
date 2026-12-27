@@ -29,12 +29,12 @@
     editIsActive: true,
     editTwoFactorEnabled: false,
     editTwoFactorSecret: false,
-    editTwoFactorRecoveryCodes: [],
+    editTwoFactorCodeCount: 0,
 
     openAdd() {
         this.addOpen = true;
     },
-    openEdit(id, name, email, role, locale, isActive, twoFactorEnabled, twoFactorSecret, recoveryCodes, avatarUrl) {
+    openEdit(id, name, email, role, locale, isActive, twoFactorEnabled, hasTwoFactorSecret, recoveryCodeCount, avatarUrl) {
         this.editId = id;
         this.editName = name;
         this.editEmail = email;
@@ -43,8 +43,8 @@
         this.editLocale = locale;
         this.editIsActive = isActive;
         this.editTwoFactorEnabled = twoFactorEnabled;
-        this.editTwoFactorSecret = !!twoFactorSecret;
-        this.editTwoFactorRecoveryCodes = recoveryCodes || [];
+        this.editTwoFactorSecret = hasTwoFactorSecret;
+        this.editTwoFactorCodeCount = recoveryCodeCount;
         this.editOpen = true;
         // notify rolePicker inside the edit modal
         window.dispatchEvent(new CustomEvent('$refreshRole'));
@@ -107,7 +107,7 @@
                         {% else %}
                         <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gray-100 text-xs font-bold text-gray-500 dark:bg-gray-800 dark:text-gray-300">{{ u.name|slice(0, 1)|upper }}</span>
                         {% endif %}
-                        <button type="button" @click="openEdit({{ u.id }}, '{{ u.name|e('js') }}', '{{ u.email|e('js') }}', '{{ (u.roles[0] ?? 'subscriber')|e('js') }}', '{{ u.locale|e('js') }}', {{ u.isActive ? 'true' : 'false' }}, {{ u.twoFactorEnabled ? 'true' : 'false' }}, '{{ u.twoFactorSecret|e('js') }}', {{ u.twoFactorRecoveryCodes|json_encode|e('html_attr') }}, '{{ (u_avatar ?? '')|e('js') }}')"
+                        <button type="button" @click="openEdit({{ u.id }}, '{{ u.name|e('js') }}', '{{ u.email|e('js') }}', '{{ (u.roles[0] ?? 'subscriber')|e('js') }}', '{{ u.locale|e('js') }}', {{ u.isActive ? 'true' : 'false' }}, {{ u.twoFactorEnabled ? 'true' : 'false' }}, {{ u.twoFactorSecret ? 'true' : 'false' }}, {{ u.twoFactorRecoveryCodes|length }}, '{{ (u_avatar ?? '')|e('js') }}')"
                                 class="text-gray-900 dark:text-gray-100 hover:underline text-left font-medium">{{ u.name }}</button>
                     </div>
                 </td>
@@ -127,7 +127,7 @@
                 </td>
                 <td class="whitespace-nowrap px-6 py-4 text-right text-sm font-medium">
                     <div class="inline-flex items-center justify-end gap-1.5">
-                        <button type="button" @click="openEdit({{ u.id }}, '{{ u.name|e('js') }}', '{{ u.email|e('js') }}', '{{ (u.roles[0] ?? 'subscriber')|e('js') }}', '{{ u.locale|e('js') }}', {{ u.isActive ? 'true' : 'false' }}, {{ u.twoFactorEnabled ? 'true' : 'false' }}, '{{ u.twoFactorSecret|e('js') }}', {{ u.twoFactorRecoveryCodes|json_encode|e('html_attr') }}, '{{ (avatar_url(u.avatar) ?? '')|e('js') }}')"
+                        <button type="button" @click="openEdit({{ u.id }}, '{{ u.name|e('js') }}', '{{ u.email|e('js') }}', '{{ (u.roles[0] ?? 'subscriber')|e('js') }}', '{{ u.locale|e('js') }}', {{ u.isActive ? 'true' : 'false' }}, {{ u.twoFactorEnabled ? 'true' : 'false' }}, {{ u.twoFactorSecret ? 'true' : 'false' }}, {{ u.twoFactorRecoveryCodes|length }}, '{{ (avatar_url(u.avatar) ?? '')|e('js') }}')"
                                 title="{{ __('Edit') }}" aria-label="{{ __('Edit') }}"
                                 class="{{ actions.classes() }}">{{ icons.icon('pencil') }}</button>
                         <form method="POST" action="{{ url('/admin/users/' ~ u.id ~ '/anonymize') }}" class="inline-flex"
@@ -365,20 +365,15 @@
                         </button>
                     </div>
 
-                    <template x-if="editTwoFactorRecoveryCodes.length > 0">
+                    <template x-if="editTwoFactorCodeCount > 0">
                         <div class="border-t border-yellow-300 pt-2">
-                            <div class="flex items-center justify-between mb-1">
-                                <p class="text-[10px] font-semibold text-yellow-800">{{ __('Recovery Codes') }}</p>
+                            <div class="flex items-center justify-between">
+                                <p class="text-[10px] font-semibold text-yellow-800">{{ __('Recovery Codes') }} (<span x-text="editTwoFactorCodeCount"></span>)</p>
                                 <button type="submit" name="regenerate_2fa_codes" value="1"
                                         onclick="return confirm('{{ __('Regenerate recovery codes for this user? Old codes will stop working.')|e('js') }}')"
                                         class="text-[10px] font-medium text-yellow-800 hover:text-yellow-900 underline">
                                     {{ __('Regenerate') }}
                                 </button>
-                            </div>
-                            <div class="grid grid-cols-2 gap-x-2 gap-y-0.5 font-mono text-[10px] text-yellow-800">
-                                <template x-for="code in editTwoFactorRecoveryCodes">
-                                    <div x-text="code"></div>
-                                </template>
                             </div>
                         </div>
                     </template>

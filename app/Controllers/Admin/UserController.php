@@ -12,6 +12,7 @@ use ValeApp\Application\Auth\PasswordPolicy;
 use ValeApp\Application\Auth\RegisterUseCase;
 use ValeApp\Application\Auth\TwoFactorService;
 use ValeApp\Application\Mail\MailService;
+use ValeApp\Application\Membership\SubscriptionService;
 use ValeApp\Application\Webhook\OutboundWebhookService;
 use ValeApp\Domain\Shared\Event\EventDispatcherInterface;
 use ValeApp\Domain\Shared\Exception\ValidationException;
@@ -23,8 +24,6 @@ use ValeApp\Infrastructure\Auth\PasswordHasher;
 use ValeApp\Infrastructure\Cache\AdminSearchCache;
 use ValeApp\Infrastructure\Cache\PageCache;
 use ValeApp\Infrastructure\Media\AvatarStorage;
-use ValeApp\Infrastructure\Payment\PayPalGateway;
-use ValeApp\Infrastructure\Payment\StripeGateway;
 use ValeApp\Infrastructure\Persistence\DbalSettingsRepository;
 use ValeApp\Infrastructure\Persistence\UserContentTransfer;
 use ValeApp\Infrastructure\Session\SessionManager;
@@ -51,8 +50,7 @@ final class UserController
         private readonly AdminSearchCache $searchCache,
         private readonly AvatarStorage $avatars,
         private readonly PageCache $pageCache,
-        private readonly ?StripeGateway $stripeGateway = null,
-        private readonly ?PayPalGateway $paypalGateway = null,
+        private readonly SubscriptionService $subscriptions,
     ) {
     }
 
@@ -222,6 +220,15 @@ final class UserController
         $body   = (array) $request->getParsedBody();
         $errors = [];
 
+        $requestedRole = $body['role'] ?? null;
+        if (
+            is_string($requestedRole)
+            && !$user->hasRole($requestedRole)
+            && !$this->mayAssignRole($requestedRole, (string) $currentRole)
+        ) {
+            return $this->denyPrivileged($response);
+        }
+
         $name = is_string($body['name'] ?? null) ? trim($body['name']) : '';
         if ($name === '') {
             $errors['name'] = [$this->translator->get('Name is required.')];
@@ -238,6 +245,17 @@ final class UserController
         }
 
         $newPassword = is_string($body['password'] ?? null) ? $body['password'] : '';
+
+        // Whoever controls the password, the address or the second factor
+        // controls the account and every permission it holds.
+        $changesLogin = $newPassword                          !== ''
+            || strcasecmp($email, (string) $user->getEmail()) !== 0
+            || !empty($body['disable_2fa'])
+            || !empty($body['regenerate_2fa_codes']);
+        if ($changesLogin && !$this->mayControlAccount($user, (string) $currentRole)) {
+            return $this->denyPrivileged($response);
+        }
+
         $violation   = $newPassword !== '' ? PasswordPolicy::violation($newPassword) : null;
         if ($violation !== null) {
             $errors['password'] = [$violation];
@@ -278,6 +296,7 @@ final class UserController
             $user->incrementSessionVersion();
             $this->users->save($user);
             $this->searchCache->bump('user_search');
+            $this->session->set('two_factor_new_codes', $codes);
             $this->session->set('flash_success', $this->translator->get('Recovery codes regenerated for this user.'));
             return $response
                 ->withHeader('Location', admin_url('/users'))
@@ -533,14 +552,50 @@ final class UserController
         return $response->withHeader('Location', admin_url('/users'))->withStatus(302);
     }
 
-    /** super_admin is reserved for super admins, admin for admins and super admins. */
+    /**
+     * super_admin is reserved for super admins, admin for admins and super admins.
+     * Any other role may only be handed out by someone who holds its permissions.
+     */
     private function mayAssignRole(string $role, string $currentRole): bool
     {
         return match ($role) {
             'super_admin' => $currentRole === 'super_admin',
             'admin'       => in_array($currentRole, ['super_admin', 'admin'], true),
-            default       => true,
+            default       => in_array($currentRole, ['super_admin', $role], true) || $this->holdsPermissionsOf($role),
         };
+    }
+
+    private function holdsPermissionsOf(string $role): bool
+    {
+        $held = (array) $this->session->get('user_permissions', []);
+
+        return array_diff($this->rolePermissions($role), $held) === [];
+    }
+
+    private function mayControlAccount(User $user, string $currentRole): bool
+    {
+        foreach ($user->getRoles() as $role) {
+            if (!$this->mayAssignRole($role, $currentRole)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /** @return string[] */
+    private function rolePermissions(string $role): array
+    {
+        $prefix = VL_DB_PREFIX;
+
+        return $this->db->fetchFirstColumn(
+            "SELECT p.slug
+             FROM {$prefix}permissions p
+             INNER JOIN {$prefix}role_permissions rp ON rp.permission_id = p.id
+             INNER JOIN {$prefix}roles r ON r.id = rp.role_id
+             WHERE r.slug = ?",
+            [$role],
+        );
     }
 
     private function denyPrivileged(Response $response): Response
@@ -555,7 +610,7 @@ final class UserController
     {
         $userId = (int) $user->getId();
 
-        $this->cancelGatewaySubscription($userId);
+        $this->subscriptions->endForDeletedUser($userId);
 
         $this->db->transactional(function () use ($userId): void {
             (new UserContentTransfer($this->db))->transfer($userId, (int) $this->session->get('user_id'));
@@ -581,11 +636,12 @@ final class UserController
 
     private function anonymizeUser(int $userId): void
     {
-        $avatar = $this->db->fetchOne(
-            'SELECT avatar FROM ' . VL_DB_PREFIX . 'users WHERE id = ?',
+        $row = $this->db->fetchAssociative(
+            'SELECT avatar, email FROM ' . VL_DB_PREFIX . 'users WHERE id = ?',
             [$userId],
-        );
-        $this->avatars->delete($avatar === false ? null : (string) $avatar);
+        ) ?: [];
+        $email = (string) ($row['email'] ?? '');
+        $this->avatars->delete(isset($row['avatar']) ? (string) $row['avatar'] : null);
 
         // Anonymize user — keep email
         $this->db->update(VL_DB_PREFIX . 'users', [
@@ -624,45 +680,18 @@ final class UserController
             'user_id'      => null,
         ], ['user_id' => $userId]);
 
-        $this->cancelGatewaySubscription($userId);
+        $this->subscriptions->endForDeletedUser($userId);
 
         // Unsubscribe from newsletter
-        $this->db->update(VL_DB_PREFIX . 'newsletter_subscribers', [
-            'status' => 'unsubscribed',
-        ], ['user_id' => $userId]);
+        $this->db->executeStatement(
+            'UPDATE ' . VL_DB_PREFIX . 'newsletter_subscribers SET status = ? WHERE user_id = ? OR LOWER(email) = ?',
+            ['unsubscribed', $userId, strtolower($email)],
+        );
 
         // Detach user from orders
         $this->db->update(VL_DB_PREFIX . 'orders', [
             'user_id' => null,
         ], ['user_id' => $userId]);
-    }
-
-    /** Without this the gateway keeps charging a customer who no longer has an account. */
-    private function cancelGatewaySubscription(int $userId): void
-    {
-        $sub = $this->db->fetchAssociative(
-            'SELECT * FROM ' . VL_DB_PREFIX . 'user_subscriptions' . ' WHERE user_id = ? AND status IN (?, ?, ?) ORDER BY id DESC LIMIT 1',
-            [$userId, 'active', 'trialing', 'cancelling'],
-        );
-        if ($sub !== false) {
-            $gateway      = (string) ($sub['gateway'] ?? '');
-            $gatewaySubId = (string) ($sub['gateway_subscription_id'] ?? '');
-            if ($gatewaySubId !== '') {
-                try {
-                    if ($gateway === 'stripe' && $this->stripeGateway !== null) {
-                        $this->stripeGateway->cancelSubscription($gatewaySubId);
-                    } elseif ($gateway === 'paypal' && $this->paypalGateway !== null) {
-                        $this->paypalGateway->cancelBillingAgreement($gatewaySubId);
-                    }
-                } catch (\Throwable $e) {
-                    error_log('[User] Failed to cancel subscription at gateway: ' . $e->getMessage());
-                }
-            }
-            $this->db->update(VL_DB_PREFIX . 'user_subscriptions', [
-                'status'     => 'cancelled',
-                'updated_at' => (new \DateTimeImmutable())->format('Y-m-d H:i:s'),
-            ], ['user_id' => $userId]);
-        }
     }
 
     /** @return array<array{id: int, slug: string, name: string}> */

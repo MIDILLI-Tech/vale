@@ -1964,9 +1964,7 @@ return [
     // are bound classes: OrderLog/Order/Product repositories, MailService,
     // Translator, ShippingCarrierCatalog, OrderShippingEstimator).
 
-    UserController::class => autowire()
-        ->constructorParameter('stripeGateway', get(StripeGateway::class))
-        ->constructorParameter('paypalGateway', get(PayPalGateway::class)),
+    UserController::class      => autowire(),
     FormFrontController::class => autowire()
         ->constructorParameter('automationService', get(AutomationService::class)),
     // PaymentController needs the Stripe gateway (live method list) and the

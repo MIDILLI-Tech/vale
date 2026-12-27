@@ -1086,34 +1086,16 @@ final class AccountController
         $this->avatars->delete($user->getAvatar());
         $this->pageCache->flush();
 
-        // Cancel any active subscriptions
-        $sub = $this->subscriptionService->findActiveByUserId($userId);
-        if ($sub !== null) {
-            $gateway      = $sub['gateway']                 ?? '';
-            $gatewaySubId = $sub['gateway_subscription_id'] ?? '';
-            if ($gateway === 'stripe' && $gatewaySubId !== '' && $this->stripe !== null) {
-                try {
-                    $this->stripe->cancelSubscription($gatewaySubId);
-                } catch (\Throwable $e) {
-                    error_log('[Account] Stripe subscription ' . $gatewaySubId . ' not cancelled on account deletion: ' . $e->getMessage());
-                }
-            } elseif ($gateway === 'paypal' && $gatewaySubId !== '' && $this->paypal !== null) {
-                try {
-                    $this->paypal->cancelBillingAgreement($gatewaySubId);
-                } catch (\Throwable $e) {
-                    error_log('[Account] PayPal agreement ' . $gatewaySubId . ' not cancelled on account deletion: ' . $e->getMessage());
-                }
-            }
-            $this->db->update(VL_DB_PREFIX . 'user_subscriptions', [
-                'status'     => 'cancelled',
-                'updated_at' => (new \DateTimeImmutable())->format('Y-m-d H:i:s'),
-            ], ['user_id' => $userId]);
-        }
+        $this->subscriptionService->endForDeletedUser($userId);
 
         // Unsubscribe from newsletter
         if ($this->subscribers !== null) {
-            $subscriber = $this->subscribers->findByUserId($userId);
-            if ($subscriber !== null) {
+            // A sign-up made before the account existed carries only the address.
+            $subscriptions = [
+                $this->subscribers->findByUserId($userId),
+                $this->subscribers->findByEmail((string) $user->getEmail()),
+            ];
+            foreach (array_filter($subscriptions) as $subscriber) {
                 $subscriber->setStatus('unsubscribed');
                 $subscriber->setTags([]);
                 $this->subscribers->save($subscriber);

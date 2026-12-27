@@ -145,6 +145,49 @@ final class SubscriptionGatewayFailureTest extends TestCase
         );
     }
 
+    public function testADeletedAccountStopsEverySubscriptionThatStillCharges(): void
+    {
+        $ids  = ['active' => 'sub_del_active', 'past_due' => 'sub_del_overdue', 'expired' => 'sub_del_expired'];
+        $plan = (int) self::$db->fetchOne('SELECT id FROM ' . VL_DB_PREFIX . 'membership_plans ORDER BY id LIMIT 1');
+        foreach ($ids as $status => $gatewayId) {
+            self::$db->insert(VL_DB_PREFIX . 'user_subscriptions', [
+                'user_id'                 => $this->userId(),
+                'plan_id'                 => $plan,
+                'status'                  => $status,
+                'gateway'                 => 'stripe',
+                'gateway_subscription_id' => $gatewayId,
+            ]);
+        }
+
+        $calls  = [];
+        $stripe = new StripeGateway('sk_test', '', [], function (string $method, string $url) use (&$calls): array {
+            $calls[] = $method . ' ' . basename((string) parse_url($url, PHP_URL_PATH));
+
+            return ['ok' => true, 'status' => 200, 'body' => '{}', 'headers' => '', 'error' => ''];
+        });
+        $container = $this->app->getContainer();
+        $service   = new SubscriptionService(
+            self::$db,
+            $container->get(SubscriberRepositoryInterface::class),
+            $container->get(PlanRepositoryInterface::class),
+            $stripe,
+        );
+
+        try {
+            $service->endForDeletedUser($this->userId());
+
+            sort($calls);
+            self::assertSame(['DELETE sub_del_overdue', 'POST sub_del_active', 'POST ' . self::GATEWAY_ID], $calls);
+            self::assertSame('cancelled', $this->subscriptionStatus());
+            $status = self::$db->fetchAllKeyValue('SELECT gateway_subscription_id, status FROM ' . VL_DB_PREFIX . "user_subscriptions WHERE gateway_subscription_id LIKE 'sub_del_%'");
+            self::assertSame('cancelled', $status['sub_del_active']);
+            self::assertSame('cancelled', $status['sub_del_overdue']);
+            self::assertSame('expired', $status['sub_del_expired']);
+        } finally {
+            self::$db->executeStatement('DELETE FROM ' . VL_DB_PREFIX . "user_subscriptions WHERE gateway_subscription_id LIKE 'sub_del_%'");
+        }
+    }
+
     public function testAFailedPayPalTerminationStaysCancelling(): void
     {
         self::$db->update(

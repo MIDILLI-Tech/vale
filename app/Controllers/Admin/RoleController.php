@@ -73,12 +73,17 @@ final class RoleController
             ]);
         }
 
+        $permissionIds = array_map('intval', (array) ($body['permission_ids'] ?? []));
+        if (!$this->mayGrant($permissionIds, $request)) {
+            return $this->denyGrant($response, admin_url('/roles'));
+        }
+
         $slug = $this->uniqueSlug((string) $body['name']);
         $role = new Role($slug, trim($body['name']));
         $role->setDescription(!empty($body['description']) ? trim($body['description']) : null);
 
         $this->roles->save($role);
-        $this->roles->syncPermissions((int) $role->getId(), array_map('intval', (array) ($body['permission_ids'] ?? [])));
+        $this->roles->syncPermissions((int) $role->getId(), $permissionIds);
 
         $this->session->set('flash_success', $this->translator->get('Role created.'));
         return $response->withHeader('Location', admin_url('/roles'))->withStatus(302);
@@ -122,6 +127,10 @@ final class RoleController
         }
 
         $previousPermissionIds = $role->getPermissionIds();
+        $permissionIds         = array_map('intval', (array) ($body['permission_ids'] ?? []));
+        if (!$this->mayGrant(array_diff($permissionIds, $previousPermissionIds), $request)) {
+            return $this->denyGrant($response, admin_url('/roles/' . $role->getId() . '/edit'));
+        }
 
         if (!$role->isSystem()) {
             $role->setSlug($this->uniqueSlug((string) $body['name'], (int) $role->getId()));
@@ -130,7 +139,6 @@ final class RoleController
         $role->setDescription(!empty($body['description']) ? trim($body['description']) : null);
 
         $this->roles->save($role);
-        $permissionIds = array_map('intval', (array) ($body['permission_ids'] ?? []));
         $this->roles->syncPermissions((int) $role->getId(), $permissionIds);
 
         // Force re-login for affected users when permissions changed
@@ -161,6 +169,38 @@ final class RoleController
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────
+
+    /**
+     * roles.manage alone must not be a way to every other permission: only
+     * permissions the acting user holds can be added to a role.
+     *
+     * @param int[] $permissionIds
+     */
+    private function mayGrant(array $permissionIds, Request $request): bool
+    {
+        if ($permissionIds === [] || $request->getAttribute('user_role') === 'super_admin') {
+            return true;
+        }
+
+        $held = (array) $this->session->get('user_permissions', []);
+        foreach ($this->roles->findAllPermissions() as $permission) {
+            if (
+                in_array((int) $permission->getId(), $permissionIds, true)
+                && !in_array($permission->getSlug(), $held, true)
+            ) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private function denyGrant(Response $response, string $location): Response
+    {
+        $this->session->set('flash_error', $this->translator->get('You can only grant permissions that you have yourself.'));
+
+        return $response->withHeader('Location', $location)->withStatus(302);
+    }
 
     /** @return array<string, string> slug => label */
     private function groupLabels(): array
