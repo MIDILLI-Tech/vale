@@ -718,20 +718,15 @@ final class MembershipCheckoutController
         $user = $this->fetchUser((int) $userId);
 
         try {
-            $gateway      = $sub['gateway']                 ?? '';
-            $gatewaySubId = $sub['gateway_subscription_id'] ?? '';
+            $gateway      = (string) ($sub['gateway'] ?? '');
+            $gatewaySubId = (string) ($sub['gateway_subscription_id'] ?? '');
+            $isLifetime   = str_starts_with($gatewaySubId, SubscriptionService::LIFETIME_PREFIX);
 
-            if ($gatewaySubId !== '' && str_starts_with($gatewaySubId, SubscriptionService::LIFETIME_PREFIX)) {
-                if (!$this->subscriptionService->cancelByGatewayId($gatewaySubId)) {
-                    throw new \RuntimeException('Subscription not found.');
+            if ($gatewaySubId !== '') {
+                if (!$this->subscriptionService->cancelByGatewayId($gatewaySubId, true)) {
+                    throw new \RuntimeException(__('Subscription could not be found.'));
                 }
             } else {
-                if ($gateway === 'stripe' && $gatewaySubId !== '') {
-                    $this->stripe->cancelSubscription($gatewaySubId);
-                } elseif ($gateway === 'paypal' && $gatewaySubId !== '') {
-                    $this->paypal->cancelBillingAgreement($gatewaySubId);
-                }
-
                 $this->subscriptionService->cancelSubscription($gatewaySubId);
             }
 
@@ -751,10 +746,22 @@ final class MembershipCheckoutController
                 );
             }
 
-            $expiresAt = !empty($sub['expires_at']) ? (new \DateTimeImmutable($sub['expires_at']))->format('Y-m-d') : null;
-            $this->sendSubscriptionMail('cancelled', (int) $userId, $this->plans->findById((int) $sub['plan_id'])?->getName() ?? 'Membership', $expiresAt);
+            $planName = trim((string) ($sub['plan_name'] ?? ''));
+            if ($planName === '') {
+                $planName = $this->plans->findById((int) ($sub['plan_id'] ?? 0))?->getName() ?? '';
+            }
+            if ($planName === '') {
+                $planName = 'Membership';
+            }
 
-            $this->session->flash('success', __('Subscription will be cancelled at the end of the billing period.'));
+            $expiresAt = !empty($sub['expires_at']) ? (new \DateTimeImmutable($sub['expires_at']))->format('Y-m-d') : null;
+            $this->sendSubscriptionMail('cancelled', (int) $userId, $planName, $expiresAt);
+
+            if ($gateway === 'paypal' || $isLifetime) {
+                $this->session->flash('success', __('Your subscription has been cancelled.'));
+            } else {
+                $this->session->flash('success', __('Subscription will be cancelled at the end of the billing period.'));
+            }
         } catch (\Throwable $e) {
             $this->session->flash('error', $this->providerError('Cancellation', $e));
         }

@@ -129,6 +129,30 @@ final class DbalPostRepositorySearchTest extends TestCase
         self::$db->insert(VL_DB_PREFIX . 'post_tags', ['post_id' => $postId, 'tag_id' => $tagId]);
     }
 
+    private function makeLocalizedPost(string $title, string $slug, string $language): Post
+    {
+        $post = new Post($title, new Slug($slug), 1);
+        $post->setContentType('post');
+        $post->setStatus('draft');
+        $post->setLanguage($language);
+        return $this->repo()->save($post);
+    }
+
+    public function testSlugExistsIsScopedToLanguage(): void
+    {
+        $english = $this->makeLocalizedPost('English Post', 'shared-slug', 'en');
+        $this->makeLocalizedPost('Turkish Post', 'shared-slug', 'tr');
+
+        $repo = $this->repo();
+
+        self::assertTrue($repo->slugExists('shared-slug', 'post', null, 'en'));
+        self::assertTrue($repo->slugExists('shared-slug', 'post', null, 'tr'));
+        self::assertFalse($repo->slugExists('shared-slug', 'post', null, 'de'));
+        self::assertFalse($repo->slugExists('shared-slug', 'post', (int) $english->getId(), 'en'));
+        self::assertTrue($repo->slugExists('shared-slug', 'post', (int) $english->getId(), 'tr'));
+        self::assertTrue($repo->slugExists('shared-slug', 'post'));
+    }
+
     public function testSearchMatchesTitle(): void
     {
         $this->makePost('Kamelya Bakımı', 'unrelated-slug');

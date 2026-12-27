@@ -13,6 +13,10 @@ use Slim\Psr7\Factory\RequestFactory;
 use Slim\Psr7\Factory\ServerRequestFactory;
 use Slim\Psr7\Response;
 use ValeApp\App\Controllers\Front\MembershipCheckoutController;
+use ValeApp\Application\Mail\MailService;
+use ValeApp\Application\Membership\SubscriptionService;
+use ValeApp\Domain\Membership\Repository\PlanRepositoryInterface;
+use ValeApp\Domain\Newsletter\Repository\SubscriberRepositoryInterface;
 use ValeApp\Infrastructure\Payment\PayPalGateway;
 use ValeApp\Infrastructure\Payment\StripeGateway;
 use ValeApp\Infrastructure\Persistence\DbalSettingsRepository;
@@ -214,6 +218,70 @@ final class MembershipCheckoutAuditTest extends TestCase
         );
     }
 
+    public function testPayPalCancellationEndsSubscriptionImmediatelyLikeAccountPage(): void
+    {
+        self::$db->insert(VL_DB_PREFIX . 'user_subscriptions', [
+            'user_id'                 => $this->userId,
+            'plan_id'                 => $this->planId,
+            'gateway'                 => 'paypal',
+            'gateway_subscription_id' => 'I-PAYPAL-PARITY',
+            'status'                  => 'active',
+            'created_at'              => date('Y-m-d H:i:s'),
+            'updated_at'              => date('Y-m-d H:i:s'),
+        ]);
+        $subscriberId = (int) self::$db->fetchOne(
+            'SELECT id FROM ' . VL_DB_PREFIX . 'newsletter_subscribers WHERE user_id = ?',
+            [$this->userId],
+        );
+        self::$db->insert(VL_DB_PREFIX . 'newsletter_subscriber_tags', [
+            'subscriber_id' => $subscriberId,
+            'tag'           => 'audit-plan',
+        ]);
+
+        $calls = [];
+        $this->overrideGateways(function (string $method, string $url) use (&$calls): array {
+            $calls[] = $method . ' ' . $url;
+            $path    = (string) parse_url($url, PHP_URL_PATH);
+            if ($method === 'POST' && $path === '/v1/oauth2/token') {
+                return $this->respond(200, ['access_token' => 'tok', 'expires_in' => 3600]);
+            }
+            if ($method === 'POST' && $path === '/v1/payments/billing-agreements/I-PAYPAL-PARITY/cancel') {
+                return $this->respond(204, []);
+            }
+
+            return $this->respond(500, ['error' => ['message' => 'Unexpected ' . $method . ' ' . $url]]);
+        });
+
+        /** @var MembershipCheckoutController $controller */
+        $controller = $this->app->getContainer()->get(MembershipCheckoutController::class);
+        $response   = $controller->cancel(
+            (new ServerRequestFactory())->createServerRequest('POST', '/membership/cancel'),
+            new Response(),
+        );
+
+        self::assertSame('/account/subscription', $response->getHeaderLine('Location'));
+        self::assertTrue(
+            in_array('POST https://api-m.sandbox.paypal.com/v1/payments/billing-agreements/I-PAYPAL-PARITY/cancel', $calls, true)
+            || count(array_filter($calls, static fn (string $c): bool => str_ends_with($c, '/v1/payments/billing-agreements/I-PAYPAL-PARITY/cancel'))) === 1,
+            'The PayPal agreement must be cancelled at the gateway.',
+        );
+
+        $row = self::$db->fetchAssociative(
+            'SELECT status, cancel_at_period_end FROM ' . VL_DB_PREFIX . 'user_subscriptions WHERE gateway_subscription_id = ?',
+            ['I-PAYPAL-PARITY'],
+        );
+        self::assertIsArray($row);
+        self::assertSame('cancelled', $row['status'], 'PayPal cancellations end the subscription immediately.');
+        self::assertSame(0, (int) $row['cancel_at_period_end']);
+        self::assertFalse(
+            self::$db->fetchOne(
+                'SELECT 1 FROM ' . VL_DB_PREFIX . 'newsletter_subscriber_tags WHERE subscriber_id = ? AND tag = ?',
+                [$subscriberId, 'audit-plan'],
+            ),
+            'Immediate cancellations must remove the plan tag.',
+        );
+    }
+
     public function testDisabledGatewayCannotBeStartedByDirectPost(): void
     {
         /** @var DbalSettingsRepository $settings */
@@ -328,14 +396,18 @@ final class MembershipCheckoutAuditTest extends TestCase
     private function overrideGateways(callable $routes): void
     {
         $container = $this->app->getContainer();
-        $container->set(
-            StripeGateway::class,
-            new StripeGateway('sk_test_audit', '', [], \Closure::fromCallable($routes)),
-        );
-        $container->set(
-            PayPalGateway::class,
-            new PayPalGateway('client', 'secret', true, '', '', '', \Closure::fromCallable($routes)),
-        );
+        $stripe    = new StripeGateway('sk_test_audit', '', [], \Closure::fromCallable($routes));
+        $paypal    = new PayPalGateway('client', 'secret', true, '', '', '', \Closure::fromCallable($routes));
+        $container->set(StripeGateway::class, $stripe);
+        $container->set(PayPalGateway::class, $paypal);
+        $container->set(SubscriptionService::class, new SubscriptionService(
+            $container->get(DbalConnection::class),
+            $container->get(SubscriberRepositoryInterface::class),
+            $container->get(PlanRepositoryInterface::class),
+            $stripe,
+            $paypal,
+            $container->get(MailService::class),
+        ));
     }
 
     /**
@@ -358,12 +430,16 @@ final class MembershipCheckoutAuditTest extends TestCase
         $prefix = VL_DB_PREFIX;
 
         self::$db->executeStatement(
-            "DELETE FROM {$prefix}user_subscriptions WHERE gateway_subscription_id IN (?, ?, ?)",
-            ['I-CHEAP', 'LIFETIME-PAY-CANCEL', 'LIFETIME-PAYID-CURR'],
+            "DELETE FROM {$prefix}user_subscriptions WHERE gateway_subscription_id IN (?, ?, ?, ?)",
+            ['I-CHEAP', 'LIFETIME-PAY-CANCEL', 'LIFETIME-PAYID-CURR', 'I-PAYPAL-PARITY'],
         );
         self::$db->executeStatement(
-            "DELETE FROM {$prefix}orders WHERE subscription_id IN (?, ?, ?)",
-            ['I-CHEAP', 'LIFETIME-PAY-CANCEL', 'LIFETIME-PAYID-CURR'],
+            "DELETE FROM {$prefix}orders WHERE subscription_id IN (?, ?, ?, ?)",
+            ['I-CHEAP', 'LIFETIME-PAY-CANCEL', 'LIFETIME-PAYID-CURR', 'I-PAYPAL-PARITY'],
+        );
+        self::$db->executeStatement(
+            'DELETE FROM ' . $prefix . 'newsletter_subscriber_tags WHERE tag = ?',
+            ['audit-plan'],
         );
         self::$db->executeStatement(
             'DELETE FROM ' . $prefix . 'membership_plans WHERE slug = ?',

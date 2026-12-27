@@ -193,6 +193,8 @@ function vlMiniMd(src) {
                 <form method="POST" action="{{ url('/account/two-factor/disable') }}" x-data="{ showConfirm: false, useRecovery: false }" @submit.prevent="if(showConfirm) $el.submit(); else showConfirm = true" novalidate>
                     {{ csrf_field() }}
                     <div x-show="showConfirm" x-cloak class="flex flex-col items-end gap-2">
+                        <input type="password" name="current_password" autocomplete="current-password" placeholder="{{ __('Current Password') }}" required
+                               class="account-form-field rounded-lg border px-3 py-1 text-xs w-40 focus:outline-hidden focus:ring-1">
                         <input x-show="!useRecovery" type="text" name="code" placeholder="{{ __('Authenticator Code') }}" maxlength="6" required
                                class="account-form-field rounded-lg border px-3 py-1 text-xs w-32 focus:outline-hidden focus:ring-1">
                         <input x-show="useRecovery" type="text" name="recovery_code" placeholder="{{ __('Recovery Code') }}" required

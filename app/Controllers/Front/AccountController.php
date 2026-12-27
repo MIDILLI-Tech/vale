@@ -358,12 +358,23 @@ final class AccountController
             return $response->withHeader('Location', $this->accountPrefix() . '/profile')->withStatus(302);
         }
 
-        $body         = (array) $request->getParsedBody();
-        $code         = trim($this->stringInput($body, 'code'));
-        $recoveryCode = trim($this->stringInput($body, 'recovery_code'));
+        $body            = (array) $request->getParsedBody();
+        $code            = trim($this->stringInput($body, 'code'));
+        $recoveryCode    = trim($this->stringInput($body, 'recovery_code'));
+        $currentPassword = $this->stringInput($body, 'current_password');
+
+        if ($currentPassword === '') {
+            $this->session->flash('error', __('Current password is required to disable two-factor authentication.'));
+            return $response->withHeader('Location', $this->accountPrefix() . '/profile')->withStatus(302);
+        }
 
         if ($this->credentialGuessesExhausted($userId)) {
             $this->session->flash('error', __('Too many attempts. Please try again later.'));
+            return $response->withHeader('Location', $this->accountPrefix() . '/profile')->withStatus(302);
+        }
+
+        if (!$this->passwordMatches($user, $currentPassword)) {
+            $this->session->flash('error', __('Current password is incorrect.'));
             return $response->withHeader('Location', $this->accountPrefix() . '/profile')->withStatus(302);
         }
 

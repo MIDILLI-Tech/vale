@@ -13,6 +13,7 @@ use Slim\Psr7\Factory\RequestFactory;
 use ValeApp\Application\Mail\MailService;
 use ValeApp\Domain\Mail\Port\MailInterface;
 use ValeApp\Domain\Mail\ValueObject\MailMessage;
+use ValeApp\Domain\User\Repository\UserRepositoryInterface;
 use ValeApp\Infrastructure\Theme\ThemeManager;
 use ValeApp\Infrastructure\Translation\Translator;
 
@@ -145,6 +146,74 @@ final class AccountAuditTest extends TestCase
         ]);
 
         return $gatewayId;
+    }
+
+    private function enableTwoFactorFor(int $userId, string $recoveryCode = 'RECOVERY-CODE-1'): void
+    {
+        $users = $this->app->getContainer()->get(UserRepositoryInterface::class);
+        $user  = $users->findById($userId);
+        self::assertNotNull($user);
+        $user->setTwoFactorSecret('JBSWY3DPEHPK3PXP');
+        $user->setTwoFactorEnabled(true);
+        $user->setTwoFactorRecoveryCodes([$recoveryCode]);
+        $users->save($user);
+    }
+
+    public function testDisableTwoFactorRequiresCurrentPassword(): void
+    {
+        $id = $this->createUser('disable-2fa-nopass@example.com');
+        $this->enableTwoFactorFor($id);
+        $this->login($id);
+
+        $response = $this->send('POST', '/account/two-factor/disable', [
+            'recovery_code' => 'RECOVERY-CODE-1',
+        ]);
+
+        self::assertSame(302, $response->getStatusCode());
+        self::assertSame(
+            1,
+            (int) $this->db->fetchOne('SELECT two_factor_enabled FROM ' . VL_DB_PREFIX . 'users WHERE id = ?', [$id]),
+            'Disabling 2FA without the current password must not change the account.',
+        );
+        $users = $this->app->getContainer()->get(UserRepositoryInterface::class);
+        self::assertSame(['RECOVERY-CODE-1'], $users->findById($id)?->getTwoFactorRecoveryCodes());
+    }
+
+    public function testDisableTwoFactorRejectsWrongPassword(): void
+    {
+        $id = $this->createUser('disable-2fa-wrongpass@example.com');
+        $this->enableTwoFactorFor($id);
+        $this->login($id);
+
+        $response = $this->send('POST', '/account/two-factor/disable', [
+            'current_password' => 'NotThePassword!1',
+            'recovery_code'    => 'RECOVERY-CODE-1',
+        ]);
+
+        self::assertSame(302, $response->getStatusCode());
+        self::assertSame(
+            1,
+            (int) $this->db->fetchOne('SELECT two_factor_enabled FROM ' . VL_DB_PREFIX . 'users WHERE id = ?', [$id]),
+            'A wrong current password must not disable 2FA.',
+        );
+    }
+
+    public function testDisableTwoFactorWithPasswordAndRecoveryCode(): void
+    {
+        $id = $this->createUser('disable-2fa-ok@example.com');
+        $this->enableTwoFactorFor($id);
+        $this->login($id);
+
+        $response = $this->send('POST', '/account/two-factor/disable', [
+            'current_password' => 'Curr3nt!pass',
+            'recovery_code'    => 'RECOVERY-CODE-1',
+        ]);
+
+        self::assertSame(302, $response->getStatusCode());
+        self::assertSame(
+            0,
+            (int) $this->db->fetchOne('SELECT two_factor_enabled FROM ' . VL_DB_PREFIX . 'users WHERE id = ?', [$id]),
+        );
     }
 
     public function testProfileCanBeSavedWhenEmailChangeIsDisabled(): void

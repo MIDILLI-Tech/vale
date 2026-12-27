@@ -40,7 +40,7 @@ interface PostRepositoryInterface
 
     public function delete(int $id): void;
 
-    public function slugExists(string $slug, string $contentType, ?int $excludeId = null): bool;
+    public function slugExists(string $slug, string $contentType, ?int $excludeId = null, ?string $language = null): bool;
 
     /**
      * @return Post[]

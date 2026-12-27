@@ -177,14 +177,20 @@ final class DbalPostRepository implements PostRepositoryInterface
         });
     }
 
-    public function slugExists(string $slug, string $contentType, ?int $excludeId = null): bool
+    public function slugExists(string $slug, string $contentType, ?int $excludeId = null, ?string $language = null): bool
     {
         $sql    = 'SELECT COUNT(*) FROM ' . VL_DB_PREFIX . 'posts' . ' WHERE slug = ? AND content_type = ?';
         $params = [$slug, $contentType];
         $types  = [ParameterType::STRING, ParameterType::STRING];
 
+        if ($language !== null) {
+            $sql     .= ' AND language = ?';
+            $params[] = $language;
+            $types[]  = ParameterType::STRING;
+        }
+
         if ($excludeId !== null) {
-            $sql    .= ' AND id != ?';
+            $sql     .= ' AND id != ?';
             $params[] = $excludeId;
             $types[]  = ParameterType::INTEGER;
         }
