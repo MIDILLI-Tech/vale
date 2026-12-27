@@ -100,6 +100,9 @@ final class ExportImportService
     /** @var array<int, array{newId: int, oldParent: int|null, oldTranslation: int|null, table: string, map: string}> */
     private array $pendingCategoryHierarchy = [];
 
+    /** @var array<int, array{table: string, map: string, newId: int, oldTranslation: int}> */
+    private array $pendingTranslationLinks = [];
+
     /** @var int[] */
     private array $insertedPostIds = [];
 
@@ -738,10 +741,9 @@ final class ExportImportService
                     $this->insertFiltered('tags', $tag);
                     $tagId = (int) $this->db->lastInsertId();
                     if ($oldTranslation !== null) {
-                        $newTranslation = $this->idMapping['tags'][$oldTranslation] ?? null;
-                        if ($newTranslation) {
-                            $this->db->update(VL_DB_PREFIX . 'tags', ['translation_of' => $newTranslation], ['id' => $tagId]);
-                        }
+                        $this->pendingTranslationLinks[] = [
+                            'table' => 'tags', 'map' => 'tags', 'newId' => $tagId, 'oldTranslation' => $oldTranslation,
+                        ];
                     }
                 } else {
                     $tagId = 0;
@@ -890,11 +892,10 @@ final class ExportImportService
                     $this->insertFiltered('products', $product);
                     $productId                  = (int) $this->db->lastInsertId();
                     $this->insertedProductIds[] = $productId;
-                    if ($oldTranslation !== null && isset($this->idMapping['products'][$oldTranslation])) {
-                        $newTranslation = $this->idMapping['products'][$oldTranslation];
-                        if ($newTranslation) {
-                            $this->db->update(VL_DB_PREFIX . 'products', ['translation_of' => $newTranslation], ['id' => $productId]);
-                        }
+                    if ($oldTranslation !== null) {
+                        $this->pendingTranslationLinks[] = [
+                            'table' => 'products', 'map' => 'products', 'newId' => $productId, 'oldTranslation' => $oldTranslation,
+                        ];
                     }
 
                     foreach (is_array($variations) ? $variations : [] as $variation) {
@@ -918,7 +919,7 @@ final class ExportImportService
                             unset($dl['id'], $dl['variation_id']);
                             $dl['variation_id'] = $newVarId;
                             if (isset($dl['media_id']) && $dl['media_id']) {
-                                $dl['media_id'] = $this->idMapping['media'][(int) $dl['media_id']] ?? $dl['media_id'];
+                                $dl['media_id'] = $this->idMapping['media'][(int) $dl['media_id']] ?? null;
                             }
                             $this->insertFiltered('product_variation_download_files', $dl);
                         }
@@ -941,7 +942,7 @@ final class ExportImportService
                         unset($img['id'], $img['product_id']);
                         $img['product_id'] = $productId;
                         if (isset($img['media_id']) && $img['media_id']) {
-                            $img['media_id'] = $this->idMapping['media'][(int) $img['media_id']] ?? $img['media_id'];
+                            $img['media_id'] = $this->idMapping['media'][(int) $img['media_id']] ?? null;
                         }
                         $this->insertFiltered('product_images', $img);
                     }
@@ -953,7 +954,7 @@ final class ExportImportService
                         unset($dl['id'], $dl['product_id']);
                         $dl['product_id'] = $productId;
                         if (isset($dl['media_id']) && $dl['media_id']) {
-                            $dl['media_id'] = $this->idMapping['media'][(int) $dl['media_id']] ?? $dl['media_id'];
+                            $dl['media_id'] = $this->idMapping['media'][(int) $dl['media_id']] ?? null;
                         }
                         $this->insertFiltered('product_download_files', $dl);
                     }
@@ -1050,11 +1051,10 @@ final class ExportImportService
             $this->idMapping['menus'][$oldId] = $menuId;
             if ($menuId > 0 && !$dryRun) {
                 if ($created) {
-                    if ($oldTranslation !== null && isset($this->idMapping['menus'][$oldTranslation])) {
-                        $newTranslation = $this->idMapping['menus'][$oldTranslation];
-                        if ($newTranslation) {
-                            $this->db->update(VL_DB_PREFIX . 'menus', ['translation_of' => $newTranslation], ['id' => $menuId]);
-                        }
+                    if ($oldTranslation !== null) {
+                        $this->pendingTranslationLinks[] = [
+                            'table' => 'menus', 'map' => 'menus', 'newId' => $menuId, 'oldTranslation' => $oldTranslation,
+                        ];
                     }
                     $this->importMenuItems($menuId, is_array($items) ? $items : []);
                 }
@@ -1130,11 +1130,10 @@ final class ExportImportService
                 if (!$dryRun) {
                     $this->insertFiltered('forms', $form);
                     $formId = (int) $this->db->lastInsertId();
-                    if ($oldTranslation !== null && isset($this->idMapping['forms'][$oldTranslation])) {
-                        $newTranslation = $this->idMapping['forms'][$oldTranslation];
-                        if ($newTranslation) {
-                            $this->db->update(VL_DB_PREFIX . 'forms', ['translation_of' => $newTranslation], ['id' => $formId]);
-                        }
+                    if ($oldTranslation !== null) {
+                        $this->pendingTranslationLinks[] = [
+                            'table' => 'forms', 'map' => 'forms', 'newId' => $formId, 'oldTranslation' => $oldTranslation,
+                        ];
                     }
                     foreach (is_array($submissions) ? $submissions : [] as $sub) {
                         $oldSubId = (int) ($sub['id'] ?? 0);
@@ -1626,6 +1625,13 @@ final class ExportImportService
                 $this->updateFiltered('posts', $updates, ['id' => $p['newId']]);
             }
         }
+
+        foreach ($this->pendingTranslationLinks as $link) {
+            $newTranslation = $this->idMapping[$link['map']][$link['oldTranslation']] ?? null;
+            if ($newTranslation && $newTranslation !== $link['newId']) {
+                $this->updateFiltered($link['table'], ['translation_of' => $newTranslation], ['id' => $link['newId']]);
+            }
+        }
     }
 
     private function rewriteImportedUrls(string $oldSiteUrl): int
@@ -1693,6 +1699,7 @@ final class ExportImportService
         }
         $this->pendingPostHierarchy     = [];
         $this->pendingCategoryHierarchy = [];
+        $this->pendingTranslationLinks  = [];
         $this->insertedPostIds          = [];
         $this->insertedProductIds       = [];
     }

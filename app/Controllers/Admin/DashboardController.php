@@ -76,21 +76,45 @@ final class DashboardController
         ];
     }
 
+    /** @return array{host: string, port: int}|null */
+    private static function resolveProbeTarget(string $url): ?array
+    {
+        $parts = parse_url($url);
+        if (!is_array($parts) || empty($parts['host'])) {
+            return null;
+        }
+
+        $scheme = strtolower((string) ($parts['scheme'] ?? ''));
+        if (!in_array($scheme, ['ws', 'wss', 'http', 'https'], true)) {
+            return null;
+        }
+
+        $host = trim((string) $parts['host'], '[]');
+        if ($host === '') {
+            return null;
+        }
+
+        $defaultPort = in_array($scheme, ['wss', 'https'], true) ? 443 : 80;
+        $port        = isset($parts['port']) ? (int) $parts['port'] : $defaultPort;
+        if ($port < 1 || $port > 65535) {
+            return null;
+        }
+
+        return ['host' => $host, 'port' => $port];
+    }
+
     /**
      * TCP probe: a WebSocket server has no plain HTTP health endpoint, so the
      * cheapest reliable check is opening the host/port with a short timeout.
      */
     private function probeCollaborationServer(string $url): bool
     {
-        $parts = parse_url($url);
-        if (!is_array($parts) || empty($parts['host'])) {
+        $target = self::resolveProbeTarget($url);
+        if ($target === null) {
             return false;
         }
 
-        $scheme = strtolower((string) ($parts['scheme'] ?? ''));
-        $port   = (int) ($parts['port'] ?? ($scheme === 'wss' ? 443 : 80));
-
-        $socket = @fsockopen((string) $parts['host'], $port, $errno, $errstr, 1.0);
+        $socket = @fsockopen($target['host'], $target['port'], $errno, $errstr, 1.0);
         if ($socket === false) {
             return false;
         }

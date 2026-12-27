@@ -85,6 +85,7 @@ use ValeApp\Application\Maintenance\ExportImportService;
 use ValeApp\Application\Membership\SignupOrderLogger;
 use ValeApp\Application\Membership\SubscriptionReconciliationService;
 use ValeApp\Application\Membership\SubscriptionService;
+use ValeApp\Application\Menu\LegalFooterMenuService;
 use ValeApp\Application\Newsletter\AutomationService;
 use ValeApp\Application\Newsletter\NewsletterService;
 use ValeApp\Application\Plugin\PluginAssetResolver;
@@ -1305,7 +1306,10 @@ return [
         );
     }),
 
-    PageController::class            => autowire()->constructorParameter('aliasResolver', get(AliasConflictResolver::class)),
+    PageController::class                                => autowire()->constructorParameter('aliasResolver', get(AliasConflictResolver::class)),
+    \ValeApp\App\Controllers\Front\PageController::class => autowire()
+        ->constructorParameter('session', get(SessionManager::class))
+        ->constructorParameter('subscribers', get(SubscriberRepositoryInterface::class)),
     PostController::class            => autowire()->constructorParameter('aliasResolver', get(AliasConflictResolver::class)),
     ProductController::class         => autowire()->constructorParameter('aliasResolver', get(AliasConflictResolver::class)),
     ProductCategoryController::class => autowire()
@@ -2184,7 +2188,8 @@ return [
         );
     }),
 
-    OrderApiController::class => autowire(),
+    OrderApiController::class => autowire()
+        ->constructorParameter('countryTaxRates', get(CountryTaxRateRepositoryInterface::class)),
 
     PseudoCronMiddleware::class => factory(function ($c) {
         return new PseudoCronMiddleware(
@@ -2214,7 +2219,15 @@ return [
     CurrencyController::class => autowire(),
     ThemeController::class    => autowire()
         ->constructorParameter('pageCache', get(PageCache::class)),
-    MailController::class     => autowire(),
+    MailController::class         => autowire(),
+    LegalFooterMenuService::class => factory(function ($c) {
+        return new LegalFooterMenuService(
+            $c->get(MenuRepositoryInterface::class),
+            $c->get(PostRepositoryInterface::class),
+            $c->get(SettingsRepositoryInterface::class),
+        );
+    }),
+
     SettingsController::class => autowire()
         ->constructorParameter('pageCache', get(PageCache::class))
         ->constructorParameter('encrypter', env('ENCRYPT_PII', false) ? get(Encrypter::class) : null),

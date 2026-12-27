@@ -544,7 +544,7 @@ function productGallery(slides) {
 {% if variations|default([])|length > 0 %}
 <script nonce="{{ csp_nonce }}">
 function productVariations() {
-    const variations = {{ variations|json_encode|raw }};
+    const variations = {{ variations|json_encode(constant('JSON_HEX_TAG') b-or constant('JSON_HEX_AMP') b-or constant('JSON_HEX_APOS') b-or constant('JSON_HEX_QUOT'))|raw }};
     // Collect all unique attribute names across all variations
     const attrNames = [];
     const seen = {};
@@ -573,7 +573,7 @@ function productVariations() {
         selectedRefundMode: null,
         selectedShippingEstimate: null,
         selectedManualDocuments: [],
-        parentShippingEstimate: {{ shipping_estimate|json_encode|raw }},
+        parentShippingEstimate: {{ shipping_estimate|json_encode(constant('JSON_HEX_TAG') b-or constant('JSON_HEX_AMP') b-or constant('JSON_HEX_APOS') b-or constant('JSON_HEX_QUOT'))|raw }},
         parentRefundMode: '{{ product.refundMode|default('use_global') }}',
         isDigitalParent: {{ product.shippingClass == 'digital' ? 'true' : 'false' }},
 

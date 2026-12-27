@@ -107,10 +107,10 @@ function vlMiniMd(src) {
                     <p class="mt-1 text-xs text-gray-500">{{ __('Email changes are disabled by the administrator.') }}</p>
                     {% endif %}
                     {% if user.emailVerifiedAt is null %}
-                    <p class="mt-1 text-xs text-yellow-600">
+                    <div class="mt-1 text-xs text-yellow-600">
                         {{ __('Email not verified.') }}
-                        <a href="{{ url('/account/verify-email/resend') }}" class="underline hover:text-yellow-800">{{ __('Resend verification email') }}</a>
-                    </p>
+                        <button type="submit" formaction="{{ url(routing_account_prefix ~ '/verify-email/resend') }}" formmethod="POST" class="underline hover:text-yellow-800">{{ __('Resend verification email') }}</button>
+                    </div>
                     {% endif %}
                 </div>
 
@@ -190,7 +190,7 @@ function vlMiniMd(src) {
                     </div>
                 </div>
                 {% if settings.two_factor_forced_global|default('0') != '1' %}
-                <form method="POST" action="{{ url('/account/two-factor/disable') }}" x-data="{ showConfirm: false, useRecovery: false }" @submit.prevent="if(showConfirm) $el.submit(); else showConfirm = true" novalidate>
+                <form method="POST" action="{{ url(routing_account_prefix ~ '/two-factor/disable') }}" x-data="{ showConfirm: false, useRecovery: false }" @submit.prevent="if(showConfirm) $el.submit(); else showConfirm = true" novalidate>
                     {{ csrf_field() }}
                     <div x-show="showConfirm" x-cloak class="flex flex-col items-end gap-2">
                         <input type="password" name="current_password" autocomplete="current-password" placeholder="{{ __('Current Password') }}" required
@@ -237,7 +237,7 @@ function vlMiniMd(src) {
             </div>
             {% endif %}
         {% else %}
-            <form method="GET" action="{{ url('/account/two-factor/setup') }}">
+            <form method="GET" action="{{ url(routing_account_prefix ~ '/two-factor/setup') }}">
                 <button type="submit" class="rounded-lg bg-gray-900 px-6 py-2.5 text-sm font-bold text-white hover:bg-gray-800 transition-colors">
                     {{ __('Setup 2FA') }}
                 </button>

@@ -252,7 +252,7 @@ final class AccountAuditTest extends TestCase
         $this->setSetting('routing_verify_email_prefix', '/confirm-email');
         $this->login($id);
 
-        $response = $this->send('GET', '/account/verify-email/resend');
+        $response = $this->send('POST', '/account/verify-email/resend');
 
         self::assertSame(302, $response->getStatusCode());
         $customerMail = $this->customerMessage('verify-prefix@example.com');

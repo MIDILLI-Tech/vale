@@ -217,10 +217,7 @@ final class GeoIpResolver
         }
 
         // DB-IP publishes monthly: YYYY-MM. Try current month, then previous month
-        $months = [
-            date('Y-m'),
-            date('Y-m', strtotime('-1 month')),
-        ];
+        $months = self::dbIpMonthCandidates();
 
         $tmpGz = tempnam(sys_get_temp_dir(), 'dbip_');
         if ($tmpGz === false) {
@@ -285,6 +282,19 @@ final class GeoIpResolver
             }
             return false;
         }
+    }
+
+    /**
+     * @return array{0: string, 1: string} Current and previous calendar month (YYYY-MM).
+     */
+    private static function dbIpMonthCandidates(?\DateTimeImmutable $now = null): array
+    {
+        $now = $now ?? new \DateTimeImmutable();
+
+        return [
+            $now->format('Y-m'),
+            $now->modify('first day of this month')->modify('-1 month')->format('Y-m'),
+        ];
     }
 
     public function databaseExists(?string $mode = null): bool
@@ -448,13 +458,18 @@ final class GeoIpResolver
 
         $ipOffset = $isIpv4 ? 4 : 16;
 
+        if ($pos + $ipOffset + 4 > $binLen) {
+            return null;
+        }
+
         $cPointer = unpack('V', substr($bin, $pos + $ipOffset, 4))[1];
-        if ($cPointer <= 0 || $cPointer > $binLen) {
+        if ($cPointer <= 0 || $cPointer >= $binLen) {
             return null;
         }
 
         $cOff     = $cPointer; // data pointers are 0-based offsets to the length byte
         $shortLen = ord($bin[$cOff]);
+        $shortLen = min($shortLen, max(0, $binLen - $cOff - 1));
         $country  = substr($bin, $cOff + 1, $shortLen);
         if ($country === '-' || $country === '') {
             $country = null;
@@ -470,9 +485,10 @@ final class GeoIpResolver
 
             if ($cityPointerOffset + 4 <= $binLen) {
                 $cityPointer = unpack('V', substr($bin, $cityPointerOffset, 4))[1];
-                if ($cityPointer > 0 && $cityPointer <= $binLen) {
+                if ($cityPointer > 0 && $cityPointer < $binLen) {
                     $cityOff = $cityPointer; // 0-based offset to the length byte
                     $cityLen = ord($bin[$cityOff]);
+                    $cityLen = min($cityLen, max(0, $binLen - $cityOff - 1));
                     $cityStr = substr($bin, $cityOff + 1, $cityLen);
                     if ($cityStr !== '-' && $cityStr !== '') {
                         $city = $cityStr;

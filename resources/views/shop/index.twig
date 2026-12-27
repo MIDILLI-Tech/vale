@@ -214,12 +214,12 @@ document.addEventListener('alpine:init', () => {
         formatCurrency(val) {
             return new Intl.NumberFormat(navigator.language || 'en', { style: 'currency', currency: this.currentCurrency }).format(val * this.fxRate);
         },
-        allProducts: {{ formattedProducts|json_encode|raw }},
+        allProducts: {{ formattedProducts|json_encode(constant('JSON_HEX_TAG') b-or constant('JSON_HEX_AMP') b-or constant('JSON_HEX_APOS') b-or constant('JSON_HEX_QUOT'))|raw }},
         total: {{ total }},
         page: {{ page }},
         perPage: {{ per_page }},
         totalPages: {{ total_pages }},
-        filters: {{ (filters is empty ? '{}' : filters|json_encode)|raw }},
+        filters: {{ (filters is empty ? '{}' : filters|json_encode(constant('JSON_HEX_TAG') b-or constant('JSON_HEX_AMP') b-or constant('JSON_HEX_APOS') b-or constant('JSON_HEX_QUOT')))|raw }},
         baseUrl: '{{ url(routing_shop_prefix)|e('js') }}',
         loading: false,
         bufferSize: {{ buffer_size|default(50) }}, // How many items to fetch from server at once

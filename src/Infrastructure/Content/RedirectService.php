@@ -130,6 +130,32 @@ class RedirectService
         return $target === $path ? null : $target;
     }
 
+    /**
+     * Resolve a redirect for an incoming request, preferring a match on the
+     * full path plus query string (e.g. /shop?category=old-category) before
+     * falling back to the bare path.
+     */
+    public function findRedirectForRequest(string $path, string $query = ''): ?string
+    {
+        return $this->findQueryRedirect($path, $query) ?? $this->findRedirect($path);
+    }
+
+    /**
+     * Find a redirect stored for the exact path plus query string, without
+     * falling back to the bare path. Used before routing so query-specific
+     * redirects (e.g. /shop?category=old) fire even when the base path itself
+     * would render a 200 page.
+     */
+    public function findQueryRedirect(string $path, string $query = ''): ?string
+    {
+        $query = ltrim($query, '?');
+        if ($query === '') {
+            return null;
+        }
+
+        return $this->findRedirect($path . '?' . $query);
+    }
+
     private function resolveRedirect(string $path, int $hops = 0): ?string
     {
         $p = VL_DB_PREFIX;

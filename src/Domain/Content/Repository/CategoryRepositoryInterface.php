@@ -24,7 +24,7 @@ interface CategoryRepositoryInterface
 
     public function delete(int $id): void;
 
-    public function slugExists(string $slug, ?int $excludeId = null, ?string $contentType = null): bool;
+    public function slugExists(string $slug, ?int $excludeId = null, ?string $contentType = null, ?string $language = null): bool;
 
     public function findBySlug(string $slug, ?string $contentType = null, ?string $language = null): ?Category;
 

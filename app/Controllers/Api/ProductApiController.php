@@ -174,8 +174,10 @@ final class ProductApiController
             $product = new Product($name, $slug);
             $this->applyData($product, $data, $userId);
             $downloadFileIds = $this->importDownloadFiles($data, $userId);
+            $variationMedia  = [];
             if (isset($data['variations']) && is_array($data['variations'])) {
                 self::validateVariationsBeforeSave($data['variations']);
+                $variationMedia = $this->resolveVariationMedia($data['variations'], $userId);
             }
             $galleryIds = isset($data['gallery']) && is_array($data['gallery'])
                 ? $this->resolveGalleryIds($data['gallery'], $userId)
@@ -191,7 +193,7 @@ final class ProductApiController
             }
 
             if (!empty($data['variations']) && is_array($data['variations'])) {
-                $this->saveVariations($product, $data['variations'], $userId);
+                $this->saveVariations($product, $data['variations'], $variationMedia);
             }
         } catch (DomainException $e) {
             return $this->error($response, 422, $e->getMessage());
@@ -258,8 +260,10 @@ final class ProductApiController
         try {
             $this->applyData($product, $data, $userId);
             $downloadFileIds = $this->importDownloadFiles($data, $userId);
+            $variationMedia  = [];
             if (isset($data['variations']) && is_array($data['variations'])) {
                 self::validateVariationsBeforeSave($data['variations']);
+                $variationMedia = $this->resolveVariationMedia($data['variations'], $userId);
             }
             $galleryIds = isset($data['gallery']) && is_array($data['gallery'])
                 ? $this->resolveGalleryIds($data['gallery'], $userId)
@@ -275,7 +279,7 @@ final class ProductApiController
             }
 
             if (isset($data['variations']) && is_array($data['variations'])) {
-                $this->saveVariations($product, $data['variations'], $userId);
+                $this->saveVariations($product, $data['variations'], $variationMedia);
             }
         } catch (DomainException $e) {
             return $this->error($response, 422, $e->getMessage());
@@ -772,7 +776,57 @@ final class ProductApiController
         return $number;
     }
 
-    private function saveVariations(Product $p, array $variationsData, int $userId): void
+    /**
+     * Imports variation images and download files before the product row is
+     * written, so a failed import cannot leave a half-saved product behind.
+     *
+     * @param array<int|string, mixed> $variationsData
+     * @return array<int|string, array{has_image: bool, image_id?: int, download_file_ids?: int[]}>
+     */
+    private function resolveVariationMedia(array $variationsData, int $userId): array
+    {
+        $resolved = [];
+        foreach ($variationsData as $index => $vData) {
+            if (!is_array($vData)) {
+                continue;
+            }
+
+            $entry = ['has_image' => false];
+            if (isset($vData['image'])) {
+                $raw = is_scalar($vData['image']) ? trim((string) $vData['image']) : '';
+                if ($raw !== '') {
+                    $imageId = $this->importImage($raw, $userId);
+                    if ($imageId === null) {
+                        throw new DomainException('Could not import a variation "image". Use a media ID, an absolute https:// URL, or base64 image data.');
+                    }
+                    $entry['has_image'] = true;
+                    $entry['image_id']  = $imageId;
+                }
+            }
+
+            if (isset($vData['download_files']) && is_array($vData['download_files'])) {
+                $ids = [];
+                foreach ($vData['download_files'] as $file) {
+                    $raw = is_scalar($file) ? trim((string) $file) : '';
+                    if ($raw === '') {
+                        continue;
+                    }
+                    $id = $this->importImage($raw, $userId);
+                    if ($id === null) {
+                        throw new DomainException('Could not import a variation "download_files" entry. Use a media ID, an absolute https:// URL, or base64 data.');
+                    }
+                    $ids[] = $id;
+                }
+                $entry['download_file_ids'] = $ids;
+            }
+
+            $resolved[$index] = $entry;
+        }
+
+        return $resolved;
+    }
+
+    private function saveVariations(Product $p, array $variationsData, array $resolvedMedia = []): void
     {
         $allowedUnits = ['piece', 'g', 'kg', 'oz', 'lb', 'ml', 'l', 'fl_oz', 'gal', 'm', 'm2', 'ft', 'ft2'];
         $variations   = [];
@@ -784,7 +838,7 @@ final class ProductApiController
             'shipping_class' => ['use_parent', 'use_global', 'free', 'digital', 'custom', 'do_not_ship'],
             'vat_mode'       => ['use_parent', 'use_global', 'custom'],
         ];
-        foreach ($variationsData as $vData) {
+        foreach ($variationsData as $index => $vData) {
             if (!is_array($vData)) {
                 throw new DomainException('Each "variations" entry must be an object.');
             }
@@ -838,32 +892,15 @@ final class ProductApiController
                 'manual_documents'           => $this->normalizeManualDocuments($vData['manual_documents'] ?? []),
             ];
 
-            if (isset($vData['image'])) {
-                $raw = trim((string) $vData['image']);
-                if ($raw !== '') {
-                    $imageId = $this->importImage($raw, $userId);
-                    if ($imageId === null) {
-                        throw new DomainException('Could not import a variation "image". Use a media ID, an absolute https:// URL, or base64 image data.');
-                    }
-                    $v['image_id'] = $imageId;
+            $media = $resolvedMedia[$index] ?? null;
+            if (is_array($media)) {
+                if (($media['has_image'] ?? false) === true) {
+                    $v['image_id'] = $media['image_id'] ?? null;
                 }
-            }
-
-            if (isset($vData['download_files']) && is_array($vData['download_files'])) {
-                $ids = [];
-                foreach ($vData['download_files'] as $file) {
-                    $raw = trim((string) $file);
-                    if ($raw === '') {
-                        continue;
-                    }
-                    $id = $this->importImage($raw, $userId);
-                    if ($id === null) {
-                        throw new DomainException('Could not import a variation "download_files" entry. Use a media ID, an absolute https:// URL, or base64 data.');
-                    }
-                    $ids[] = $id;
+                if (array_key_exists('download_file_ids', $media)) {
+                    $v['download_file_id']  = null;
+                    $v['download_file_ids'] = $media['download_file_ids'];
                 }
-                $v['download_file_id']  = null;
-                $v['download_file_ids'] = $ids;
             }
 
             $variations[] = $v;

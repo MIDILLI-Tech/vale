@@ -133,6 +133,26 @@ final class DbalContentTypeRepository implements ContentTypeRepositoryInterface
         $this->db->delete(VL_DB_PREFIX . 'content_types', ['id' => $id, 'is_system' => 0]);
     }
 
+    public function renameContentTypeReferences(string $oldSlug, string $newSlug): void
+    {
+        if ($oldSlug === '' || $newSlug === '' || $oldSlug === $newSlug) {
+            return;
+        }
+
+        $this->db->transactional(function () use ($oldSlug, $newSlug): void {
+            $this->db->update(
+                VL_DB_PREFIX . 'categories',
+                ['content_type' => $newSlug],
+                ['content_type' => $oldSlug],
+            );
+            $this->db->update(
+                VL_DB_PREFIX . 'tags',
+                ['content_type' => $newSlug],
+                ['content_type' => $oldSlug],
+            );
+        });
+    }
+
     public function slugExists(string $slug, ?int $excludeId = null): bool
     {
         $sql    = 'SELECT COUNT(*) FROM ' . VL_DB_PREFIX . 'content_types' . ' WHERE slug = ?';

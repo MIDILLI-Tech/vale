@@ -206,7 +206,7 @@ final class FlashMiddleware implements MiddlewareInterface
             if ($userRow === false || (int) $userRow['session_version'] !== $storedVersion) {
                 $this->session->destroy();
                 $response = new Response(302);
-                return $response->withHeader('Location', site_url('/login'));
+                return $response->withHeader('Location', $this->loginUrl());
             }
 
             $this->setGlobal('user_role', $this->session->get('user_role'));
@@ -958,6 +958,13 @@ final class FlashMiddleware implements MiddlewareInterface
         }
 
         return $handler->handle($request);
+    }
+
+    private function loginUrl(): string
+    {
+        $prefix = trim((string) ($this->settings->get('routing_login_prefix', '/login') ?? '/login'));
+
+        return site_url('/' . ltrim($prefix !== '' ? $prefix : '/login', '/'));
     }
 
     /**

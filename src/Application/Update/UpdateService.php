@@ -322,6 +322,10 @@ final class UpdateService
             throw new \RuntimeException("Update ZIP not found: {$zipPath}");
         }
 
+        if ($this->signatureVerifier !== null && $manifest === null) {
+            throw new \RuntimeException('Update manifest is missing; signature verification cannot be performed.');
+        }
+
         $result  = new UpdateResult();
         $version = $manifest['version'] ?? 'unknown';
 
@@ -344,8 +348,8 @@ final class UpdateService
 
         try {
             // 3. Verify signature ──────────────────────────────────────
-            if ($this->signatureVerifier !== null && $manifest !== null) {
-                $method                          = $this->signatureVerifier->verify($manifest);
+            if ($this->signatureVerifier !== null) {
+                $method                          = $this->signatureVerifier->verify($manifest ?? []);
                 $result->verifiedSignatureMethod = $method;
                 $this->logger->info('[Update] Signature verified via ' . strtoupper($method));
             }

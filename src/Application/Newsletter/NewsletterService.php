@@ -438,6 +438,10 @@ final class NewsletterService
                 }
 
                 $count    = (int) ($attrs['count'] ?? 5);
+                if ($count <= 0) {
+                    return $this->latestPostsCache[$cacheKey] = '';
+                }
+                $count    = min(50, $count);
                 $catSlug  = $attrs['category'] ?? null;
                 $tagSlug  = $attrs['tag']      ?? null;
                 $type     = $attrs['type']     ?? 'post';

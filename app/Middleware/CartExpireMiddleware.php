@@ -51,6 +51,11 @@ final class CartExpireMiddleware implements MiddlewareInterface
             $product   = $loadedProducts[$productId] ?? null;
 
             if ($product === null) {
+                unset($cart[$cartKey]);
+                $cartChanged = true;
+                $cartFlash[] = $this->translator->get(
+                    'An item in your cart is no longer available and was removed from your cart.'
+                );
                 continue;
             }
 

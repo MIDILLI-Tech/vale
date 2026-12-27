@@ -269,9 +269,28 @@ final class PaymentController
             return $response->withHeader('Location', admin_url('/settings?tab=ecommerce&subtab=payment'))->withStatus(302);
         }
 
-        // Any credential/config change invalidates the previous successful test state.
+        // Any credential/config change invalidates the previous successful test
+        // state. API gateways must also stop accepting payments until the new
+        // credentials pass a connection test.
         if (in_array($provider, ['stripe', 'paypal', 'mollie', 'twocheckout', 'checkoutcom', 'banktransfer'], true)) {
             $this->settings->set($provider . '_tested_ok', '0', 'payment');
+        }
+        if (in_array($provider, ['stripe', 'paypal', 'mollie', 'twocheckout', 'checkoutcom'], true)
+            && $this->settings->get($provider . '_enabled', '0') === '1'
+        ) {
+            $this->settings->set($provider . '_enabled', '0', 'payment');
+            if ($this->settings->get('payment_active_gateway', '') === $provider) {
+                $fallback = null;
+                foreach (['stripe', 'paypal', 'mollie', 'twocheckout', 'checkoutcom', 'banktransfer'] as $candidate) {
+                    if ($candidate !== $provider && $this->settings->get($candidate . '_enabled', '0') === '1') {
+                        $fallback = $candidate;
+                        break;
+                    }
+                }
+                if ($fallback !== null) {
+                    $this->settings->set('payment_active_gateway', $fallback, 'payment');
+                }
+            }
         }
 
         $this->session->set('flash_success', __('Payment credentials saved.'));

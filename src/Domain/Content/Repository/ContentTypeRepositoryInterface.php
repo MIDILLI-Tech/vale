@@ -20,4 +20,5 @@ interface ContentTypeRepositoryInterface
     public function save(ContentType $type): ContentType;
     public function delete(int $id): void;
     public function slugExists(string $slug, ?int $excludeId = null): bool;
+    public function renameContentTypeReferences(string $oldSlug, string $newSlug): void;
 }

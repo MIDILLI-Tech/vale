@@ -11,6 +11,7 @@ use ValeApp\Domain\Membership\Repository\PlanRepositoryInterface;
 use ValeApp\Domain\Shop\Entity\Coupon;
 use ValeApp\Domain\Shop\Repository\CouponRepositoryInterface;
 use ValeApp\Domain\Shop\Repository\ProductCategoryRepositoryInterface;
+use ValeApp\Infrastructure\Database\Connection as EnvConnection;
 use ValeApp\Infrastructure\Session\SessionManager;
 use ValeApp\Infrastructure\Translation\Translator;
 
@@ -263,7 +264,8 @@ final class CouponController
             $this->session->flash('error', $this->translator->get($payloadError));
             return $response->withHeader('Location', admin_url('/coupons'))->withStatus(302);
         }
-        $code = self::combinePrefix((string) ($body['prefix'] ?? ''), (string) ($body['code'] ?? ''));
+        $oldCode = (string) $coupon->getCode();
+        $code    = self::combinePrefix((string) ($body['prefix'] ?? ''), (string) ($body['code'] ?? ''));
 
         if ($code !== '') {
             $existing = $this->coupons->findByCode($code);
@@ -322,6 +324,16 @@ final class CouponController
         $coupon->setExpiresAt($expiresAt);
 
         $this->coupons->save($coupon);
+
+        $newCode = (string) $coupon->getCode();
+        if ($oldCode !== '' && $newCode !== '' && $newCode !== $oldCode) {
+            EnvConnection::createFromEnv()->update(
+                VL_DB_PREFIX . 'orders',
+                ['coupon_code' => $newCode],
+                ['coupon_code' => $oldCode],
+            );
+        }
+
         $this->session->flash('success', $this->translator->get('Coupon updated.'));
         return $response->withHeader('Location', admin_url('/coupons'))->withStatus(302);
     }

@@ -218,9 +218,11 @@ final class ProductCategoryController
         $this->categories->save($category);
 
         if ($oldSlug !== (string) $category->getSlug() && !empty($body['create_redirect'])) {
-            $shopPrefix     = '/' . ltrim($this->settings->get('routing_shop_prefix', '/shop'), '/');
-            $categoryPrefix = '/' . ltrim($this->settings->get('routing_category_prefix', '/category'), '/');
-            $this->redirects->recordRedirect($shopPrefix . $categoryPrefix . '/' . $oldSlug, $shopPrefix . $categoryPrefix . '/' . (string) $category->getSlug());
+            $shopPrefix = '/' . ltrim((string) $this->settings->get('routing_shop_prefix', '/shop'), '/');
+            $this->redirects->recordRedirect(
+                $shopPrefix . '?category=' . rawurlencode($oldSlug),
+                $shopPrefix . '?category=' . rawurlencode((string) $category->getSlug()),
+            );
         }
 
         $this->pageCache?->flush();

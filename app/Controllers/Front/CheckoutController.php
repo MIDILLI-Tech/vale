@@ -37,8 +37,13 @@ use ValeApp\Domain\Shop\Repository\OrderRepositoryInterface;
 use ValeApp\Domain\Shop\Repository\ProductRepositoryInterface;
 use ValeApp\Domain\Shop\ValueObject\VatNumber;
 use ValeApp\Infrastructure\ExchangeRate\ExchangeRateService;
+use ValeApp\Infrastructure\Payment\CheckoutComGateway;
+use ValeApp\Infrastructure\Payment\MollieGateway;
 use ValeApp\Infrastructure\Payment\Money;
+use ValeApp\Infrastructure\Payment\PayPalGateway;
 use ValeApp\Infrastructure\Payment\PaymentSettlement;
+use ValeApp\Infrastructure\Payment\StripeGateway;
+use ValeApp\Infrastructure\Payment\TwoCheckoutGateway;
 use ValeApp\Infrastructure\Persistence\DbalSettingsRepository;
 use ValeApp\Infrastructure\Security\Encrypter;
 use ValeApp\Infrastructure\Security\IpAnonymizer;
@@ -2114,46 +2119,82 @@ final class CheckoutController
         $summary                   = $this->analyzeOrderRefundability($order);
         $autoAcceptDigitalRefunds  = $this->settings->get('auto_accept_digital_refunds', '0') === '1';
         $isDigitalOnlyUndownloaded = $order->isAllItemsDigital($this->products) && !$summary['has_non_refundable'];
+        $autoRefundFailed          = false;
+        $autoRefundError           = '';
 
         if ($autoAcceptDigitalRefunds && $isDigitalOnlyUndownloaded) {
             // Auto-accept digital refund — run the same side-effect chain as
-            // an admin-approved refund (stock restore, coupon return,
-            // download revoke, subscriber tag, outbound webhooks) so the
-            // self-service path does not drift from the admin path. The
+            // an admin-approved refund (gateway refund, stock restore, coupon
+            // return, download revoke, subscriber tag, outbound webhooks) so
+            // the self-service path does not drift from the admin path. The
             // auto-approve emails below are kept; no generic status email is
             // sent to avoid a duplicate.
-            $oldStatus = $order->getStatus();
-            $order->setStatus('refunded');
-            $this->orders->save($order);
+            $oldStatus      = $order->getStatus();
+            $autoRefundNote = $this->translator->get('Auto-accepted digital refund request (no files downloaded).');
+            $refundId       = '';
+            $autoRefundDone = false;
 
-            $effects = new OrderStatusEffects(
-                $this->orders,
-                $this->coupons,
-                $this->subscriberRepo,
-                $this->downloadRepo,
-                $this->automationService,
-            );
-            $effects->syncDownloadRevocation($order, 'refunded');
-            $effects->syncCouponUsage($order, $oldStatus, 'refunded');
-
-            $note = $this->translator->get('Auto-accepted digital refund request (no files downloaded).');
-            if ($reason !== '') {
-                $note .= ' ' . $this->translator->get('Customer reason: :reason', [':reason' => $reason]);
-            }
-            $this->orderLogs?->add($order->getId(), 'refund_request_approved', $note, 'system', null, 'System');
-
-            if (in_array($oldStatus, OrderStatus::PAID, true)) {
-                $this->events->doAction('order.reversed', $order);
-            }
-            $this->events->doAction('order.status_changed', $order, 'refunded');
-            if (OrderStatus::isReversal('refunded')) {
-                $effects->tagSubscriberReversed($order);
+            try {
+                $refundId       = $this->performAutoRefund($order, (float) $order->getTotal(), $autoRefundNote);
+                $autoRefundDone = true;
+            } catch (\Throwable $e) {
+                $autoRefundFailed = true;
+                $autoRefundError  = $this->translator->get('Automatic refund could not be completed. Your request has been sent to our team for review.');
+                error_log('[Refund] Automatic refund failed for order #' . $order->getOrderNumber() . ': ' . $e->getMessage());
             }
 
-            $this->sendRefundAutoApprovedEmails($order, $reason);
+            if ($autoRefundDone) {
+                $order->setStatus('refunded');
+                $this->orders->save($order);
 
-            $this->session->set('flash_success', $this->translator->get('Your refund request has been automatically approved.'));
-            return $response->withHeader('Location', $this->checkoutUrl('/success', ['order' => $orderNumber]))->withStatus(302);
+                if ($refundId !== '') {
+                    $this->orderLogs?->add(
+                        $order->getId(),
+                        'payment_refunded',
+                        $this->translator->get(
+                            ':gateway refund completed. Amount: :amount :currency. Refund ID: :refund_id.',
+                            [
+                                ':gateway'   => ucfirst((string) ($order->getPaymentMethod() ?? '')),
+                                ':amount'    => number_format((float) $order->getTotal(), 2, '.', ''),
+                                ':currency'  => $order->getCurrency(),
+                                ':refund_id' => $refundId,
+                            ]
+                        ),
+                        'system',
+                        null,
+                        'System',
+                    );
+                }
+
+                $effects = new OrderStatusEffects(
+                    $this->orders,
+                    $this->coupons,
+                    $this->subscriberRepo,
+                    $this->downloadRepo,
+                    $this->automationService,
+                );
+                $effects->syncDownloadRevocation($order, 'refunded');
+                $effects->syncCouponUsage($order, $oldStatus, 'refunded');
+
+                $note = $autoRefundNote;
+                if ($reason !== '') {
+                    $note .= ' ' . $this->translator->get('Customer reason: :reason', [':reason' => $reason]);
+                }
+                $this->orderLogs?->add($order->getId(), 'refund_request_approved', $note, 'system', null, 'System');
+
+                if (in_array($oldStatus, OrderStatus::PAID, true)) {
+                    $this->events->doAction('order.reversed', $order);
+                }
+                $this->events->doAction('order.status_changed', $order, 'refunded');
+                if (OrderStatus::isReversal('refunded')) {
+                    $effects->tagSubscriberReversed($order);
+                }
+
+                $this->sendRefundAutoApprovedEmails($order, $reason);
+
+                $this->session->set('flash_success', $this->translator->get('Your refund request has been automatically approved.'));
+                return $response->withHeader('Location', $this->checkoutUrl('/success', ['order' => $orderNumber]))->withStatus(302);
+            }
         }
 
         $order->setStatus('refund_requested');
@@ -2172,7 +2213,11 @@ final class CheckoutController
 
         $this->sendRefundRequestedEmails($order, $reason);
 
-        $this->session->set('flash_success', $this->translator->get('Your refund request has been sent to our team.'));
+        if ($autoRefundFailed) {
+            $this->session->set('flash_error', $autoRefundError);
+        } else {
+            $this->session->set('flash_success', $this->translator->get('Your refund request has been sent to our team.'));
+        }
         return $response->withHeader('Location', $this->checkoutUrl('/success', ['order' => $orderNumber]))->withStatus(302);
     }
 
@@ -3397,6 +3442,90 @@ final class CheckoutController
             }
         }
         return null;
+    }
+
+    /**
+     * Issues the real gateway refund for an auto-accepted customer refund.
+     *
+     * @return string the gateway refund id (may be empty when the gateway does
+     *                not return one)
+     * @throws \RuntimeException when the method has no automatic refund path
+     *                           or the gateway rejects the refund
+     */
+    private function performAutoRefund(Order $order, float $amount, string $note): string
+    {
+        $paymentMethod = strtolower(trim((string) ($order->getPaymentMethod() ?? '')));
+        $transactionId = trim((string) ($order->getTransactionId() ?? ''));
+        $currency      = (string) $order->getCurrency();
+
+        if ($amount <= 0.0) {
+            throw new \RuntimeException('Refund amount must be greater than zero.');
+        }
+        if ($transactionId === '') {
+            throw new \RuntimeException('Missing transaction ID on this order.');
+        }
+
+        if ($paymentMethod === 'stripe') {
+            $gateway = $this->getGateway('stripe');
+            if (!$gateway instanceof StripeGateway) {
+                throw new \RuntimeException('Stripe gateway is not configured.');
+            }
+            $result = str_starts_with($transactionId, 'sub_')
+                ? $gateway->refundBySubscription($transactionId, $amount, $currency, $note)
+                : $gateway->refundPaymentIntent($transactionId, $amount, $currency, $note);
+        } elseif ($paymentMethod === 'paypal') {
+            $result = $this->refundPayPalOrder($order, $transactionId, $amount, $currency, $note);
+        } elseif ($paymentMethod === 'mollie') {
+            $gateway = $this->getGateway('mollie');
+            if (!$gateway instanceof MollieGateway) {
+                throw new \RuntimeException('Mollie gateway is not configured.');
+            }
+            $result = $gateway->refundPayment($transactionId, $amount, $currency, $note);
+        } elseif ($paymentMethod === 'twocheckout') {
+            $gateway = $this->getGateway('twocheckout');
+            if (!$gateway instanceof TwoCheckoutGateway) {
+                throw new \RuntimeException('2Checkout gateway is not configured.');
+            }
+            $result = $gateway->refundOrder($transactionId, $amount, $currency, $note);
+        } elseif ($paymentMethod === 'checkoutcom') {
+            $gateway = $this->getGateway('checkoutcom');
+            if (!$gateway instanceof CheckoutComGateway) {
+                throw new \RuntimeException('Checkout.com gateway is not configured.');
+            }
+            $result = $gateway->refundPayment($transactionId, $amount, $currency, $note);
+        } else {
+            throw new \RuntimeException('Unsupported payment method for automatic refund.');
+        }
+
+        return trim((string) ($result['refund_id'] ?? ''));
+    }
+
+    /** @return array{status:string,refund_id:string} */
+    private function refundPayPalOrder(Order $order, string $transactionId, float $amount, string $currency, string $note): array
+    {
+        $gateway = $this->getGateway('paypal');
+        if (!$gateway instanceof PayPalGateway) {
+            throw new \RuntimeException('PayPal gateway is not configured.');
+        }
+
+        $agreementId = (string) ($order->getSubscriptionId() ?? '');
+        if ($order->getOrderType() !== 'subscription' || $agreementId === '' || str_starts_with($agreementId, 'LIFETIME-')) {
+            if (str_starts_with($transactionId, 'LIFETIME-')) {
+                $transactionId = (string) ($gateway->getOrderStatus(substr($transactionId, 9))['transaction_id'] ?? '');
+            }
+
+            return $gateway->refundCapture($transactionId, $amount, $currency, $note);
+        }
+
+        return $gateway->refundAgreementPayment(
+            $transactionId,
+            $agreementId,
+            (float) $order->getTotal(),
+            $order->getPaidAt(),
+            $amount,
+            $currency,
+            $note,
+        );
     }
 
     /** @return array<string,mixed>|null */

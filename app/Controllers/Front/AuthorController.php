@@ -61,6 +61,10 @@ final class AuthorController
             }
         }
 
+        if ($total === 0 && $page === 1) {
+            return $this->twig->render($response->withStatus(404), 'errors/404.twig');
+        }
+
         $profilesEnabled = $this->settings->get('user_profiles_enabled', '0') === '1';
         $bio             = $profilesEnabled ? trim((string) $author->getBio()) : '';
 

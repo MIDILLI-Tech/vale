@@ -231,6 +231,10 @@ final class AccountController
 
     public function resendVerification(Request $request, Response $response): Response
     {
+        if ($request->getMethod() !== 'POST') {
+            return $response->withHeader('Allow', 'POST')->withStatus(405);
+        }
+
         $userId = (int) $this->session->get('user_id');
         $user   = $this->users->findById($userId);
 

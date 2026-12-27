@@ -46,6 +46,13 @@ final class MailController
 
         $data = array_intersect_key($body, array_flip($allowed));
 
+        // A masked placeholder means "keep the stored secret".
+        foreach (['mail_smtp_pass', 'mail_resend_api_key', 'mail_unosend_api_key', 'mail_mailgun_api_key', 'mail_sendgrid_api_key'] as $mailSecretKey) {
+            if (isset($data[$mailSecretKey]) && $data[$mailSecretKey] === '••••••••') {
+                unset($data[$mailSecretKey]);
+            }
+        }
+
         if (array_key_exists('mail_driver', $data)) {
             $validDrivers = ['log', 'phpmail', 'smtp', 'resend', 'unosend', 'mailgun', 'sendgrid'];
             if (!is_string($data['mail_driver']) || !in_array($data['mail_driver'], $validDrivers, true)) {

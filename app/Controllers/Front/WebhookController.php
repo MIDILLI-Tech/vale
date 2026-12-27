@@ -375,15 +375,27 @@ final class WebhookController
                     $amount = (int) ($event['amount'] ?? 0);
 
                     $reason = (string) ($event['billing_reason'] ?? '');
-                    if ($amount > 0 || $reason === 'subscription_update') {
-                        $this->subscriptionService->confirmPlanChange($subId);
+
+                    if ($amount < 0) {
+                        return;
                     }
 
-                    // A free trial starts with a $0 invoice. Recording it as a
-                    // paid renewal would activate the trial early and extend
-                    // the membership by a period nobody paid for.
-                    if ($amount <= 0) {
+                    if ($amount === 0) {
+                        if ($reason === 'subscription_cycle') {
+                            // A 100% discounted renewal still rolls the paid
+                            // period forward, but records no payment order.
+                            $this->subscriptionService->confirmPlanChange($subId);
+                            $this->subscriptionService->renewAfterCharge($subId);
+                        }
+
+                        // A free trial starts with a $0 invoice. Recording it as a
+                        // paid renewal would activate the trial early and extend
+                        // the membership by a period nobody paid for.
                         return;
+                    }
+
+                    if ($amount > 0 || $reason === 'subscription_update') {
+                        $this->subscriptionService->confirmPlanChange($subId);
                     }
 
                     $gateway         = $event['gateway'] ?? 'stripe';

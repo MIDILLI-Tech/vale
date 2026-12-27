@@ -242,12 +242,17 @@ final class SafeRemoteFetcher
      *
      * @return array{status: int, location: ?string, headers: list<string>, stream: resource|null}
      */
+    private static function sanitizeUserAgent(string $userAgent): string
+    {
+        return str_replace(["\r", "\n", "\0"], '', $userAgent);
+    }
+
     private static function openStream(string $url, string $userAgent, int $timeout): array
     {
         $context = stream_context_create([
             'http' => [
                 'method'          => 'GET',
-                'header'          => 'User-Agent: ' . $userAgent . "\r\n",
+                'header'          => 'User-Agent: ' . self::sanitizeUserAgent($userAgent) . "\r\n",
                 'follow_location' => 0,
                 'ignore_errors'   => true,
                 'timeout'         => $timeout,

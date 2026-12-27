@@ -327,6 +327,8 @@ final class ContentTypeController
             $type->setSlug(new Slug($newSlugStr));
             // Update all posts with old content_type to new slug
             $this->posts->updateContentType($oldSlugStr, $newSlugStr);
+            // Categories and tags belong to the content type as well.
+            $this->contentTypes->renameContentTypeReferences($oldSlugStr, $newSlugStr);
             // Update permissions (e.g. cpt.evimevim.* -> cpt.kamil.*)
             $this->roles->renameContentTypePermissions($oldSlugStr, $newSlugStr);
         }

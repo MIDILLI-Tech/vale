@@ -48,7 +48,7 @@
     {% endif %}
 
     <div class="mt-10 text-center">
-        <a href="{{ url('/account/profile') }}" class="inline-flex items-center gap-2 rounded-lg bg-gray-900 px-8 py-3 text-sm font-bold text-white hover:bg-gray-800 transition-all shadow-md">
+        <a href="{{ url(routing_account_prefix ~ '/profile') }}" class="inline-flex items-center gap-2 rounded-lg bg-gray-900 px-8 py-3 text-sm font-bold text-white hover:bg-gray-800 transition-all shadow-md">
             {{ __('Go to My Profile') }}
             <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3"/></svg>
         </a>

@@ -9,6 +9,7 @@ use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Server\MiddlewareInterface;
 use Psr\Http\Server\RequestHandlerInterface;
 use Slim\Psr7\Response;
+use ValeApp\Infrastructure\Persistence\DbalSettingsRepository;
 use ValeApp\Infrastructure\Session\SessionManager;
 
 /**
@@ -18,6 +19,7 @@ final class AuthMiddleware implements MiddlewareInterface
 {
     public function __construct(
         private readonly SessionManager $session,
+        private readonly ?DbalSettingsRepository $settings = null,
     ) {
     }
 
@@ -33,7 +35,7 @@ final class AuthMiddleware implements MiddlewareInterface
                 $target .= '?' . $uri->getQuery();
             }
 
-            $loginUrl = site_url('/login') . '?redirect=' . urlencode($target);
+            $loginUrl = $this->loginUrl() . '?redirect=' . urlencode($target);
             $response = new Response(302);
             return $response->withHeader('Location', $loginUrl);
         }
@@ -45,5 +47,13 @@ final class AuthMiddleware implements MiddlewareInterface
             ->withAttribute('user_permissions', $this->session->get('user_permissions', []));
 
         return $handler->handle($request);
+    }
+
+    private function loginUrl(): string
+    {
+        $settings = $this->settings ?? DbalSettingsRepository::getInstance();
+        $prefix   = trim((string) ($settings?->get('routing_login_prefix', '/login') ?? '/login'));
+
+        return site_url('/' . ltrim($prefix !== '' ? $prefix : '/login', '/'));
     }
 }

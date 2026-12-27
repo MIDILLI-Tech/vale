@@ -859,6 +859,15 @@ final class ShopController
         $cartChanged = false;
         $cartFlash   = [];
 
+        $userTags = [];
+        $userId   = $this->session->get('user_id');
+        if ($userId !== null) {
+            $subscriber = $this->subscribers->findByUserId((int) $userId);
+            if ($subscriber !== null) {
+                $userTags = $subscriber->getTags();
+            }
+        }
+
         foreach ($cartItems as $cartKey => $data) {
             $qty           = is_array($data) ? (int) ($data['qty'] ?? 1) : (int) $data;
             $customAttrs   = is_array($data) ? ($data['custom'] ?? []) : [];
@@ -884,6 +893,14 @@ final class ShopController
                 unset($cartItems[$cartKey]);
                 $cartChanged = true;
                 $cartFlash[] = $this->translator->get('":name" is no longer available and was removed from your cart.', [':name' => htmlspecialchars($product->getName(), ENT_QUOTES, 'UTF-8')]);
+                continue;
+            }
+
+            $accessTags = $product->getAccessTags();
+            if ($accessTags !== [] && empty(array_intersect($accessTags, $userTags))) {
+                unset($cartItems[$cartKey]);
+                $cartChanged = true;
+                $cartFlash[] = $this->translator->get('":name" requires an active membership and was removed from your cart.', [':name' => htmlspecialchars($product->getName(), ENT_QUOTES, 'UTF-8')]);
                 continue;
             }
 

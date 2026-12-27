@@ -129,9 +129,35 @@ final readonly class PaymentSettlement
         }
 
         $coupon = $this->coupons->findByCode($code);
-        if ($coupon !== null && $this->coupons->incrementUsesIfAvailable((int) $coupon->getId())) {
+        if ($coupon === null) {
             $this->orders->resetCouponReturn((int) $order->getId());
             $order->setCouponReturned(false);
+
+            return;
         }
+
+        if ($this->coupons->incrementUsesIfAvailable((int) $coupon->getId())) {
+            $this->orders->resetCouponReturn((int) $order->getId());
+            $order->setCouponReturned(false);
+
+            return;
+        }
+
+        // The coupon reached its limit while this order's reservation was
+        // released. The customer already paid the discounted amount, so count
+        // the use honestly, clear the returned marker and record the overrun
+        // once instead of leaving a paid order marked as returned.
+        $this->coupons->incrementUses((int) $coupon->getId());
+        $this->orders->resetCouponReturn((int) $order->getId());
+        $order->setCouponReturned(false);
+        $this->orderLogs?->add(
+            (int) $order->getId(),
+            'coupon_limit_exceeded',
+            'Coupon ' . $code . ' was reused by paid order ' . $order->getOrderNumber()
+                . ' after its limit was reached.',
+            'system',
+            null,
+            'System',
+        );
     }
 }

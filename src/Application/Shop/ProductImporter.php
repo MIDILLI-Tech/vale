@@ -1961,6 +1961,13 @@ final class ProductImporter
                     }
                     $productId = (int) $existing;
                     $this->updateProductFromRow($productId, $normalized, $importMedia);
+                    $variationsJson = $normalized['variations'] ?? '';
+                    if ($variationsJson !== '' && is_string($variationsJson)) {
+                        $variations = json_decode($variationsJson, true);
+                        if (is_array($variations)) {
+                            $variants += $this->syncVariationsForProduct($productId, $variations, $importMedia);
+                        }
+                    }
                     $imported++;
                     continue;
                 }
@@ -2211,78 +2218,149 @@ final class ProductImporter
                 continue;
             }
 
-            $attrs = $v['attributes'] ?? [];
-            if (!is_array($attrs)) {
-                $attrs = json_decode((string) $attrs, true) ?: [];
-            }
-
-            $imageId = null;
-            if (isset($v['image_url'])) {
-                $imageId = $this->resolveMediaId($v['image_url'], $importMedia);
-            } elseif (isset($v['image'])) {
-                $imageId = $this->resolveMediaId($v['image'], $importMedia);
-            }
-
-            $dlFileIds = [];
-            if (isset($v['download_files']) && is_array($v['download_files'])) {
-                foreach ($v['download_files'] as $dlUrl) {
-                    if ($dlId = $this->resolveMediaId($dlUrl, $importMedia)) {
-                        $dlFileIds[] = $dlId;
-                    }
-                }
-            }
-
-            $data = [
-                'product_id'                 => $productId,
-                'attributes'                 => json_encode($attrs ?: new \stdClass()),
-                'sku'                        => $this->nullIfEmpty($v['sku'] ?? ''),
-                'price'                      => $this->toFloat($v['price'] ?? 0),
-                'sale_price'                 => $this->toFloatOrNull($v['sale_price'] ?? ''),
-                'sale_price_start'           => $this->parseDate($v['sale_price_start'] ?? ''),
-                'sale_price_end'             => $this->parseDate($v['sale_price_end'] ?? ''),
-                'stock_quantity'             => (int) ($v['stock_quantity'] ?? 0),
-                'stock_status'               => $this->toEnum($v['stock_status'] ?? '', 'in_stock', ['in_stock', 'out_of_stock', 'on_backorder']),
-                'image_id'                   => $imageId,
-                'download_mode'              => $this->toEnum($v['download_mode'] ?? '', 'use_parent', ['use_parent', 'internal', 'external', 'physical']),
-                'download_file_id'           => null,
-                'download_url'               => $this->nullIfEmpty($v['download_url'] ?? ''),
-                'download_url_proxy'         => $this->toBool($v['download_url_proxy'] ?? '') ? 1 : 0,
-                'download_limit'             => (int) ($v['download_limit'] ?? 0),
-                'download_expiry_days'       => (int) ($v['download_expiry_days'] ?? 0),
-                'shipping_class'             => $this->toEnum($v['shipping_class'] ?? '', 'use_parent', ['use_parent', 'use_global', 'free', 'digital', 'custom', 'do_not_ship']),
-                'shipping_cost'              => $this->toFloatOrNull($v['shipping_cost'] ?? ''),
-                'shipping_country_overrides' => $this->encodeJson($v['shipping_country_overrides'] ?? ''),
-                'vat_mode'                   => $this->toEnum($v['vat_mode'] ?? '', 'use_parent', ['use_parent', 'use_global', 'custom']),
-                'vat_rate'                   => $this->toFloatOrNull($v['vat_rate'] ?? ''),
-                'weight'                     => $this->toFloatOrNull($v['weight'] ?? ''),
-                'length'                     => $this->toFloatOrNull($v['length'] ?? ''),
-                'width'                      => $this->toFloatOrNull($v['width'] ?? ''),
-                'height'                     => $this->toFloatOrNull($v['height'] ?? ''),
-                'unit'                       => $this->nullIfEmpty($v['unit'] ?? ''),
-                'base_amount'                => $this->toFloatOrNull($v['base_amount'] ?? ''),
-                'batch_number'               => $this->nullIfEmpty($v['batch_number'] ?? ''),
-                'warranty_months'            => $this->toIntOrNull($v['warranty_months'] ?? ''),
-                'refund_mode'                => $this->toEnum($v['refund_mode'] ?? '', 'use_parent', ['use_parent', 'allow', 'non_refundable']),
-            ];
+            [$data, $dlFileIds] = $this->buildVariationData($productId, $v, $importMedia);
 
             $this->db->insert(VL_DB_PREFIX . 'product_variations', $data);
             $variationId = (int) $this->db->lastInsertId();
             $count++;
 
-            if ($dlFileIds !== []) {
-                foreach ($dlFileIds as $order => $mediaId) {
-                    $this->db->insert(VL_DB_PREFIX . 'product_variation_download_files', [
-                        'product_id'   => $productId,
-                        'variation_id' => $variationId,
-                        'media_id'     => (int) $mediaId,
-                        'sort_order'   => $order,
-                        'created_at'   => date('Y-m-d H:i:s'),
-                    ]);
-                }
+            $this->insertVariationDownloadFiles($productId, $variationId, $dlFileIds);
+        }
+
+        return $count;
+    }
+
+    private function syncVariationsForProduct(int $productId, array $variations, bool $importMedia): int
+    {
+        $existing = $this->db->fetchAllAssociative(
+            'SELECT id, sku FROM ' . VL_DB_PREFIX . 'product_variations WHERE product_id = ?',
+            [$productId],
+        );
+
+        $bySku = [];
+        foreach ($existing as $row) {
+            $sku = trim((string) ($row['sku'] ?? ''));
+            if ($sku !== '') {
+                $bySku[$sku] = (int) ($row['id'] ?? 0);
+            }
+        }
+
+        $kept  = [];
+        $count = 0;
+
+        foreach ($variations as $v) {
+            if (!is_array($v)) {
+                continue;
+            }
+
+            [$data, $dlFileIds] = $this->buildVariationData($productId, $v, $importMedia);
+            $sku         = trim((string) ($data['sku'] ?? ''));
+            $variationId = $sku !== '' ? ($bySku[$sku] ?? null) : null;
+
+            if ($variationId !== null && $variationId > 0) {
+                $this->db->update(VL_DB_PREFIX . 'product_variations', $data, ['id' => $variationId]);
+                $this->db->delete(VL_DB_PREFIX . 'product_variation_download_files', ['variation_id' => $variationId]);
+                $kept[$variationId] = true;
+            } else {
+                $this->db->insert(VL_DB_PREFIX . 'product_variations', $data);
+                $variationId = (int) $this->db->lastInsertId();
+            }
+
+            $count++;
+            $this->insertVariationDownloadFiles($productId, $variationId, $dlFileIds);
+        }
+
+        foreach ($existing as $row) {
+            $id = (int) ($row['id'] ?? 0);
+            if ($id > 0 && !isset($kept[$id])) {
+                $this->db->delete(VL_DB_PREFIX . 'product_variation_download_files', ['variation_id' => $id]);
+                $this->db->delete(VL_DB_PREFIX . 'product_variations', ['id' => $id]);
             }
         }
 
         return $count;
+    }
+
+    /**
+     * @return array{0: array<string, mixed>, 1: list<int>}
+     */
+    private function buildVariationData(int $productId, array $v, bool $importMedia): array
+    {
+        $attrs = $v['attributes'] ?? [];
+        if (!is_array($attrs)) {
+            $attrs = json_decode((string) $attrs, true) ?: [];
+        }
+
+        $imageId = null;
+        if (isset($v['image_url'])) {
+            $imageId = $this->resolveMediaId($v['image_url'], $importMedia);
+        } elseif (isset($v['image'])) {
+            $imageId = $this->resolveMediaId($v['image'], $importMedia);
+        }
+
+        $dlFileIds = [];
+        if (isset($v['download_files']) && is_array($v['download_files'])) {
+            foreach ($v['download_files'] as $dlUrl) {
+                if ($dlId = $this->resolveMediaId($dlUrl, $importMedia)) {
+                    $dlFileIds[] = $dlId;
+                }
+            }
+        }
+
+        $data = [
+            'product_id'                 => $productId,
+            'attributes'                 => json_encode($attrs ?: new \stdClass()),
+            'sku'                        => $this->nullIfEmpty($v['sku'] ?? ''),
+            'price'                      => $this->toFloat($v['price'] ?? 0),
+            'sale_price'                 => $this->toFloatOrNull($v['sale_price'] ?? ''),
+            'sale_price_start'           => $this->parseDate($v['sale_price_start'] ?? ''),
+            'sale_price_end'             => $this->parseDate($v['sale_price_end'] ?? ''),
+            'stock_quantity'             => (int) ($v['stock_quantity'] ?? 0),
+            'stock_status'               => $this->toEnum($v['stock_status'] ?? '', 'in_stock', ['in_stock', 'out_of_stock', 'on_backorder']),
+            'image_id'                   => $imageId,
+            'download_mode'              => $this->toEnum($v['download_mode'] ?? '', 'use_parent', ['use_parent', 'internal', 'external', 'physical']),
+            'download_file_id'           => null,
+            'download_url'               => $this->nullIfEmpty($v['download_url'] ?? ''),
+            'download_url_proxy'         => $this->toBool($v['download_url_proxy'] ?? '') ? 1 : 0,
+            'download_limit'             => (int) ($v['download_limit'] ?? 0),
+            'download_expiry_days'       => (int) ($v['download_expiry_days'] ?? 0),
+            'shipping_class'             => $this->toEnum($v['shipping_class'] ?? '', 'use_parent', ['use_parent', 'use_global', 'free', 'digital', 'custom', 'do_not_ship']),
+            'shipping_cost'              => $this->toFloatOrNull($v['shipping_cost'] ?? ''),
+            'shipping_country_overrides' => $this->encodeJson($v['shipping_country_overrides'] ?? ''),
+            'vat_mode'                   => $this->toEnum($v['vat_mode'] ?? '', 'use_parent', ['use_parent', 'use_global', 'custom']),
+            'vat_rate'                   => $this->toFloatOrNull($v['vat_rate'] ?? ''),
+            'weight'                     => $this->toFloatOrNull($v['weight'] ?? ''),
+            'length'                     => $this->toFloatOrNull($v['length'] ?? ''),
+            'width'                      => $this->toFloatOrNull($v['width'] ?? ''),
+            'height'                     => $this->toFloatOrNull($v['height'] ?? ''),
+            'unit'                       => $this->nullIfEmpty($v['unit'] ?? ''),
+            'base_amount'                => $this->toFloatOrNull($v['base_amount'] ?? ''),
+            'batch_number'               => $this->nullIfEmpty($v['batch_number'] ?? ''),
+            'warranty_months'            => $this->toIntOrNull($v['warranty_months'] ?? ''),
+            'refund_mode'                => $this->toEnum($v['refund_mode'] ?? '', 'use_parent', ['use_parent', 'allow', 'non_refundable']),
+        ];
+
+        return [$data, $dlFileIds];
+    }
+
+    /**
+     * @param list<int> $dlFileIds
+     */
+    private function insertVariationDownloadFiles(int $productId, int $variationId, array $dlFileIds): void
+    {
+        if ($dlFileIds === []) {
+            return;
+        }
+
+        foreach ($dlFileIds as $order => $mediaId) {
+            $this->db->insert(VL_DB_PREFIX . 'product_variation_download_files', [
+                'product_id'   => $productId,
+                'variation_id' => $variationId,
+                'media_id'     => (int) $mediaId,
+                'sort_order'   => $order,
+                'created_at'   => date('Y-m-d H:i:s'),
+            ]);
+        }
     }
 
     private function syncProductCategories(int $productId, string $raw): void

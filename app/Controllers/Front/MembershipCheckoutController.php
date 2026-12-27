@@ -95,7 +95,7 @@ final class MembershipCheckoutController
         $userId = $this->session->get('user_id');
         if ($userId === null) {
             $this->session->set('redirect_after_login', $this->membershipPrefix() . '/checkout/' . $planId);
-            return $response->withHeader('Location', site_url('/login') . '?redirect=' . urlencode($this->membershipPrefix() . '/checkout/' . $planId))->withStatus(302);
+            return $response->withHeader('Location', $this->loginUrl() . '?redirect=' . urlencode($this->membershipPrefix() . '/checkout/' . $planId))->withStatus(302);
         }
 
         $subscriber = $this->subscribers->findByUserId((int) $userId);
@@ -161,7 +161,7 @@ final class MembershipCheckoutController
 
         $userId = $this->session->get('user_id');
         if ($userId === null) {
-            return $response->withHeader('Location', site_url('/login'))->withStatus(302);
+            return $response->withHeader('Location', $this->loginUrl())->withStatus(302);
         }
 
         $subscriber = $this->subscribers->findByUserId((int) $userId);
@@ -261,7 +261,7 @@ final class MembershipCheckoutController
 
         $userId = $this->session->get('user_id');
         if ($userId === null) {
-            return $response->withHeader('Location', site_url('/login'))->withStatus(302);
+            return $response->withHeader('Location', $this->loginUrl())->withStatus(302);
         }
 
         $planId = (int) ($this->session->get('stripe_pending_plan_id', 0));
@@ -391,7 +391,7 @@ final class MembershipCheckoutController
 
         $userId = $this->session->get('user_id');
         if ($userId === null) {
-            return $response->withHeader('Location', site_url('/login'))->withStatus(302);
+            return $response->withHeader('Location', $this->loginUrl())->withStatus(302);
         }
 
         $planId = (int) ($this->session->get('paypal_pending_plan_id', 0));
@@ -639,7 +639,7 @@ final class MembershipCheckoutController
     {
         $userId = $this->session->get('user_id');
         if ($userId === null) {
-            return $response->withHeader('Location', site_url('/login'))->withStatus(302);
+            return $response->withHeader('Location', $this->loginUrl())->withStatus(302);
         }
 
         $planId = (int) ($request->getParsedBody()['plan_id'] ?? 0);
@@ -675,7 +675,7 @@ final class MembershipCheckoutController
     {
         $userId = $this->session->get('user_id');
         if ($userId === null) {
-            return $response->withHeader('Location', site_url('/login'))->withStatus(302);
+            return $response->withHeader('Location', $this->loginUrl())->withStatus(302);
         }
 
         if ($this->subscriptionService->cancelScheduledPlanChange((int) $userId)) {
@@ -706,7 +706,7 @@ final class MembershipCheckoutController
         }
 
         if ($userId === null) {
-            return $response->withHeader('Location', site_url('/login'))->withStatus(302);
+            return $response->withHeader('Location', $this->loginUrl())->withStatus(302);
         }
 
         $sub = $this->subscriptionService->findActiveByUserId((int) $userId);
@@ -1112,7 +1112,7 @@ final class MembershipCheckoutController
             'amount'          => $amount,
             'currency_symbol' => $currencySymbol,
             'currency'        => $currency,
-            'membership_url'  => absolute_url('/membership', [], ['lang' => $locale]),
+            'membership_url'  => $this->membershipUrl($locale),
         ];
 
         $template = match ($type) {
@@ -1161,6 +1161,18 @@ final class MembershipCheckoutController
     private function membershipPrefix(): string
     {
         return '/' . ltrim($this->settings->get('routing_membership_prefix', '/membership'), '/') ?: '/membership';
+    }
+
+    private function loginUrl(): string
+    {
+        $prefix = trim((string) ($this->settings->get('routing_login_prefix', '/login') ?? '/login'));
+
+        return site_url('/' . ltrim($prefix !== '' ? $prefix : '/login', '/'));
+    }
+
+    private function membershipUrl(string $locale): string
+    {
+        return absolute_url($this->membershipPrefix(), [], ['lang' => $locale]);
     }
 
     private function fetchUser(int $userId): ?array

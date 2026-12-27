@@ -293,9 +293,10 @@ final class PluginUpdateService
             throw new InvalidPluginException('Plugin directory is missing.');
         }
 
-        $zipPath    = null;
-        $tempDir    = null;
-        $backupRoot = null;
+        $zipPath          = null;
+        $tempDir          = null;
+        $backupRoot       = null;
+        $migrationsBefore = null;
 
         try {
             $zipPath = $this->download($release->downloadUrl, $release->sha256);
@@ -345,29 +346,57 @@ final class PluginUpdateService
 
             $applied = 0;
             if ($this->plugins->isEnabled($slug)) {
-                $applied = count($this->migrator->migrate($slug)['applied']);
+                $migrationsBefore = $this->migrator->applied($slug);
+                $applied          = count($this->migrator->migrate($slug)['applied']);
             }
         } catch (PluginCapabilitiesChangedException $e) {
             // Not a failure: the update waits for an explicit approval, so it
             // must not land in the plugin's last-error field.
             throw $e;
         } catch (\Throwable $e) {
+            $migrationRollbackError = null;
+            if ($migrationsBefore !== null) {
+                // The new migration files are still on disk here, so the down
+                // callables can be loaded before the old files are restored.
+                try {
+                    $newlyApplied = array_values(array_diff($this->migrator->applied($slug), $migrationsBefore));
+                    for ($i = count($newlyApplied); $i > 0; $i--) {
+                        $this->migrator->rollback($slug);
+                    }
+                } catch (\Throwable $rollbackEx) {
+                    $migrationRollbackError = $rollbackEx;
+                }
+            }
+
             if ($backupRoot !== null) {
                 try {
                     $this->restoreDirectory($currentDir, $backupRoot . '/plugin');
                     $this->clearOpcodeCache();
                 } catch (\Throwable $restoreError) {
                     $this->storeError($slug, $e);
-                    throw new \RuntimeException(
-                        sprintf(
-                            'Plugin update failed: %s. Automatic rollback also failed: %s',
-                            $e->getMessage(),
-                            $restoreError->getMessage(),
-                        ),
-                        0,
-                        $e,
+                    $message = sprintf(
+                        'Plugin update failed: %s. Automatic rollback also failed: %s',
+                        $e->getMessage(),
+                        $restoreError->getMessage(),
                     );
+                    if ($migrationRollbackError !== null) {
+                        $message .= ' Migration rollback also failed: ' . $migrationRollbackError->getMessage();
+                    }
+                    throw new \RuntimeException($message, 0, $e);
                 }
+            }
+
+            if ($migrationRollbackError !== null) {
+                $this->storeError($slug, $e);
+                throw new \RuntimeException(
+                    sprintf(
+                        'Plugin update failed: %s. Migration rollback failed: %s',
+                        $e->getMessage(),
+                        $migrationRollbackError->getMessage(),
+                    ),
+                    0,
+                    $e,
+                );
             }
 
             $this->storeError($slug, $e);

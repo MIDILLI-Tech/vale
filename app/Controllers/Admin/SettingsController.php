@@ -232,11 +232,12 @@ final class SettingsController
         }
         $mailConfig['mail_active_theme'] = $activeThemeSlug;
 
-        if (!$canManageSettings) {
-            foreach (['mail_smtp_pass', 'mail_resend_api_key', 'mail_unosend_api_key', 'mail_mailgun_api_key', 'mail_sendgrid_api_key'] as $mailSecretKey) {
-                if (($mailConfig[$mailSecretKey] ?? '') !== '') {
-                    $mailConfig[$mailSecretKey] = '••••••••';
-                }
+        // Mail secrets are never sent back to the browser. The form only shows
+        // a placeholder; MailController::save keeps the stored value when it is
+        // submitted unchanged.
+        foreach (['mail_smtp_pass', 'mail_resend_api_key', 'mail_unosend_api_key', 'mail_mailgun_api_key', 'mail_sendgrid_api_key'] as $mailSecretKey) {
+            if (($mailConfig[$mailSecretKey] ?? '') !== '') {
+                $mailConfig[$mailSecretKey] = '••••••••';
             }
         }
 

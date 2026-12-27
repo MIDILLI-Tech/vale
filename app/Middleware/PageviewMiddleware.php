@@ -356,13 +356,28 @@ final class PageviewMiddleware implements MiddlewareInterface
         $ip           = vl_client_ip($request);
         $serverParams = $request->getServerParams();
         $ua           = $serverParams['HTTP_USER_AGENT'] ?? null;
+        $uaPart       = is_string($ua) ? substr($ua, 0, 50) : '';
 
         $ipMode = $this->settings->get('ip_privacy_mode', 'mask') ?? 'mask';
         $anonIp = $this->ipAnonymizer->anonymize($ip, $ipMode);
 
-        return $anonIp !== null
-            ? hash('sha256', $anonIp . '|' . ($ua !== null ? substr($ua, 0, 50) : ''))
-            : hash('sha256', ($ua ?? '') . '|' . random_bytes(8));
+        if ($anonIp !== null) {
+            return hash('sha256', $anonIp . '|' . $uaPart);
+        }
+
+        // IP is removed: identify the visitor by their session instead. The raw
+        // session id never leaves this method, only its hash is persisted.
+        $cookies = $request->getCookieParams();
+        $session = $cookies['vl_session'] ?? null;
+        if (!is_string($session) || $session === '') {
+            $session = session_status() === PHP_SESSION_ACTIVE ? session_id() : '';
+        }
+        if ($session !== '') {
+            return hash('sha256', 'session:' . $session . '|' . $uaPart);
+        }
+
+        // Cookieless visitor in remove mode: stable per user agent and UTC day.
+        return hash('sha256', 'anon:' . $uaPart . '|' . gmdate('Y-m-d'));
     }
 
     private function incrementContentCounter(string $path, string $visitorId): void

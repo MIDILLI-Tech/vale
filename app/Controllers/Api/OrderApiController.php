@@ -7,6 +7,7 @@ namespace ValeApp\App\Controllers\Api;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use ValeApp\Application\Shop\ChangeOrderStatusUseCase;
+use ValeApp\Application\Shop\InvoiceVatBreakdown;
 use ValeApp\Application\Shop\OrderStatusEffects;
 use ValeApp\Application\Shop\UpdateOrderTrackingUseCase;
 use ValeApp\Application\Shop\VariationPrice;
@@ -14,7 +15,9 @@ use ValeApp\Domain\Shared\Event\EventDispatcherInterface;
 use ValeApp\Domain\Shared\Exception\ValidationException;
 use ValeApp\Domain\Shared\ValueObject\Pagination;
 use ValeApp\Domain\Shop\Entity\Order;
+use ValeApp\Domain\Shop\Entity\Product;
 use ValeApp\Domain\Shop\OrderStatus;
+use ValeApp\Domain\Shop\Repository\CountryTaxRateRepositoryInterface;
 use ValeApp\Domain\Shop\Repository\CouponRepositoryInterface;
 use ValeApp\Domain\Shop\Repository\OrderLogRepositoryInterface;
 use ValeApp\Domain\Shop\Repository\OrderRepositoryInterface;
@@ -50,6 +53,7 @@ final class OrderApiController
         private readonly UpdateOrderTrackingUseCase $updateOrderTracking,
         private readonly DbalSettingsRepository $settings,
         private readonly ?AdminSearchCache $searchCache = null,
+        private readonly ?CountryTaxRateRepositoryInterface $countryTaxRates = null,
     ) {
     }
 
@@ -229,6 +233,8 @@ final class OrderApiController
             $errors['billing.email'] = ['A valid billing email address is required.'];
         }
 
+        $taxPolicy = $this->resolveTaxPolicyForCountry(strtoupper(trim($billing['country'])));
+
         // ── Line items ──
         $rawItems = $data['items'] ?? [];
         if (!is_array($rawItems) || $rawItems === []) {
@@ -255,6 +261,7 @@ final class OrderApiController
                 $sku            = trim((string) ($row['sku'] ?? '')) ?: null;
                 $variationData  = null;
                 $variationRow   = null;
+                $product        = null;
                 $batchNumber    = null;
                 $warrantyMonths = null;
 
@@ -360,6 +367,12 @@ final class OrderApiController
                     'price'           => $price,
                     'subtotal'        => $lineSubtotal,
                     'variation_data'  => $variationData,
+                    'tax_rate'        => $this->manualLineVatRate(
+                        $product,
+                        $variationRow,
+                        $billing['country'],
+                        $taxPolicy,
+                    ),
                 ];
             }
         }
@@ -426,6 +439,21 @@ final class OrderApiController
 
         $totalDiscount = min($manualDiscount + $couponDiscount, $subtotal + $shipping);
 
+        // Prices are gross: extract the included VAT the way the admin manual
+        // order screen and checkout do. Tax is never added on top of total.
+        $goodsDiscount = min($totalDiscount, $subtotal);
+        $tax           = InvoiceVatBreakdown::includedTax($shipping, $taxPolicy['rate']);
+        foreach ($items as &$item) {
+            if (($item['tax_rate'] ?? 0.0) <= 0.0) {
+                $item['tax_rate'] = null;
+                continue;
+            }
+            $share              = $subtotal > 0.0 ? $goodsDiscount * $item['subtotal'] / $subtotal : 0.0;
+            $item['tax_amount'] = InvoiceVatBreakdown::includedTax($item['subtotal'] - $share, $item['tax_rate']);
+            $tax += $item['tax_amount'];
+        }
+        unset($item);
+
         // ── Shipping address ──
         $shippingInput      = (array) ($data['shipping_address'] ?? []);
         $shippingAddress    = [
@@ -462,7 +490,8 @@ final class OrderApiController
         if ($status === OrderStatus::COMPLETED) {
             $order->setPaidAt(new \DateTimeImmutable());
         }
-        $order->calculateTotal();
+        $order->setTax(round($tax, 2));
+        $order->setTotal(round($subtotal + $shipping - $totalDiscount, 2));
         $this->orders->save($order);
         if ($usedCoupon !== null) {
             $this->coupons->incrementUses((int) $usedCoupon->getId());
@@ -669,5 +698,108 @@ final class OrderApiController
     private static function toFloat(mixed $value): float
     {
         return is_scalar($value) ? (float) str_replace(',', '.', (string) $value) : 0.0;
+    }
+
+    /** @return array{regime:string,rate:float,zero_reason:string} */
+    private function resolveTaxPolicyForCountry(string $countryCode): array
+    {
+        $legacyRate     = (string) ($this->settings->get('tax_rate', '19') ?? '19');
+        $globalRateRaw  = (string) ($this->settings->get('tax_default_rate', $legacyRate) ?? $legacyRate);
+        $globalRate     = max(0.0, (float) str_replace(',', '.', $globalRateRaw));
+        $companyCountry = strtoupper(trim((string) ($this->settings->get('shop_country', '') ?? '')));
+
+        if ($countryCode !== '' && $this->countryTaxRates !== null) {
+            $countryTax = $this->countryTaxRates->findByCountry($countryCode);
+            if ($countryTax !== null) {
+                if ($countryTax->getRegime() === 'normal_vat') {
+                    return [
+                        'regime'      => 'normal_vat',
+                        'rate'        => $countryTax->getRate() ?? $globalRate,
+                        'zero_reason' => '',
+                    ];
+                }
+                $zeroReason = trim($countryTax->getZeroReason() ?? '');
+                if ($zeroReason === '') {
+                    $zeroReason = 'No tax applied (0%).';
+                }
+                return ['regime' => 'no_tax', 'rate' => 0.0, 'zero_reason' => $zeroReason];
+            }
+
+            $fallback = $this->countryTaxRates->findFallback();
+            if ($fallback !== null) {
+                $fbRegime = $fallback->getRegime();
+                if ($fbRegime === 'use_global') {
+                    $companyRate = $this->countryTaxRates->findByCountry($companyCountry);
+                    if ($companyRate !== null && $companyRate->getRegime() === 'normal_vat') {
+                        return [
+                            'regime'      => 'normal_vat',
+                            'rate'        => $companyRate->getRate() ?? $globalRate,
+                            'zero_reason' => '',
+                        ];
+                    }
+                    return $this->buildGlobalTaxPolicy($globalRate);
+                }
+                if ($fbRegime === 'normal_vat') {
+                    return [
+                        'regime'      => 'normal_vat',
+                        'rate'        => $fallback->getRate() ?? $globalRate,
+                        'zero_reason' => '',
+                    ];
+                }
+                $zeroReason = trim($fallback->getZeroReason() ?? '');
+                if ($zeroReason === '') {
+                    $zeroReason = 'No tax applied (0%).';
+                }
+                return ['regime' => 'no_tax', 'rate' => 0.0, 'zero_reason' => $zeroReason];
+            }
+        }
+
+        return $this->buildGlobalTaxPolicy($globalRate);
+    }
+
+    /** @return array{regime:string,rate:float,zero_reason:string} */
+    private function buildGlobalTaxPolicy(float $globalRate): array
+    {
+        $regime = (string) ($this->settings->get('tax_regime', 'normal_vat') ?? 'normal_vat');
+        if (in_array($regime, ['kleinunternehmer', 'vat_exempt'], true)) {
+            $regime = 'no_tax';
+        }
+        if (!in_array($regime, ['normal_vat', 'no_tax'], true)) {
+            $regime = 'normal_vat';
+        }
+
+        $rate       = $regime === 'normal_vat' ? $globalRate : 0.0;
+        $zeroReason = trim((string) ($this->settings->get('tax_zero_reason_default', '') ?? ''));
+        if ($regime === 'no_tax' && $zeroReason === '') {
+            $zeroReason = 'No tax applied (0%).';
+        }
+
+        return ['regime' => $regime, 'rate' => $rate, 'zero_reason' => $zeroReason];
+    }
+
+    /**
+     * @param array<string, mixed>|null $variation
+     * @param array{regime:string,rate:float,zero_reason:string} $taxPolicy
+     */
+    private function manualLineVatRate(?Product $product, ?array $variation, string $country, array $taxPolicy): float
+    {
+        if ($taxPolicy['regime'] !== 'normal_vat') {
+            return 0.0;
+        }
+
+        $override      = $product?->getVatCountryOverrides()[strtoupper($country)] ?? [];
+        $overrideMode  = (string) ($override['mode'] ?? 'use_global');
+        $variationMode = (string) ($variation['vat_mode'] ?? 'use_parent');
+
+        $rate = match (true) {
+            $overrideMode           === 'none'       => 0.0,
+            $overrideMode           === 'custom'     => $override['rate']      ?? 0.0,
+            $variationMode          === 'custom'     => $variation['vat_rate'] ?? 0.0,
+            $variationMode          === 'use_global' => $taxPolicy['rate'],
+            $product?->getVatMode() === 'custom'     => $product->getVatRate() ?? 0.0,
+            default                                  => $taxPolicy['rate'],
+        };
+
+        return max(0.0, (float) $rate);
     }
 }

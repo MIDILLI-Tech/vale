@@ -8,6 +8,7 @@ use ValeApp\Domain\Content\Repository\PostRepositoryInterface;
 use ValeApp\Domain\Menu\Entity\Menu;
 use ValeApp\Domain\Menu\Entity\MenuItem;
 use ValeApp\Domain\Menu\Repository\MenuRepositoryInterface;
+use ValeApp\Domain\Shared\Repository\SettingsRepositoryInterface;
 use ValeApp\Domain\Shared\ValueObject\Slug;
 
 /**
@@ -30,6 +31,7 @@ final class LegalFooterMenuService
     public function __construct(
         private readonly MenuRepositoryInterface $menus,
         private readonly PostRepositoryInterface $posts,
+        private readonly ?SettingsRepositoryInterface $settings = null,
     ) {
     }
 
@@ -114,7 +116,7 @@ final class LegalFooterMenuService
             $item = new MenuItem((int) $menu->getId(), $label);
             $item->setType('page');
             $item->setReferenceId($page->getId());
-            $item->setUrl('/' . ltrim($this->posts->buildPagePath($page), '/'));
+            $item->setUrl('/' . ltrim($this->pagePrefix() . $this->posts->buildPagePath($page), '/'));
             $item->setParentId($heading->getId());
             $item->setCssClass(self::MANAGED_CLASS);
             $item->setSortOrder($this->nextSortOrder($items));
@@ -181,6 +183,13 @@ final class LegalFooterMenuService
         }
 
         return $max + 1;
+    }
+
+    private function pagePrefix(): string
+    {
+        $prefix = trim((string) ($this->settings?->get('routing_page_prefix', '') ?? ''), '/');
+
+        return $prefix === '' ? '' : $prefix . '/';
     }
 
     private function findPublishedPage(string $slug): ?\ValeApp\Domain\Content\Entity\Post

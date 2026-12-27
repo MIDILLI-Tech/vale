@@ -165,7 +165,7 @@ final class DbalCategoryRepository implements CategoryRepositoryInterface
         });
     }
 
-    public function slugExists(string $slug, ?int $excludeId = null, ?string $contentType = null): bool
+    public function slugExists(string $slug, ?int $excludeId = null, ?string $contentType = null, ?string $language = null): bool
     {
         $sql    = 'SELECT COUNT(*) FROM ' . VL_DB_PREFIX . 'categories' . ' WHERE slug = ?';
         $params = [$slug];
@@ -174,6 +174,12 @@ final class DbalCategoryRepository implements CategoryRepositoryInterface
         if ($contentType !== null) {
             $sql    .= ' AND content_type = ?';
             $params[] = $contentType;
+            $types[]  = ParameterType::STRING;
+        }
+
+        if ($language !== null) {
+            $sql    .= ' AND language = ?';
+            $params[] = $language;
             $types[]  = ParameterType::STRING;
         }
 
