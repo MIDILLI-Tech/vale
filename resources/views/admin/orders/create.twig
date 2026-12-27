@@ -33,7 +33,7 @@
                     </div>
                     <div>
                         <label class="block text-xs font-medium text-gray-700 mb-1">Email <span class="text-red-500">*</span></label>
-                        <input type="email" name="email" required
+                        <input type="email" name="email" required @change="queueCouponRefresh()"
                                class="w-full rounded-lg border-gray-300 dark:border-gray-700 shadow-xs text-sm" placeholder="anna@example.com">
                     </div>
                     <div>
@@ -593,7 +593,14 @@ function manualOrder() {
             try {
                 const bp = window.APP_BASE_PATH || '';
                 const token = document.querySelector('input[name="_csrf_token"]')?.value || '';
-                const body = new URLSearchParams({ code: code, subtotal: String(this.subtotal) });
+                const body = new URLSearchParams({
+                    code: code,
+                    subtotal: String(this.subtotal),
+                    email: document.querySelector('input[name="email"]')?.value || '',
+                });
+                this.rows.forEach((row, idx) => {
+                    ['product_id', 'variation_id', 'price', 'qty'].forEach(key => body.set(`items[${idx}][${key}]`, row[key] ?? ''));
+                });
                 const res = await fetch(bp + '/admin/orders/coupon-preview', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-CSRF-Token': token },

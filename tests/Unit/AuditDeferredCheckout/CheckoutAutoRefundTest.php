@@ -178,10 +178,10 @@ final class CheckoutAutoRefundTest extends TestCase
             ];
         });
 
-        $order   = $this->order();
-        $logs    = [];
-        $flashes = [];
-        $events  = [];
+        $order      = $this->order();
+        $logs       = [];
+        $flashes    = [];
+        $events     = [];
         $controller = $this->controller($order, $stripe, $logs, $flashes, $events);
 
         $request = (new ServerRequestFactory())
@@ -218,10 +218,10 @@ final class CheckoutAutoRefundTest extends TestCase
             ];
         });
 
-        $order   = $this->order();
-        $logs    = [];
-        $flashes = [];
-        $events  = [];
+        $order      = $this->order();
+        $logs       = [];
+        $flashes    = [];
+        $events     = [];
         $controller = $this->controller($order, $stripe, $logs, $flashes, $events);
 
         $request = (new ServerRequestFactory())
@@ -255,10 +255,10 @@ final class CheckoutAutoRefundTest extends TestCase
             ];
         });
 
-        $order   = $this->order('banktransfer', 'bank-ref-1');
-        $logs    = [];
-        $flashes = [];
-        $events  = [];
+        $order      = $this->order('banktransfer', 'bank-ref-1');
+        $logs       = [];
+        $flashes    = [];
+        $events     = [];
         $controller = $this->controller($order, $stripe, $logs, $flashes, $events, ['auto_accept_digital_refunds' => '1']);
 
         $request = (new ServerRequestFactory())

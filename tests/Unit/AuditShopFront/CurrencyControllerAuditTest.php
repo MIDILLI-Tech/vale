@@ -37,7 +37,7 @@ final class CurrencyControllerAuditTest extends TestCase
     public function testSetCurrencyRejectsExternalRefererRedirect(): void
     {
         $request = (new ServerRequestFactory())
-            ->createServerRequest('POST', '/set-currency')
+            ->createServerRequest('POST', 'http://localhost/set-currency')
             ->withHeader('Referer', 'https://evil.example/phish')
             ->withParsedBody(['currency' => 'EUR']);
         $response = $this->controller()->set($request, (new ResponseFactory())->createResponse());
@@ -49,7 +49,7 @@ final class CurrencyControllerAuditTest extends TestCase
     public function testSetCurrencyKeepsSameOriginRefererPath(): void
     {
         $request = (new ServerRequestFactory())
-            ->createServerRequest('POST', '/set-currency')
+            ->createServerRequest('POST', 'http://localhost/set-currency')
             ->withHeader('Referer', 'http://localhost/shop?page=2')
             ->withParsedBody(['currency' => 'EUR']);
         $response = $this->controller()->set($request, (new ResponseFactory())->createResponse());

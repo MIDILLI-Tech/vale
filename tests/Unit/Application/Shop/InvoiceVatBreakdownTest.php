@@ -76,4 +76,11 @@ final class InvoiceVatBreakdownTest extends TestCase
         self::assertSame(100.0, $rows[0]['net']);
         self::assertSame(0.0, $rows[0]['tax']);
     }
+
+    public function testStoredLineTotalWinsOverTheRoundedUnitPrice(): void
+    {
+        self::assertSame(839.5, InvoiceVatBreakdown::lineGross(['price' => 8.4, 'quantity' => 100, 'subtotal' => 839.5]));
+        self::assertSame(840.0, InvoiceVatBreakdown::lineGross(['price' => 8.4, 'quantity' => 100, 'subtotal' => 0]));
+        self::assertSame(840.0, InvoiceVatBreakdown::lineGross(['price' => 8.4, 'quantity' => 100]));
+    }
 }

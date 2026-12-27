@@ -21,6 +21,7 @@ use ValeApp\Application\Shop\WithdrawalService;
 use ValeApp\Application\Webhook\OutboundWebhookService;
 use ValeApp\Domain\Shared\Event\EventDispatcherInterface;
 use ValeApp\Domain\Shared\ValueObject\Pagination;
+use ValeApp\Domain\Shop\Entity\Coupon;
 use ValeApp\Domain\Shop\Entity\Invoice;
 use ValeApp\Domain\Shop\Entity\Order;
 use ValeApp\Domain\Shop\Entity\OrderLog;
@@ -633,10 +634,12 @@ final class OrderController
         $payload = ['valid' => false, 'discount' => 0.0, 'free_shipping' => false];
 
         if ($code !== '') {
-            $coupon = $this->coupons->findByCode($code);
-            if ($coupon !== null && $coupon->getTargetType() === 'product' && $coupon->isValid($subtotal)) {
+            $lines  = $this->couponPreviewLines(is_array($body['items'] ?? null) ? $body['items'] : []);
+            $email  = is_string($body['email'] ?? null) ? $body['email'] : '';
+            $coupon = $this->applicableCoupon($code, $subtotal, $lines, $email);
+            if ($coupon !== null) {
                 $payload['valid']         = true;
-                $payload['discount']      = round($coupon->calculateDiscount($subtotal), 2);
+                $payload['discount']      = round($coupon->calculateDiscountForLines($lines), 2);
                 $payload['free_shipping'] = $coupon->hasFreeShipping();
             }
         }
@@ -644,6 +647,61 @@ final class OrderController
         $response->getBody()->write(json_encode($payload));
 
         return $response->withHeader('Content-Type', 'application/json');
+    }
+
+    /**
+     * The coupon, if a manual order with these lines and this customer may use it.
+     *
+     * @param array<int, array{price: float, qty: int, product_id: int, category_ids: int[], variation_id: int}> $lines
+     */
+    private function applicableCoupon(string $code, float $subtotal, array $lines, string $email): ?Coupon
+    {
+        $coupon = $this->coupons->findByCode($code);
+        if ($coupon === null
+            || $coupon->getTargetType() !== 'product'
+            || !$coupon->isValid($subtotal)
+            || $coupon->eligibleLines($lines) === []
+        ) {
+            return null;
+        }
+
+        $email   = strtolower(trim($email));
+        $allowed = $coupon->getAllowedEmails();
+        if ($allowed !== [] && !in_array($email, $allowed, true)) {
+            return null;
+        }
+
+        $maxPerEmail = $coupon->getMaxUsesPerEmail();
+        if ($maxPerEmail > 0 && $email !== '' && $this->coupons->countUsesByEmail($coupon->getCode(), $email) >= $maxPerEmail) {
+            return null;
+        }
+
+        return $coupon;
+    }
+
+    /**
+     * @param array<mixed> $rows
+     * @return list<array{price: float, qty: int, product_id: int, category_ids: int[], variation_id: int}>
+     */
+    private function couponPreviewLines(array $rows): array
+    {
+        $lines = [];
+        foreach ($rows as $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+            $productId = (int) ($row['product_id'] ?? 0);
+            $product   = $productId > 0 ? $this->products->findById($productId) : null;
+            $lines[]   = [
+                'price'        => (float) str_replace(',', '.', (string) ($row['price'] ?? '0')),
+                'qty'          => max(1, (int) ($row['qty'] ?? 1)),
+                'product_id'   => $product !== null ? $productId : 0,
+                'category_ids' => $product !== null ? array_map('intval', $product->getCategoryIds()) : [],
+                'variation_id' => (int) ($row['variation_id'] ?? 0),
+            ];
+        }
+
+        return $lines;
     }
 
     /** @return array<string,string> payment method slug => label (offline + enabled gateways) */
@@ -832,23 +890,17 @@ final class OrderController
         $usedCoupon     = null;
 
         if ($couponCode !== '') {
-            $coupon = $this->coupons->findByCode($couponCode);
-            if ($coupon !== null && $coupon->getTargetType() === 'product' && $coupon->isValid($subtotal)) {
-                $billingEmail = strtolower(trim((string) ($body['email'] ?? '')));
-                $allowed      = $coupon->getAllowedEmails();
-                $emailOk      = empty($allowed) || ($billingEmail !== '' && in_array($billingEmail, $allowed, true));
-                $maxPerEmail  = $coupon->getMaxUsesPerEmail();
-                $emailUseOk   = $maxPerEmail <= 0
-                    || $billingEmail === ''
-                    || $this->coupons->countUsesByEmail($coupon->getCode(), $billingEmail) < $maxPerEmail;
-                if ($emailOk && $emailUseOk && $coupon->eligibleLines($couponLines) !== []) {
-                    $couponDiscount = $coupon->calculateDiscountForLines($couponLines);
-                    if ($coupon->hasFreeShipping()) {
-                        $shipping = 0.0;
-                    }
-                    $resolvedCode = $coupon->getCode();
-                    $usedCoupon   = $coupon;
+            $usedCoupon = $this->applicableCoupon($couponCode, $subtotal, $couponLines, $billing['email']);
+            if ($usedCoupon !== null) {
+                $couponDiscount = $usedCoupon->calculateDiscountForLines($couponLines);
+                $resolvedCode   = $usedCoupon->getCode();
+                if ($usedCoupon->hasFreeShipping()) {
+                    $shipping = 0.0;
                 }
+            } else {
+                $this->session->flash('warning', $this->translator->get(
+                    'The coupon was not applied: it is not valid for these items or this customer.'
+                ));
             }
         }
 
@@ -2382,6 +2434,8 @@ final class OrderController
             return $gateway->refundCapture($txId, $amount, $currency, $note);
         }
 
+        $refunds = $this->collectRefundLinesFromLogs($this->orderLogs->findByOrderId((int) $order->getId()), $currency);
+
         return $gateway->refundAgreementPayment(
             $txId,
             $agreementId,
@@ -2390,6 +2444,7 @@ final class OrderController
             $amount,
             $currency,
             $note,
+            array_sum(array_column($refunds, 'amount')),
         );
     }
 

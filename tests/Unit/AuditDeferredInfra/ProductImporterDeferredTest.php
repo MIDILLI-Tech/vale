@@ -25,9 +25,9 @@ final class ProductImporterDeferredTest extends TestCase
         $slugService = $this->createStub(SlugService::class);
         $slugService->method('unique')->willReturn(new Slug('var-prod'));
 
-        $updatedVariations = [];
+        $updatedVariations  = [];
         $insertedVariations = [];
-        $deletedVariations = [];
+        $deletedVariations  = [];
 
         $db->method('fetchOne')->willReturn(42);
         $db->method('fetchAllAssociative')->willReturn([

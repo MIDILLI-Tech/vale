@@ -25,9 +25,9 @@ final class ExportImportTranslationOrderTest extends TestCase
         $statements = [
             'CREATE TABLE vl_products (id INTEGER PRIMARY KEY AUTOINCREMENT, slug TEXT, language TEXT, name TEXT, translation_of INTEGER NULL, featured_image_id INTEGER NULL, download_file_id INTEGER NULL, description TEXT, short_description TEXT)',
             'CREATE TABLE vl_product_variations (id INTEGER PRIMARY KEY AUTOINCREMENT, product_id INTEGER, name TEXT, image_id INTEGER NULL, download_file_id INTEGER NULL)',
-            'CREATE TABLE vl_product_variation_download_files (id INTEGER PRIMARY KEY AUTOINCREMENT, variation_id INTEGER, media_id INTEGER NULL)',
-            'CREATE TABLE vl_product_images (id INTEGER PRIMARY KEY AUTOINCREMENT, product_id INTEGER, media_id INTEGER NULL)',
-            'CREATE TABLE vl_product_download_files (id INTEGER PRIMARY KEY AUTOINCREMENT, product_id INTEGER, media_id INTEGER NULL)',
+            'CREATE TABLE vl_product_variation_download_files (id INTEGER PRIMARY KEY AUTOINCREMENT, variation_id INTEGER, media_id INTEGER NOT NULL)',
+            'CREATE TABLE vl_product_images (id INTEGER PRIMARY KEY AUTOINCREMENT, product_id INTEGER, media_id INTEGER NOT NULL)',
+            'CREATE TABLE vl_product_download_files (id INTEGER PRIMARY KEY AUTOINCREMENT, product_id INTEGER, media_id INTEGER NOT NULL)',
             'CREATE TABLE vl_tags (id INTEGER PRIMARY KEY AUTOINCREMENT, content_type TEXT, language TEXT, name TEXT, slug TEXT, translation_of INTEGER NULL)',
             'CREATE TABLE vl_menus (id INTEGER PRIMARY KEY AUTOINCREMENT, slug TEXT, name TEXT, language TEXT, translation_of INTEGER NULL)',
             'CREATE TABLE vl_menu_items (id INTEGER PRIMARY KEY AUTOINCREMENT, menu_id INTEGER, parent_id INTEGER NULL, type TEXT, label TEXT, url TEXT NULL, reference_id INTEGER NULL, sort_order INTEGER DEFAULT 0)',
@@ -91,7 +91,7 @@ final class ExportImportTranslationOrderTest extends TestCase
         );
     }
 
-    public function testUnmappedMediaReferencesAreClearedInsteadOfKeepingOldIds(): void
+    public function testUnmappedMediaReferencesAreClearedOrSkippedInsteadOfKeepingOldIds(): void
     {
         $result = $this->service->import([
             'data' => [
@@ -121,8 +121,8 @@ final class ExportImportTranslationOrderTest extends TestCase
         self::assertNull($variation['image_id']);
         self::assertNull($variation['download_file_id']);
 
-        self::assertNull($this->db->fetchOne('SELECT media_id FROM vl_product_variation_download_files WHERE variation_id = ?', [(int) $variation['id']]));
-        self::assertNull($this->db->fetchOne('SELECT media_id FROM vl_product_images WHERE product_id = ?', [$productId]));
-        self::assertNull($this->db->fetchOne('SELECT media_id FROM vl_product_download_files WHERE product_id = ?', [$productId]));
+        self::assertFalse($this->db->fetchOne('SELECT media_id FROM vl_product_variation_download_files WHERE variation_id = ?', [(int) $variation['id']]));
+        self::assertFalse($this->db->fetchOne('SELECT media_id FROM vl_product_images WHERE product_id = ?', [$productId]));
+        self::assertFalse($this->db->fetchOne('SELECT media_id FROM vl_product_download_files WHERE product_id = ?', [$productId]));
     }
 }

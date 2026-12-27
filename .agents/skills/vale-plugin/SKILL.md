@@ -140,7 +140,9 @@ Rules:
   `vendor/` included) and refuses enable/install/update when an **undeclared**
   capability is found: `env` (`getenv`, `putenv`, `$_ENV`, `$_SERVER`),
   `process` (`exec`, `shell_exec`, `system`, `passthru`, `proc_*`, `popen`,
-  `pcntl_*`, backticks), `code_execution` (`eval`, `assert`),
+  `pcntl_*`, backticks), `code_execution` (`eval`, `assert`, and
+  `include`/`require` together with `filesystem_read` — except a literal
+  `require __DIR__ . '/src/file.php'` that stays inside the plugin),
   `filesystem_read` (`file_get_contents`, `fopen`, `fread`, `file`, `readfile`,
   `scandir`, `glob`, `is_file`, `is_dir`, `file_exists`, `filesize`,
   `filemtime`, `filectime`, `parse_ini_file`), `filesystem_write`

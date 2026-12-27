@@ -59,13 +59,13 @@ final class FormFrontControllerAuditTest extends TestCase
         $forms = $this->createStub(FormRepositoryInterface::class);
         $forms->method('findBySlug')->willReturn($form);
 
-        $twig = $this->createStub(Twig::class);
+        $twig     = $this->createStub(Twig::class);
         $settings = $this->createStub(DbalSettingsRepository::class);
         $settings->method('get')->willReturnCallback(static fn (string $key, mixed $default = null): mixed => $default);
         $session = $this->createStub(SessionManager::class);
         $session->method('get')->willReturnCallback(static fn (string $key, mixed $default = null): mixed => $default);
         $subscribers = $this->createStub(SubscriberRepositoryInterface::class);
-        $translator = $this->createStub(Translator::class);
+        $translator  = $this->createStub(Translator::class);
         $translator->method('get')->willReturnCallback(static fn (string $text): string => $text);
         $translator->method('getLocale')->willReturn('en');
         $mail = new MailService(

@@ -299,6 +299,9 @@ final class PayPalGateway implements PaymentGatewayInterface
      * Renewal orders store the sale id ("charge:<sale>"); signup orders only
      * know the agreement, so their charge is looked up by amount and time.
      *
+     * $alreadyRefunded separates a second refund of the same amount from the
+     * repetition of one whose answer got lost: PayPal pays the latter once.
+     *
      * @return array{status:string,refund_id:string}
      */
     public function refundAgreementPayment(
@@ -309,6 +312,7 @@ final class PayPalGateway implements PaymentGatewayInterface
         float $amount,
         string $currency,
         string $note = '',
+        float $alreadyRefunded = 0.0,
     ): array {
         if ($amount <= 0.0) {
             throw new \RuntimeException('PayPal refund amount must be greater than zero.');
@@ -336,7 +340,8 @@ final class PayPalGateway implements PaymentGatewayInterface
                 'Content-Type: application/json',
                 'Accept: application/json',
                 'Authorization: Bearer ' . $token,
-                'PayPal-Request-Id: refund-' . $saleId . '-' . $payload['amount']['total'] . '-' . bin2hex(random_bytes(8)),
+                'PayPal-Request-Id: refund-' . $saleId . '-' . $payload['amount']['total']
+                    . '-' . self::formatAmount($alreadyRefunded, $currency),
             ],
             (string) json_encode($payload),
             15,

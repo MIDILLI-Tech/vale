@@ -153,7 +153,22 @@ class RedirectService
             return null;
         }
 
-        return $this->findRedirect($path . '?' . $query);
+        // Only a row stored for this very query counts. Prefix rules describe
+        // moved sections: they apply to the bare path, and only after a 404.
+        $requested = $path . '?' . $query;
+        $target    = $this->db->fetchOne(
+            'SELECT new_path FROM ' . VL_DB_PREFIX . 'redirects WHERE old_path = ? AND is_prefix = FALSE'
+            . ($this->isAutoRedirectEnabled() ? '' : ' AND is_manual = TRUE')
+            . ' ORDER BY is_manual DESC, id DESC LIMIT 1',
+            [$requested],
+        );
+        if ($target === false) {
+            return null;
+        }
+
+        $target = $this->applyPrefixChain((string) $target);
+
+        return $target === $requested ? null : $target;
     }
 
     private function resolveRedirect(string $path, int $hops = 0): ?string

@@ -20,7 +20,7 @@ final class EmergencyResetAuditTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->rateDir = sys_get_temp_dir() . '/vl_emg_audit_' . bin2hex(random_bytes(4));
+        $this->rateDir     = sys_get_temp_dir() . '/vl_emg_audit_' . bin2hex(random_bytes(4));
         $this->previousEnv = getenv('EMERGENCY_RESET_TOKEN') ?: null;
         putenv('EMERGENCY_RESET_TOKEN=emergency-test-token');
         $_ENV['EMERGENCY_RESET_TOKEN'] = 'emergency-test-token';

@@ -125,7 +125,7 @@ final class MembershipController
             return 'Invalid billing interval.';
         }
         if (array_key_exists('gateway', $body) && $body['gateway'] !== ''
-            && !in_array((string) $body['gateway'], ['stripe', 'paypal'], true)
+                                               && !in_array((string) $body['gateway'], ['stripe', 'paypal'], true)
         ) {
             return 'Invalid payment gateway.';
         }

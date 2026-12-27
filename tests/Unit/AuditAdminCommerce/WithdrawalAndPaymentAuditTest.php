@@ -33,7 +33,7 @@ final class WithdrawalAndPaymentAuditTest extends TestCase
             'created_at'           => '2025-12-30 09:00:00',
         ]);
 
-        $saved = null;
+        $saved    = null;
         $requests = $this->createStub(WithdrawalRequestRepositoryInterface::class);
         $requests->method('findById')->willReturn($withdrawal);
         $requests->method('save')->willReturnCallback(

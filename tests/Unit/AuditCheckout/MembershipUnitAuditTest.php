@@ -97,15 +97,15 @@ final class MembershipUnitAuditTest extends TestCase
     public function testSubscriptionMailUsesSelectedCurrencySymbol(): void
     {
         $settings = $this->settings([
-            'currency'           => 'USD',
-            'allowed_currencies' => 'EUR',
-            'blocked_currencies' => '',
-            'fx_provider'        => 'frankfurter',
-            'fx_rates_base'      => 'USD',
-            'fx_rates_cache'     => '{"USD":1,"EUR":0.9}',
+            'currency'             => 'USD',
+            'allowed_currencies'   => 'EUR',
+            'blocked_currencies'   => '',
+            'fx_provider'          => 'frankfurter',
+            'fx_rates_base'        => 'USD',
+            'fx_rates_cache'       => '{"USD":1,"EUR":0.9}',
             'shop_currency_symbol' => '$',
-            'site_email'         => '',
-            'locale'             => 'en',
+            'site_email'           => '',
+            'locale'               => 'en',
         ]);
         $session = $this->session(['selected_currency' => 'EUR']);
 
@@ -126,7 +126,7 @@ final class MembershipUnitAuditTest extends TestCase
             static fn (string $key, array $replacements = []): string => strtr($key, array_map(static fn ($v): string => (string) $v, $replacements))
         );
 
-        $mailer = new class implements \ValeApp\Domain\Mail\Port\MailInterface {
+        $mailer = new class () implements \ValeApp\Domain\Mail\Port\MailInterface {
             public function send(\ValeApp\Domain\Mail\ValueObject\MailMessage $message): void
             {
             }

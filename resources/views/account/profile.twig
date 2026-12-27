@@ -109,7 +109,7 @@ function vlMiniMd(src) {
                     {% if user.emailVerifiedAt is null %}
                     <div class="mt-1 text-xs text-yellow-600">
                         {{ __('Email not verified.') }}
-                        <button type="submit" formaction="{{ url(routing_account_prefix ~ '/verify-email/resend') }}" formmethod="POST" class="underline hover:text-yellow-800">{{ __('Resend verification email') }}</button>
+                        <button type="submit" form="resend-verification-form" class="underline hover:text-yellow-800">{{ __('Resend verification email') }}</button>
                     </div>
                     {% endif %}
                 </div>
@@ -173,6 +173,13 @@ function vlMiniMd(src) {
         {% endif %}
         </div>
     </form>
+
+    {# Kept outside the profile form: Enter there would press this button first. #}
+    {% if user.emailVerifiedAt is null %}
+    <form method="POST" id="resend-verification-form" action="{{ url(routing_account_prefix ~ '/verify-email/resend') }}">
+        {{ csrf_field() }}
+    </form>
+    {% endif %}
 
         {% if settings.two_factor_enabled_global|default('0') == '1' %}
         <div class="mt-12 pt-8 border-t dark:border-gray-800">

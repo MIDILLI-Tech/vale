@@ -17,6 +17,7 @@ use ValeApp\Domain\Shared\Repository\SettingsRepositoryInterface;
 use ValeApp\Domain\Shared\ValueObject\Pagination;
 use ValeApp\Infrastructure\Cache\AdminSearchCache;
 use ValeApp\Infrastructure\Cache\PageCacheInvalidator;
+use ValeApp\Infrastructure\Http\LocalReferer;
 use ValeApp\Infrastructure\Session\SessionManager;
 use ValeApp\Infrastructure\Translation\Translator;
 
@@ -150,11 +151,7 @@ final class CommentController
             }
         }
 
-        $referer   = $request->getHeaderLine('Referer');
-        $adminBase = rtrim(admin_url(), '/');
-        $location  = ($referer !== '' && ($referer === $adminBase || str_starts_with($referer, $adminBase . '/')))
-            ? $referer
-            : admin_url('/comments');
+        $location = LocalReferer::adminPath($request) ?? admin_url('/comments');
         return $response->withHeader('Location', $location)->withStatus(302);
     }
 

@@ -58,6 +58,8 @@ final class DbalPostRepository implements PostRepositoryInterface
             $types[]  = ParameterType::STRING;
         }
 
+        $sql .= ' ORDER BY CASE WHEN translation_of IS NULL THEN 0 ELSE 1 END, id LIMIT 1';
+
         $row = $this->db->fetchAssociative($sql, $params, $types);
 
         if ($row === false) {
@@ -464,6 +466,10 @@ final class DbalPostRepository implements PostRepositoryInterface
                 $params[] = $parentId;
                 $types[]  = ParameterType::INTEGER;
             }
+
+            // Translations may share the slug. The original must win, or a
+            // request for it would be redirected to itself.
+            $sql .= ' ORDER BY CASE WHEN translation_of IS NULL THEN 0 ELSE 1 END, id LIMIT 1';
 
             $row = $this->db->fetchAssociative($sql, $params, $types);
             if ($row === false) {

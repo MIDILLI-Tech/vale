@@ -81,15 +81,15 @@ final class OrderApiVatExtractionTest extends TestCase
         $updateTracking    = new UpdateOrderTrackingUseCase($orders, $orderLogs, $events, $notifier);
 
         $args = [
-            'orders'             => $orders,
-            'orderLogs'          => $orderLogs,
-            'products'           => $products,
-            'coupons'            => $coupons,
-            'events'             => $events,
-            'effects'            => $effects,
-            'changeOrderStatus'  => $changeOrderStatus,
-            'updateOrderTracking'=> $updateTracking,
-            'settings'           => $settings,
+            'orders'              => $orders,
+            'orderLogs'           => $orderLogs,
+            'products'            => $products,
+            'coupons'             => $coupons,
+            'events'              => $events,
+            'effects'             => $effects,
+            'changeOrderStatus'   => $changeOrderStatus,
+            'updateOrderTracking' => $updateTracking,
+            'settings'            => $settings,
         ];
         if ($countryTaxRates !== null) {
             $args['countryTaxRates'] = $countryTaxRates;

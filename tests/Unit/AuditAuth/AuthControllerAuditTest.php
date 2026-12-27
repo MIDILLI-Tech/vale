@@ -134,7 +134,7 @@ final class AuthControllerAuditTest extends TestCase
             new RateLimiter(sys_get_temp_dir() . '/vl_auth_audit_' . bin2hex(random_bytes(4))),
             $settings,
         );
-        $logoutUseCase  = new LogoutUseCase($session);
+        $logoutUseCase   = new LogoutUseCase($session);
         $registerUseCase = new RegisterUseCase(
             $users,
             $this->createStub(SubscriberRepositoryInterface::class),
@@ -162,7 +162,7 @@ final class AuthControllerAuditTest extends TestCase
     public static function disabledRegistrationSettings(): array
     {
         return [
-            'registration disabled' => [['registration_enabled' => '0', 'email_registration_enabled' => '1']],
+            'registration disabled'       => [['registration_enabled' => '0', 'email_registration_enabled' => '1']],
             'email registration disabled' => [['registration_enabled' => '1', 'email_registration_enabled' => '0']],
         ];
     }
@@ -176,7 +176,7 @@ final class AuthControllerAuditTest extends TestCase
         $users->expects(self::never())->method('save');
 
         $controller = $this->controller($this->settings($settings + ['register_captcha_type' => 'none']), null, $users);
-        $request = (new ServerRequestFactory())->createServerRequest('POST', '/register')->withParsedBody([
+        $request    = (new ServerRequestFactory())->createServerRequest('POST', '/register')->withParsedBody([
             'name'                  => 'New User',
             'email'                 => 'new@example.com',
             'password'              => 'StrongPass123!',

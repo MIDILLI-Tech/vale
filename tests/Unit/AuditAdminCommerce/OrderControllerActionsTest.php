@@ -40,8 +40,8 @@ final class OrderControllerActionsTest extends TestCase
         ?OrderStatusEffects $effects = null,
     ): OrderController {
         $orders ??= $this->createStub(OrderRepositoryInterface::class);
-        $events   = $this->createStub(EventDispatcherInterface::class);
-        $logs     = $this->createStub(OrderLogRepositoryInterface::class);
+        $events        = $this->createStub(EventDispatcherInterface::class);
+        $logs          = $this->createStub(OrderLogRepositoryInterface::class);
         $collaborators = $this->makeOrderCollaborators($orders, $logs, $events);
 
         $session = $this->createStub(SessionManager::class);
@@ -85,7 +85,7 @@ final class OrderControllerActionsTest extends TestCase
     public function testRevokeDownloadRequiresGrantBelongingToOrder(): void
     {
         $this->flashes = [];
-        $downloads = $this->createMock(DownloadRepositoryInterface::class);
+        $downloads     = $this->createMock(DownloadRepositoryInterface::class);
         $downloads->expects($this->once())
             ->method('findGrantsByOrderId')
             ->with(1)
@@ -105,7 +105,7 @@ final class OrderControllerActionsTest extends TestCase
     public function testRegenerateDownloadTokenRequiresGrantBelongingToOrder(): void
     {
         $this->flashes = [];
-        $downloads = $this->createMock(DownloadRepositoryInterface::class);
+        $downloads     = $this->createMock(DownloadRepositoryInterface::class);
         $downloads->expects($this->once())
             ->method('findGrantsByOrderId')
             ->with(1)
@@ -123,7 +123,7 @@ final class OrderControllerActionsTest extends TestCase
     public function testUpdateDownloadMetaRejectsInvalidExpiryDate(): void
     {
         $this->flashes = [];
-        $downloads = $this->createMock(DownloadRepositoryInterface::class);
+        $downloads     = $this->createMock(DownloadRepositoryInterface::class);
         $downloads->expects($this->once())->method('findGrantsByOrderId')->with(1)->willReturn([['id' => 5, 'order_id' => 1]]);
         $downloads->expects($this->never())->method('updateDownloadMeta');
 
@@ -144,7 +144,7 @@ final class OrderControllerActionsTest extends TestCase
     public function testApproveRefundRemovesCustomerTagFromSubscriber(): void
     {
         $this->flashes = [];
-        $order = new Order('ORD-REF-1', ['email' => 'buyer@example.com', 'first_name' => 'Buyer']);
+        $order         = new Order('ORD-REF-1', ['email' => 'buyer@example.com', 'first_name' => 'Buyer']);
         $order->setId(3);
         $order->setStatus('refund_requested');
         $order->setCurrency('USD');
@@ -162,7 +162,7 @@ final class OrderControllerActionsTest extends TestCase
         $subscriber->setTags(['customer', 'pending_order']);
 
         $savedSubscriber = null;
-        $subscribers = $this->createStub(SubscriberRepositoryInterface::class);
+        $subscribers     = $this->createStub(SubscriberRepositoryInterface::class);
         $subscribers->method('findByEmail')->willReturn($subscriber);
         $subscribers->method('save')->willReturnCallback(
             static function (Subscriber $saved) use (&$savedSubscriber): Subscriber {

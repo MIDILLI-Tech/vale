@@ -43,8 +43,8 @@ final class RedirectMiddlewareQueryTest extends TestCase
         $this->settings->method('get')->willReturnCallback(
             static fn (string $key, mixed $default = null): mixed => match ($key) {
                 'auto_redirect_enabled'   => '1',
-                'multi_language_content' => '0',
-                default                  => $default,
+                'multi_language_content'  => '0',
+                default                   => $default,
             },
         );
 
@@ -70,7 +70,7 @@ final class RedirectMiddlewareQueryTest extends TestCase
         $this->installGlobals();
 
         $handled  = false;
-        $handler  = $this->createMock(RequestHandlerInterface::class);
+        $handler  = $this->createStub(RequestHandlerInterface::class);
         $handler->method('handle')->willReturnCallback(static function () use (&$handled): Response {
             $handled = true;
             return new Response(200);
@@ -118,5 +118,14 @@ final class RedirectMiddlewareQueryTest extends TestCase
 
         (new \ReflectionProperty(DbalSettingsRepository::class, 'instance'))->setValue(null, $settings);
         (new \ReflectionProperty(Translator::class, 'instance'))->setValue(null, $translator);
+    }
+
+    public function testAQueryDoesNotTriggerThePrefixRuleOfALivePage(): void
+    {
+        $this->redirects->recordRedirect('/blog', '/news', true);
+
+        self::assertNull($this->redirects->findQueryRedirect('/blog/post', 'utm_source=mail'));
+        self::assertNull($this->redirects->findQueryRedirect('/blog', 'page=2'));
+        self::assertSame('/news/post', $this->redirects->findRedirect('/blog/post'));
     }
 }

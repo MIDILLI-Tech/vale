@@ -175,10 +175,10 @@ final class SafeRemoteFetcher
 
     private static function normalizePath(string $path): string
     {
-        $suffixPos = strcspn($path, '?#');
-        $suffix    = substr($path, $suffixPos);
-        $pathPart  = substr($path, 0, $suffixPos);
-        $segments  = explode('/', $pathPart);
+        $suffixPos  = strcspn($path, '?#');
+        $suffix     = substr($path, $suffixPos);
+        $pathPart   = substr($path, 0, $suffixPos);
+        $segments   = explode('/', $pathPart);
         $normalized = [];
 
         foreach ($segments as $segment) {

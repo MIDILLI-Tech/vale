@@ -18,7 +18,8 @@ use SplFileInfo;
  * Detects:
  *   - env: getenv(), putenv(), $_ENV, $_SERVER
  *   - process: exec(), shell_exec(), system(), passthru(), proc_open(), popen(), backtick execution
- *   - code_execution: eval(), assert()
+ *   - code_execution: eval(), assert(); include/require (with filesystem_read) unless the path is a
+ *                     literal `__DIR__ . '/file.php'` inside the plugin, which is scanned itself
  *   - filesystem_read: file_get_contents(), readfile(), fread(), file(), fopen() in read mode,
  *                      scandir(), glob(), stat(), lstat(), hash_file(), md5_file(), sha1_file(),
  *                      is_file(), is_dir(), file_exists(), parse_ini_file(), new SplFileObject(),
@@ -256,6 +257,9 @@ final class PluginSecurityScanner
 
             // 1. eval / include / require expressions
             if (in_array($token->id, [T_INCLUDE, T_INCLUDE_ONCE, T_REQUIRE, T_REQUIRE_ONCE], true)) {
+                if ($this->includesOwnFile($tokens, $i, $count, $filename)) {
+                    continue;
+                }
                 foreach ([self::CAPABILITY_CODE_EXECUTION, self::CAPABILITY_FILESYSTEM_READ] as $cap) {
                     $detectedCapabilities[$cap] = true;
                     $occurrences[]              = [
@@ -507,6 +511,58 @@ final class PluginSecurityScanner
 
             throw new InvalidPluginException($msg, $userMessage);
         }
+    }
+
+    /**
+     * Whether an include names one of the plugin's own source files as
+     * `__DIR__ . '/file.php'`. Such a file goes through the same scan.
+     *
+     * @param list<PhpToken> $tokens
+     */
+    private function includesOwnFile(array $tokens, int $index, int $count, string $filename): bool
+    {
+        $rest = [];
+        for ($i = $index + 1; $i < $count && count($rest) < 6; $i++) {
+            if (!$tokens[$i]->isIgnorable()) {
+                $rest[] = $tokens[$i];
+            }
+        }
+        $parenthesized = ($rest[0]->text ?? '') === '(';
+        if ($parenthesized) {
+            array_shift($rest);
+        }
+        $end = $parenthesized ? 4 : 3;
+        if (!isset($rest[$end])
+            || $rest[0]->id   !== T_DIR
+            || $rest[1]->text !== '.'
+            || $rest[2]->id   !== T_CONSTANT_ENCAPSED_STRING
+            || ($parenthesized && $rest[3]->text !== ')')
+            || !in_array($rest[$end]->text, [';', ')', ',', ']'], true)
+        ) {
+            return false;
+        }
+
+        $path = substr($rest[2]->text, 1, -1);
+        if (!str_starts_with($path, '/')
+            || str_contains($path, '\\')
+            || !in_array(strtolower(pathinfo($path, PATHINFO_EXTENSION)), self::SCANNED_EXTENSIONS, true)
+        ) {
+            return false;
+        }
+
+        $depth = substr_count(str_replace('\\', '/', $filename), '/');
+        foreach (explode('/', $path) as $segment) {
+            $depth += match ($segment) {
+                '..'    => -1,
+                '', '.' => 0,
+                default => 1,
+            };
+            if ($depth < 0) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**

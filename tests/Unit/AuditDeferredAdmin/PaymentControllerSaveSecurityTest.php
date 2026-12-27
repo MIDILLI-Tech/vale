@@ -38,7 +38,7 @@ final class PaymentControllerSaveSecurityTest extends TestCase
             },
         );
 
-        $session = $this->createStub(SessionManager::class);
+        $session    = $this->createStub(SessionManager::class);
         $controller = new PaymentController(
             $this->createStub(Twig::class),
             $settings,
@@ -67,5 +67,40 @@ final class PaymentControllerSaveSecurityTest extends TestCase
             $saved['payment_active_gateway'] ?? null,
             'The default gateway must fall back to another enabled provider.',
         );
+    }
+
+    public function testANewLabelKeepsTheGatewayRunning(): void
+    {
+        $saved = [
+            'mollie_enabled'   => '1',
+            'mollie_tested_ok' => '1',
+            'mollie_api_key'   => 'live_key',
+            'mollie_sandbox'   => '0',
+            'mollie_label'     => 'Mollie',
+        ];
+        $settings = $this->createStub(DbalSettingsRepository::class);
+        $settings->method('get')->willReturnCallback(
+            static function (string $key, mixed $default = null) use (&$saved): mixed {
+                return $saved[$key] ?? $default;
+            },
+        );
+        $settings->method('set')->willReturnCallback(
+            static function (string $key, mixed $value) use (&$saved): void {
+                $saved[$key] = (string) $value;
+            },
+        );
+        $controller = new PaymentController(
+            $this->createStub(Twig::class),
+            $settings,
+            $this->createStub(SessionManager::class),
+        );
+        $request = $this->createStub(\Psr\Http\Message\ServerRequestInterface::class);
+        $request->method('getParsedBody')->willReturn(['provider' => 'mollie', 'label' => 'Pay online']);
+
+        $controller->save($request, new \Slim\Psr7\Response());
+
+        self::assertSame('Pay online', $saved['mollie_label']);
+        self::assertSame('1', $saved['mollie_enabled']);
+        self::assertSame('1', $saved['mollie_tested_ok']);
     }
 }

@@ -151,8 +151,15 @@ final class InvoiceVatBreakdown
     public static function lineGross(array $item): float
     {
         $quantity = (float) ($item['qty'] ?? $item['quantity'] ?? 1);
+        $quantity = $quantity > 0 ? $quantity : 1.0;
+        $computed = round((float) ($item['price'] ?? 0) * $quantity, 2);
+        $stored   = $item['subtotal'] ?? null;
 
-        return round((float) ($item['price'] ?? 0) * ($quantity > 0 ? $quantity : 1.0), 2);
+        // The stored line total wins as long as only the rounding of the unit
+        // price (half a cent per piece) separates the two.
+        return is_numeric($stored) && abs((float) $stored - $computed) <= 0.005 * $quantity + 0.0051
+            ? round((float) $stored, 2)
+            : $computed;
     }
 
     public static function includedTax(float $gross, float $rate): float

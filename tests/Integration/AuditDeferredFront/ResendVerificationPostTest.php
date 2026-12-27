@@ -22,7 +22,7 @@ final class ResendVerificationPostTest extends TestCase
 
     public static function setUpBeforeClass(): void
     {
-        self::$testDbPath = sys_get_temp_dir() . '/vl_resend_audit_' . bin2hex(random_bytes(8)) . '.sqlite';
+        self::$testDbPath   = sys_get_temp_dir() . '/vl_resend_audit_' . bin2hex(random_bytes(8)) . '.sqlite';
         self::$rateLimitDir = sys_get_temp_dir() . '/vl_resend_audit_rl_' . bin2hex(random_bytes(8));
 
         $_ENV['APP_KEY']   = bin2hex(random_bytes(32));
@@ -132,5 +132,17 @@ final class ResendVerificationPostTest extends TestCase
         self::assertNotNull(
             $this->db->fetchOne('SELECT verification_token FROM ' . VL_DB_PREFIX . 'users WHERE id = ?', [$userId]),
         );
+    }
+
+    public function testTheProfileFormHoldsNoForeignSubmitButton(): void
+    {
+        $this->login($this->createUnverifiedUser('resend-form@example.com'));
+
+        $html = (string) $this->send('GET', '/account/profile')->getBody();
+
+        self::assertSame(1, preg_match('#<form[^>]*id="profile-form".*?</form>#s', $html, $form));
+        self::assertStringNotContainsString('formaction', $form[0]);
+        self::assertStringContainsString('form="resend-verification-form"', $form[0]);
+        self::assertMatchesRegularExpression('#<form[^>]*id="resend-verification-form"[^>]*/verify-email/resend"#', $html);
     }
 }

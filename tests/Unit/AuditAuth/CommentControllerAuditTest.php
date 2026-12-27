@@ -121,7 +121,7 @@ final class CommentControllerAuditTest extends TestCase
     public function testInvalidEntityTypeIsRejectedInsteadOfThrowing(): void
     {
         $controller = $this->controller();
-        $request = (new ServerRequestFactory())
+        $request    = (new ServerRequestFactory())
             ->createServerRequest('POST', '/comments')
             ->withParsedBody([
                 'entity_type'  => 'not a valid slug!',
@@ -159,7 +159,7 @@ final class CommentControllerAuditTest extends TestCase
         ]);
 
         $savedVote = null;
-        $votes = $this->createMock(ProductVoteRepositoryInterface::class);
+        $votes     = $this->createMock(ProductVoteRepositoryInterface::class);
         $votes->method('findByProductAndSession')->willReturnCallback(
             static fn (int $productId, string $sessionId): ?ProductVote => $productId === 7 && $sessionId === 'sess-1' ? $existingVote : null,
         );
@@ -180,15 +180,15 @@ final class CommentControllerAuditTest extends TestCase
             $products,
             $votes,
             [
-                'review_captcha_type'   => 'none',
-                'comment_captcha_type'  => 'none',
-                'review_moderation'     => '0',
-                'star_rating_enabled'   => '1',
+                'review_captcha_type'     => 'none',
+                'comment_captcha_type'    => 'none',
+                'review_moderation'       => '0',
+                'star_rating_enabled'     => '1',
                 'product_reviews_enabled' => '1',
-                'ip_privacy_mode'       => 'mask',
-                'comment_max_depth'     => '2',
-                'admin_email'           => '',
-                'mail_from_address'     => '',
+                'ip_privacy_mode'         => 'mask',
+                'comment_max_depth'       => '2',
+                'admin_email'             => '',
+                'mail_from_address'       => '',
             ],
         );
 
@@ -229,10 +229,10 @@ final class CommentControllerAuditTest extends TestCase
         $settings->method('get')->willReturnCallback(
             static fn (string $key, mixed $default = null): mixed => match ($key) {
                 'comment_system', 'comment_moderation' => 'local',
-                'routing_blog_prefix' => '/yazilar',
-                'admin_email'         => 'admin@example.com',
-                'ip_privacy_mode'     => 'mask',
-                default               => $default,
+                'routing_blog_prefix'                  => '/yazilar',
+                'admin_email'                          => 'admin@example.com',
+                'ip_privacy_mode'                      => 'mask',
+                default                                => $default,
             },
         );
 

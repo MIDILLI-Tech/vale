@@ -41,10 +41,12 @@ final class PayPalGatewayAuditTest extends TestCase
         $reference = 'charge:SALE1234567890123';
         $paidAt    = new \DateTimeImmutable('2026-12-01 10:00:00');
 
-        $gateway->refundAgreementPayment($reference, 'I-1', 9.99, $paidAt, 5.0, 'EUR', 'first partial refund');
-        $gateway->refundAgreementPayment($reference, 'I-1', 9.99, $paidAt, 5.0, 'EUR', 'second partial refund');
+        $gateway->refundAgreementPayment($reference, 'I-1', 9.99, $paidAt, 4.0, 'EUR', 'first partial refund');
+        $gateway->refundAgreementPayment($reference, 'I-1', 9.99, $paidAt, 4.0, 'EUR', 'second partial refund', 4.0);
+        $gateway->refundAgreementPayment($reference, 'I-1', 9.99, $paidAt, 4.0, 'EUR', 'repeated after a timeout', 4.0);
 
-        self::assertCount(2, $requestIds);
+        self::assertCount(3, $requestIds);
         self::assertNotSame($requestIds[0], $requestIds[1]);
+        self::assertSame($requestIds[1], $requestIds[2], 'A repeated refund must not be paid twice.');
     }
 }

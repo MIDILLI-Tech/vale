@@ -71,7 +71,7 @@ final class MenuVisibilityAuditTest extends TestCase
         $twig = $this->createStub(Twig::class);
         $twig->method('getEnvironment')->willReturn($env);
 
-        $menu = Menu::fromRow(['id' => 1, 'name' => 'Main', 'slug' => 'main', 'location' => 'primary']);
+        $menu  = Menu::fromRow(['id' => 1, 'name' => 'Main', 'slug' => 'main', 'location' => 'primary']);
         $menus = $this->createStub(MenuRepositoryInterface::class);
         $menus->method('findAllByLocation')->willReturnCallback(
             static fn (string $location): array => $location === 'primary' ? [$menu] : [],

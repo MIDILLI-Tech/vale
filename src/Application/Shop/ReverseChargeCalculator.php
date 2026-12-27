@@ -65,7 +65,9 @@ final class ReverseChargeCalculator
             $allocatedGross += $share;
 
             $netSubtotal = round($gross / $factor, 2);
-            $netUnit     = $qty > 0 ? round($netSubtotal / $qty, 4) : 0.0;
+            // Order lines keep two decimals per unit; the line total next to it
+            // is authoritative.
+            $netUnit     = $qty > 0 ? round($netSubtotal / $qty, 2) : 0.0;
             $netDiscount = round($share / $factor, 2);
 
             $netItems[$index] = ['price' => $netUnit, 'subtotal' => $netSubtotal];

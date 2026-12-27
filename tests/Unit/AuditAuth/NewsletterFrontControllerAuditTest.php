@@ -32,7 +32,7 @@ final class NewsletterFrontControllerAuditTest extends TestCase
         array $sessionMap = [],
         ?DbalSettingsRepository $settings = null,
     ): NewsletterFrontController {
-        $twig = $this->createStub(Twig::class);
+        $twig    = $this->createStub(Twig::class);
         $session = $this->createStub(SessionManager::class);
         $session->method('get')->willReturnCallback(
             static fn (string $key, mixed $default = null): mixed => array_key_exists($key, $sessionMap) ? $sessionMap[$key] : $default,
@@ -49,7 +49,7 @@ final class NewsletterFrontControllerAuditTest extends TestCase
         );
 
         $mailer = $this->createStub(MailInterface::class);
-        $mail = new MailService($mailer, $twig, $settings, $translator, $this->createStub(ThemeManager::class));
+        $mail   = new MailService($mailer, $twig, $settings, $translator, $this->createStub(ThemeManager::class));
 
         $automation = new AutomationService(
             $this->createStub(AutomationRepositoryInterface::class),
@@ -102,7 +102,7 @@ final class NewsletterFrontControllerAuditTest extends TestCase
         $existing->confirm();
         $existing->setTags(['old']);
 
-        $saved = null;
+        $saved       = null;
         $subscribers = $this->createMock(SubscriberRepositoryInterface::class);
         $subscribers->method('findByEmail')->willReturn($existing);
         $subscribers->expects(self::once())->method('save')

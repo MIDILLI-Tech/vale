@@ -2224,7 +2224,7 @@ final class ProductImporter
             $variationId = (int) $this->db->lastInsertId();
             $count++;
 
-            $this->insertVariationDownloadFiles($productId, $variationId, $dlFileIds);
+            $this->insertVariationDownloadFiles($variationId, $dlFileIds);
         }
 
         return $count;
@@ -2233,15 +2233,20 @@ final class ProductImporter
     private function syncVariationsForProduct(int $productId, array $variations, bool $importMedia): int
     {
         $existing = $this->db->fetchAllAssociative(
-            'SELECT id, sku FROM ' . VL_DB_PREFIX . 'product_variations WHERE product_id = ?',
+            'SELECT id, sku, attributes FROM ' . VL_DB_PREFIX . 'product_variations WHERE product_id = ?',
             [$productId],
         );
 
-        $bySku = [];
+        $bySku        = [];
+        $byAttributes = [];
         foreach ($existing as $row) {
             $sku = trim((string) ($row['sku'] ?? ''));
             if ($sku !== '') {
                 $bySku[$sku] = (int) ($row['id'] ?? 0);
+            }
+            $key = $this->variationAttributeKey($row['attributes'] ?? null);
+            if ($key !== '') {
+                $byAttributes[$key] = (int) ($row['id'] ?? 0);
             }
         }
 
@@ -2254,12 +2259,23 @@ final class ProductImporter
             }
 
             [$data, $dlFileIds] = $this->buildVariationData($productId, $v, $importMedia);
-            $sku         = trim((string) ($data['sku'] ?? ''));
-            $variationId = $sku !== '' ? ($bySku[$sku] ?? null) : null;
+            $sku                = trim((string) ($data['sku'] ?? ''));
+            $variationId        = $sku !== '' ? ($bySku[$sku] ?? null) : null;
+            // Without a known SKU the attributes identify the variation, so it
+            // keeps its id and everything that refers to it.
+            $variationId ??= $byAttributes[$this->variationAttributeKey($data['attributes'] ?? null)] ?? null;
+            if ($variationId !== null && isset($kept[$variationId])) {
+                $variationId = null;
+            }
 
             if ($variationId !== null && $variationId > 0) {
-                $this->db->update(VL_DB_PREFIX . 'product_variations', $data, ['id' => $variationId]);
-                $this->db->delete(VL_DB_PREFIX . 'product_variation_download_files', ['variation_id' => $variationId]);
+                $changes = $this->importedVariationColumns($data, $v);
+                if ($changes !== []) {
+                    $this->db->update(VL_DB_PREFIX . 'product_variations', $changes, ['id' => $variationId]);
+                }
+                if ($dlFileIds !== []) {
+                    $this->db->delete(VL_DB_PREFIX . 'product_variation_download_files', ['variation_id' => $variationId]);
+                }
                 $kept[$variationId] = true;
             } else {
                 $this->db->insert(VL_DB_PREFIX . 'product_variations', $data);
@@ -2267,10 +2283,11 @@ final class ProductImporter
             }
 
             $count++;
-            $this->insertVariationDownloadFiles($productId, $variationId, $dlFileIds);
+            $this->insertVariationDownloadFiles($variationId, $dlFileIds);
         }
 
-        foreach ($existing as $row) {
+        // An empty list says nothing about the variations of the shop.
+        foreach ($count === 0 ? [] : $existing as $row) {
             $id = (int) ($row['id'] ?? 0);
             if ($id > 0 && !isset($kept[$id])) {
                 $this->db->delete(VL_DB_PREFIX . 'product_variation_download_files', ['variation_id' => $id]);
@@ -2279,6 +2296,38 @@ final class ProductImporter
         }
 
         return $count;
+    }
+
+    /**
+     * The columns the file really carries: a file with a few fields must not
+     * reset the rest, and media it does not supply stays as it is.
+     *
+     * @param array<string, mixed> $data
+     * @param array<string, mixed> $source
+     * @return array<string, mixed>
+     */
+    private function importedVariationColumns(array $data, array $source): array
+    {
+        $changes = array_intersect_key($data, $source);
+        unset($changes['product_id'], $changes['image_id'], $changes['download_file_id']);
+        if (($data['image_id'] ?? null) !== null) {
+            $changes['image_id'] = $data['image_id'];
+        }
+
+        return $changes;
+    }
+
+    private function variationAttributeKey(mixed $attributes): string
+    {
+        if (is_string($attributes)) {
+            $attributes = json_decode($attributes, true);
+        }
+        if (!is_array($attributes) || $attributes === []) {
+            return '';
+        }
+        ksort($attributes);
+
+        return (string) json_encode($attributes);
     }
 
     /**
@@ -2346,15 +2395,14 @@ final class ProductImporter
     /**
      * @param list<int> $dlFileIds
      */
-    private function insertVariationDownloadFiles(int $productId, int $variationId, array $dlFileIds): void
+    private function insertVariationDownloadFiles(int $variationId, array $dlFileIds): void
     {
         if ($dlFileIds === []) {
             return;
         }
 
-        foreach ($dlFileIds as $order => $mediaId) {
+        foreach (array_values(array_unique($dlFileIds)) as $order => $mediaId) {
             $this->db->insert(VL_DB_PREFIX . 'product_variation_download_files', [
-                'product_id'   => $productId,
                 'variation_id' => $variationId,
                 'media_id'     => (int) $mediaId,
                 'sort_order'   => $order,

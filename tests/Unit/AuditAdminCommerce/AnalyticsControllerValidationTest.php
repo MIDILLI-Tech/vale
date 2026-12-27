@@ -91,7 +91,7 @@ final class AnalyticsControllerValidationTest extends TestCase
 
     public function testNonExistentCalendarDatesFallBackToDayRange(): void
     {
-        $ctx = $this->makeController();
+        $ctx     = $this->makeController();
         $request = (new ServerRequestFactory())
             ->createServerRequest('GET', '/admin/analytics')
             ->withQueryParams(['from' => '2026-11-31', 'to' => '2026-12-10']);
@@ -105,8 +105,8 @@ final class AnalyticsControllerValidationTest extends TestCase
 
     public function testLongMultibyteUtmFilterIsTruncatedWithoutBreakingJson(): void
     {
-        $ctx = $this->makeController();
-        $value = str_repeat('é', 300);
+        $ctx     = $this->makeController();
+        $value   = str_repeat('é', 300);
         $request = (new ServerRequestFactory())
             ->createServerRequest('GET', '/admin/analytics/utm-panel')
             ->withQueryParams(['campaign' => $value]);

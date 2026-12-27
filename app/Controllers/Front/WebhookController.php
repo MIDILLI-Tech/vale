@@ -380,11 +380,15 @@ final class WebhookController
                         return;
                     }
 
+                    // A plan change covered by credit is settled with a $0 invoice.
+                    if ($amount > 0 || in_array($reason, ['subscription_update', 'subscription_cycle'], true)) {
+                        $this->subscriptionService->confirmPlanChange($subId);
+                    }
+
                     if ($amount === 0) {
                         if ($reason === 'subscription_cycle') {
                             // A 100% discounted renewal still rolls the paid
                             // period forward, but records no payment order.
-                            $this->subscriptionService->confirmPlanChange($subId);
                             $this->subscriptionService->renewAfterCharge($subId);
                         }
 
@@ -392,10 +396,6 @@ final class WebhookController
                         // paid renewal would activate the trial early and extend
                         // the membership by a period nobody paid for.
                         return;
-                    }
-
-                    if ($amount > 0 || $reason === 'subscription_update') {
-                        $this->subscriptionService->confirmPlanChange($subId);
                     }
 
                     $gateway         = $event['gateway'] ?? 'stripe';

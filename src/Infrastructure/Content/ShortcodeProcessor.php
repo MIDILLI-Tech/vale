@@ -2686,7 +2686,7 @@ final class ShortcodeProcessor
                     return '</' . $tag . '>';
                 }
                 if ($tag !== 'a') {
-                    return $tag === 'br' ? '<br>' : '<' . $tag . '>';
+                    return '<' . $tag . ($tag === 'span' ? $this->cardTextColor($m[3]) : '') . '>';
                 }
 
                 $attrs = '';
@@ -2708,6 +2708,21 @@ final class ShortcodeProcessor
         return trim($clean);
     }
 
+    /** The editor's text color mark is the only style a card text may carry. */
+    private function cardTextColor(string $attributes): string
+    {
+        if (preg_match('/\bstyle\s*=\s*(["\'])(.*?)\1/is', $attributes, $style) !== 1) {
+            return '';
+        }
+        $css   = html_entity_decode($style[2], ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        $color = '#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})|(?:rgb|hsl)a?\([0-9.,%\/\s]+\)|[a-z]{3,20}';
+        if (preg_match('/(?:^|;)\s*color\s*:\s*(' . $color . ')\s*(?:;|$)/i', $css, $match) !== 1) {
+            return '';
+        }
+
+        return ' style="color: ' . $match[1] . '"';
+    }
+
     private function isSafeCardHref(string $href): bool
     {
         if ($href === '') {
@@ -2723,7 +2738,7 @@ final class ShortcodeProcessor
             return true;
         }
 
-        return preg_match('#^mailto:#i', $href) === 1;
+        return preg_match('#^(?:mailto|tel):#i', $href) === 1;
     }
 
     private function processCardGroup(string $content): string

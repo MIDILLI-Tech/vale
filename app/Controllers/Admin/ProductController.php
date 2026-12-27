@@ -546,12 +546,12 @@ final class ProductController
             return $response->withHeader('Location', admin_url('/products/' . $args['id'] . '/edit'))->withStatus(302);
         }
 
-        $oldSlug        = (string) $product->getSlug();
+        $oldSlug          = (string) $product->getSlug();
         $body['language'] = $this->contentLanguage($body['language'] ?? $product->getLanguage());
-        $targetLanguage = $body['language'];
+        $targetLanguage   = $body['language'];
         $newTranslationOf = $product->getTranslationOf();
         if (array_key_exists('translation_of', $body)) {
-            $rawTranslation = trim((string) (is_scalar($body['translation_of']) ? $body['translation_of'] : ''));
+            $rawTranslation   = trim((string) (is_scalar($body['translation_of']) ? $body['translation_of'] : ''));
             $newTranslationOf = $rawTranslation !== '' && (int) $rawTranslation > 0 ? (int) $rawTranslation : null;
         }
         if ($newTranslationOf !== null) {
@@ -1011,14 +1011,17 @@ final class ProductController
         if (!is_string($raw) || trim($raw) === '') {
             return null;
         }
-        $raw     = trim($raw);
-        $parsed  = \DateTimeImmutable::createFromFormat('Y-m-d\TH:i', $raw);
-        $errors  = \DateTimeImmutable::getLastErrors();
-        if ($parsed === false || ($errors !== false && ($errors['warning_count'] > 0 || $errors['error_count'] > 0))) {
-            return null;
+        $raw = str_replace(' ', 'T', trim($raw));
+        // Browsers send the seconds when the field holds any.
+        foreach (['!Y-m-d\TH:i', '!Y-m-d\TH:i:s'] as $format) {
+            $parsed = \DateTimeImmutable::createFromFormat($format, $raw);
+            $errors = \DateTimeImmutable::getLastErrors();
+            if ($parsed !== false && ($errors === false || $errors['warning_count'] + $errors['error_count'] === 0)) {
+                return $parsed;
+            }
         }
 
-        return $parsed;
+        return null;
     }
 
     private static function formatLocalDateTime(mixed $raw): ?string
@@ -1055,10 +1058,13 @@ final class ProductController
                 return 'Delivery time must be between 1 and 365 days.';
             }
         }
-        foreach (['sale_price_start', 'sale_price_end'] as $key) {
-            $raw = trim((string) (is_scalar($body[$key] ?? null) ? $body[$key] : ''));
-            if ($raw !== '' && self::parseLocalDateTime($raw) === null) {
-                return 'Sale price date is not a valid date.';
+        $variations = is_array($body['variations'] ?? null) ? array_filter($body['variations'], 'is_array') : [];
+        foreach ([$body, ...array_values($variations)] as $priced) {
+            foreach (['sale_price_start', 'sale_price_end'] as $key) {
+                $raw = trim((string) (is_scalar($priced[$key] ?? null) ? $priced[$key] : ''));
+                if ($raw !== '' && self::parseLocalDateTime($raw) === null) {
+                    return 'Sale price date is not a valid date.';
+                }
             }
         }
 

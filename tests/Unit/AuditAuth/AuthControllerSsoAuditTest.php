@@ -62,7 +62,7 @@ final class AuthControllerSsoAuditTest extends TestCase
     private function stubSession(array $initial = []): SessionManager
     {
         $this->sessionData = $initial;
-        $session = $this->createStub(SessionManager::class);
+        $session           = $this->createStub(SessionManager::class);
         $session->method('get')->willReturnCallback(fn (string $key, mixed $default = null): mixed => $this->sessionData[$key] ?? $default);
         $session->method('has')->willReturnCallback(fn (string $key): bool => array_key_exists($key, $this->sessionData));
         $session->method('set')->willReturnCallback(function (string $key, mixed $value): void {
@@ -117,7 +117,7 @@ final class AuthControllerSsoAuditTest extends TestCase
             new RateLimiter(sys_get_temp_dir() . '/vl_sso_audit_' . bin2hex(random_bytes(4))),
             $settings,
         );
-        $logoutUseCase  = new LogoutUseCase($session);
+        $logoutUseCase   = new LogoutUseCase($session);
         $registerUseCase = new RegisterUseCase(
             $this->createStub(UserRepositoryInterface::class),
             $this->createStub(SubscriberRepositoryInterface::class),
@@ -234,7 +234,7 @@ final class AuthControllerSsoAuditTest extends TestCase
         $users->method('findByEmail')->willReturn(null);
         $users->expects(self::never())->method('save');
 
-        $session = $this->stubSession(['sso_state' => 'test_state', 'sso_provider' => 'google', 'sso_is_register' => true]);
+        $session    = $this->stubSession(['sso_state' => 'test_state', 'sso_provider' => 'google', 'sso_is_register' => true]);
         $controller = $this->controller($settings, $session, $users, [
             'sub'            => 'google_123',
             'email'          => 'new@example.com',
@@ -255,7 +255,7 @@ final class AuthControllerSsoAuditTest extends TestCase
 
     public function testSsoLoginSetsForcedTwoFactorPendingFlag(): void
     {
-        $user = $this->existingUser();
+        $user  = $this->existingUser();
         $users = $this->createStub(UserRepositoryInterface::class);
         $users->method('findBySsoProvider')->willReturn($user);
 
@@ -264,7 +264,7 @@ final class AuthControllerSsoAuditTest extends TestCase
             'sso_google_client_id'     => 'client-id',
             'sso_google_client_secret' => 'client-secret',
         ]);
-        $session = $this->stubSession(['sso_state' => 'test_state', 'sso_provider' => 'google']);
+        $session    = $this->stubSession(['sso_state' => 'test_state', 'sso_provider' => 'google']);
         $controller = $this->controller($settings, $session, $users, [
             'sub'            => 'google_123',
             'email'          => 'existing@example.com',
@@ -284,7 +284,7 @@ final class AuthControllerSsoAuditTest extends TestCase
 
     public function testSsoLoginClearsStaleForcedTwoFactorFlagWhenNotRequired(): void
     {
-        $user = $this->existingUser();
+        $user  = $this->existingUser();
         $users = $this->createStub(UserRepositoryInterface::class);
         $users->method('findBySsoProvider')->willReturn($user);
 
@@ -294,8 +294,8 @@ final class AuthControllerSsoAuditTest extends TestCase
             'sso_google_client_secret' => 'client-secret',
         ]);
         $session = $this->stubSession([
-            'sso_state'         => 'test_state',
-            'sso_provider'      => 'google',
+            'sso_state'          => 'test_state',
+            'sso_provider'       => 'google',
             'two_factor_pending' => true,
         ]);
         $controller = $this->controller($settings, $session, $users, [

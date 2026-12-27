@@ -921,6 +921,9 @@ final class ExportImportService
                             if (isset($dl['media_id']) && $dl['media_id']) {
                                 $dl['media_id'] = $this->idMapping['media'][(int) $dl['media_id']] ?? null;
                             }
+                            if (empty($dl['media_id'])) {
+                                continue; // The column is required; the medium is not in this file.
+                            }
                             $this->insertFiltered('product_variation_download_files', $dl);
                         }
                     }
@@ -944,6 +947,9 @@ final class ExportImportService
                         if (isset($img['media_id']) && $img['media_id']) {
                             $img['media_id'] = $this->idMapping['media'][(int) $img['media_id']] ?? null;
                         }
+                        if (empty($img['media_id'])) {
+                            continue; // The column is required; the medium is not in this file.
+                        }
                         $this->insertFiltered('product_images', $img);
                     }
 
@@ -955,6 +961,9 @@ final class ExportImportService
                         $dl['product_id'] = $productId;
                         if (isset($dl['media_id']) && $dl['media_id']) {
                             $dl['media_id'] = $this->idMapping['media'][(int) $dl['media_id']] ?? null;
+                        }
+                        if (empty($dl['media_id'])) {
+                            continue; // The column is required; the medium is not in this file.
                         }
                         $this->insertFiltered('product_download_files', $dl);
                     }

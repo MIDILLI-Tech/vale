@@ -7,6 +7,7 @@ namespace ValeApp\App\Controllers\Front;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 use ValeApp\Infrastructure\ExchangeRate\ExchangeRateService;
+use ValeApp\Infrastructure\Http\LocalReferer;
 use ValeApp\Infrastructure\Persistence\DbalSettingsRepository;
 use ValeApp\Infrastructure\Session\SessionManager;
 
@@ -29,7 +30,7 @@ final class CurrencyController
     {
         $body     = (array) $request->getParsedBody();
         $code     = is_string($body['currency'] ?? null) ? strtoupper(trim($body['currency'])) : '';
-        $referer  = $this->safeReferer($request);
+        $referer  = LocalReferer::path($request) ?? '/';
 
         if ($code !== '' && in_array($code, $this->knownCurrencies(), true)) {
             $allowed = $this->parseList($this->settings->get('allowed_currencies', ''));
@@ -51,44 +52,6 @@ final class CurrencyController
         }
 
         return $response->withHeader('Location', $referer)->withStatus(302);
-    }
-
-    private function safeReferer(Request $request): string
-    {
-        $referer = trim($request->getHeaderLine('Referer'));
-        if ($referer === '' || preg_match('/[\x00-\x1f\x7f]/', $referer) === 1) {
-            return '/';
-        }
-
-        if (str_starts_with($referer, '/') && !str_starts_with($referer, '//') && !str_contains($referer, '\\')) {
-            return $referer;
-        }
-
-        $parts = parse_url($referer);
-        if (
-            $parts === false
-            || !isset($parts['scheme'], $parts['host'])
-            || !in_array(strtolower((string) $parts['scheme']), ['http', 'https'], true)
-        ) {
-            return '/';
-        }
-
-        $host = $request->getUri()->getHost();
-        if ($host === '') {
-            $appHost = parse_url((string) env('APP_URL', ''), PHP_URL_HOST);
-            $host    = is_string($appHost) ? $appHost : '';
-        }
-        if ($host === '' || strcasecmp($host, (string) $parts['host']) !== 0) {
-            return '/';
-        }
-
-        $path = (string) ($parts['path'] ?? '/');
-        if ($path === '' || $path[0] !== '/') {
-            $path = '/';
-        }
-        $query = isset($parts['query']) && $parts['query'] !== '' ? '?' . $parts['query'] : '';
-
-        return $path . $query;
     }
 
     /** @return string[] */

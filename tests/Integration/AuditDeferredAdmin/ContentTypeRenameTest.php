@@ -36,7 +36,7 @@ final class ContentTypeRenameTest extends AdminContentTestCase
         ]);
         $tagId = (int) $this->db->lastInsertId();
 
-        $actor = $this->createUser('super_admin');
+        $actor  = $this->createUser('super_admin');
         $postId = $this->insertPost($oldSlug, 'draft', $actor);
         $this->login($actor, 'super_admin', []);
 

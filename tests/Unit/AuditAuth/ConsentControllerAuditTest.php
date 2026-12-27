@@ -39,7 +39,7 @@ final class ConsentControllerAuditTest extends TestCase
         $session = $this->createStub(SessionManager::class);
         $session->method('get')->willReturn(null);
 
-        $csrf = new CsrfManager($session, ['token_name' => '_csrf_token', 'header_name' => 'X-CSRF-Token']);
+        $csrf       = new CsrfManager($session, ['token_name' => '_csrf_token', 'header_name' => 'X-CSRF-Token']);
         $controller = new ConsentController($consent, $session, $csrf);
 
         $request = (new ServerRequestFactory())

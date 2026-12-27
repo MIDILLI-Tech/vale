@@ -242,4 +242,20 @@ final class ShortcodeProcessorAuditTest extends TestCase
         self::assertMatchesRegularExpression('/href="\/new-page-slug"\s/', $processed);
         self::assertStringNotContainsString('s-slug"', $processed);
     }
+
+    public function testCardTextKeepsTextColorAndPhoneLinks(): void
+    {
+        $processed = $this->createProcessor()->process(
+            '[card_group][card_item]'
+            . '[card_title]<span style="color: rgb(255, 0, 0)">Red</span>'
+            . '<span style="color: red; background: url(//evil.example/x)">Mixed</span>'
+            . '<span style="color: expression(alert(1))">Bad</span>[/card_title]'
+            . '[card_desc]<a href="tel:+49123">Call</a>[/card_desc][/card_item][/card_group]'
+        );
+
+        self::assertStringContainsString('<span style="color: rgb(255, 0, 0)">Red</span>', $processed);
+        self::assertStringContainsString('<span style="color: red">Mixed</span>', $processed);
+        self::assertStringContainsString('<span>Bad</span>', $processed);
+        self::assertStringContainsString('href="tel:+49123"', $processed);
+    }
 }

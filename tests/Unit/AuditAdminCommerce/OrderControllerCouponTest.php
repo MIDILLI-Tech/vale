@@ -34,8 +34,8 @@ final class OrderControllerCouponTest extends TestCase
     use OrderControllerCollaborators;
 
     private ?Order $savedOrder = null;
-    private int $increments = 0;
-    private int $decrements = 0;
+    private int $increments    = 0;
+    private int $decrements    = 0;
     /** @var array<string, mixed> */
     private array $flashes = [];
 
@@ -47,9 +47,9 @@ final class OrderControllerCouponTest extends TestCase
         int $usesByEmail = 0,
         bool $claimCouponReturn = false,
     ): OrderController {
-        $this->savedOrder = null;
-        $this->increments = 0;
-        $this->decrements = 0;
+        $this->savedOrder  = null;
+        $this->increments  = 0;
+        $this->decrements  = 0;
         $this->flashes     = [];
 
         $orders = $this->createStub(OrderRepositoryInterface::class);
@@ -111,7 +111,7 @@ final class OrderControllerCouponTest extends TestCase
         $taxRates->method('findByCountry')->willReturn(null);
         $taxRates->method('findFallback')->willReturn(null);
 
-        $events   = $this->createStub(EventDispatcherInterface::class);
+        $events    = $this->createStub(EventDispatcherInterface::class);
         $orderLogs = $this->createStub(OrderLogRepositoryInterface::class);
 
         $collaborators = $this->makeOrderCollaborators($orders, $orderLogs, $events);
@@ -285,8 +285,8 @@ final class OrderControllerCouponTest extends TestCase
         $coupons = $this->createStub(CouponRepositoryInterface::class);
         $coupons->method('findByCode')->willReturn($coupon);
 
-        $orders = $this->createStub(OrderRepositoryInterface::class);
-        $events = $this->createStub(EventDispatcherInterface::class);
+        $orders        = $this->createStub(OrderRepositoryInterface::class);
+        $events        = $this->createStub(EventDispatcherInterface::class);
         $collaborators = $this->makeOrderCollaborators(
             $orders,
             $this->createStub(OrderLogRepositoryInterface::class),

@@ -29,6 +29,7 @@ use ValeApp\Domain\Shop\Repository\ProductPriceHistoryRepositoryInterface;
 use ValeApp\Domain\Shop\Repository\ProductRepositoryInterface;
 use ValeApp\Domain\Shop\Repository\ProductVoteRepositoryInterface;
 use ValeApp\Domain\User\Repository\UserRepositoryInterface;
+use ValeApp\Infrastructure\Http\LocalReferer;
 use ValeApp\Infrastructure\Persistence\DbalSettingsRepository;
 use ValeApp\Infrastructure\Session\SessionManager;
 use ValeApp\Infrastructure\Translation\Translator;
@@ -994,7 +995,7 @@ final class ShopController
         $product = $this->products->findById($productId);
         if ($product === null || !$this->isPubliclyAvailable($product)) {
             $this->session->flash('error', $this->translator->get('Product not found.'));
-            $referer = $this->safeReferer($request, site_url($shopPrefix));
+            $referer = LocalReferer::path($request) ?? site_url($shopPrefix);
             return $response->withHeader('Location', $referer)->withStatus(302);
         }
 
@@ -1017,7 +1018,7 @@ final class ShopController
 
         if (!$product->isInStock()) {
             $this->session->flash('error', __('This product is out of stock.'));
-            $referer = $this->safeReferer($request, site_url($shopPrefix));
+            $referer = LocalReferer::path($request) ?? site_url($shopPrefix);
             return $response->withHeader('Location', $referer)->withStatus(302);
         }
 
@@ -1026,12 +1027,12 @@ final class ShopController
             $variationRow = $this->findVariationRow($productId, $variationId);
             if ($variationRow === null) {
                 $this->session->flash('error', __('Selected variation was not found.'));
-                $referer = $this->safeReferer($request, site_url($shopPrefix));
+                $referer = LocalReferer::path($request) ?? site_url($shopPrefix);
                 return $response->withHeader('Location', $referer)->withStatus(302);
             }
             if (!$this->isVariationPurchasable($variationRow)) {
                 $this->session->flash('error', __('This variation is out of stock.'));
-                $referer = $this->safeReferer($request, site_url($shopPrefix));
+                $referer = LocalReferer::path($request) ?? site_url($shopPrefix);
                 return $response->withHeader('Location', $referer)->withStatus(302);
             }
         } elseif ($this->products->findVariationsByProductId($productId) !== []) {
@@ -1083,7 +1084,7 @@ final class ShopController
 
         $msg = $this->translator->get('Product added to cart. <a href=":cart" class="font-medium underline hover:underline">Go to cart</a>.', [':cart' => $this->cartUrl()]);
         $this->session->flash('success', $msg);
-        $referer = $this->safeReferer($request, site_url($shopPrefix));
+        $referer = LocalReferer::path($request) ?? site_url($shopPrefix);
         return $response->withHeader('Location', $referer)->withStatus(302);
     }
 
@@ -1517,44 +1518,6 @@ final class ShopController
         $prefix = trim((string) $this->settings->get('routing_login_prefix', '/login'));
 
         return site_url('/' . ltrim($prefix !== '' ? $prefix : '/login', '/'));
-    }
-
-    private function safeReferer(ServerRequestInterface $request, string $fallback): string
-    {
-        $referer = trim($request->getHeaderLine('Referer'));
-        if ($referer === '' || preg_match('/[\x00-\x1f\x7f]/', $referer) === 1) {
-            return $fallback;
-        }
-
-        if (str_starts_with($referer, '/') && !str_starts_with($referer, '//') && !str_contains($referer, '\\')) {
-            return $referer;
-        }
-
-        $parts = parse_url($referer);
-        if (
-            $parts === false
-            || !isset($parts['scheme'], $parts['host'])
-            || !in_array(strtolower((string) $parts['scheme']), ['http', 'https'], true)
-        ) {
-            return $fallback;
-        }
-
-        $host = $request->getUri()->getHost();
-        if ($host === '') {
-            $appHost = parse_url((string) env('APP_URL', ''), PHP_URL_HOST);
-            $host    = is_string($appHost) ? $appHost : '';
-        }
-        if ($host === '' || strcasecmp($host, (string) $parts['host']) !== 0) {
-            return $fallback;
-        }
-
-        $path = (string) ($parts['path'] ?? '');
-        if ($path === '' || $path[0] !== '/') {
-            return $fallback;
-        }
-        $query = isset($parts['query']) && $parts['query'] !== '' ? '?' . $parts['query'] : '';
-
-        return $path . $query;
     }
 
     /** @return array<string, string> */

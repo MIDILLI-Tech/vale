@@ -39,7 +39,7 @@ final class UpdateDownloadSsrfTest extends TestCase
      */
     private function service(array $hops, array &$requested): UpdateService
     {
-        $index  = 0;
+        $index   = 0;
         $fetcher = new SafeRemoteFetcher(static function (string $url) use ($hops, &$requested, &$index): array {
             $requested[] = $url;
             $hop         = $hops[$index] ?? end($hops);

@@ -39,7 +39,7 @@ final class MediaOwnerResolver
                     'SELECT u.id FROM ' . VL_DB_PREFIX . 'users u
                      JOIN ' . VL_DB_PREFIX . 'user_roles ur ON ur.user_id = u.id
                      JOIN ' . VL_DB_PREFIX . 'roles r ON r.id = ur.role_id
-                     WHERE r.slug = ? AND u.is_active = 1
+                     WHERE r.slug = ? AND u.is_active = TRUE
                      ORDER BY u.id ASC LIMIT 1',
                     [$roleSlug]
                 );
@@ -51,7 +51,7 @@ final class MediaOwnerResolver
             }
 
             // Last resort: any user (matches the Ghost importer behaviour).
-            $id            = $this->db->fetchOne('SELECT id FROM ' . VL_DB_PREFIX . 'users WHERE is_active = 1 ORDER BY id ASC LIMIT 1');
+            $id            = $this->db->fetchOne('SELECT id FROM ' . VL_DB_PREFIX . 'users WHERE is_active = TRUE ORDER BY id ASC LIMIT 1');
             $this->userId  = $id ? (int) $id : null;
         } catch (\Throwable) {
             $this->userId = null;

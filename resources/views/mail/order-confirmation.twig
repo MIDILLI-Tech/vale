@@ -173,7 +173,7 @@
         {% endif %}
       </td>
       <td style="padding:8px 0; text-align:center; font-size:14px;">{{ item.quantity ?? item.qty }}</td>
-      <td style="padding:8px 0; text-align:right; font-size:14px;">{{ (item.price * (item.quantity ?? item.qty))|price(order.currency) }}</td>
+      <td style="padding:8px 0; text-align:right; font-size:14px;">{{ (item.subtotal|default(item.price * (item.quantity ?? item.qty)))|price(order.currency) }}</td>
     </tr>
     {% endfor %}
   </tbody>

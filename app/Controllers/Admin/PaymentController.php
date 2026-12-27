@@ -255,30 +255,35 @@ final class PaymentController
 
         $this->persistProvider($provider, $body);
 
-        $changed = false;
+        $changed = [];
         foreach (self::PROVIDER_SETTING_KEYS[$provider] ?? [] as $settingKey) {
             if ($this->settings->get($settingKey) !== ($before[$settingKey] ?? null)) {
-                $changed = true;
-                break;
+                $changed[] = $settingKey;
             }
         }
 
-        if (!$changed) {
+        if ($changed === []) {
             $this->session->set('flash_info', __('No changes detected.'));
             $this->session->set('payment_open_card', $provider);
             return $response->withHeader('Location', admin_url('/settings?tab=ecommerce&subtab=payment'))->withStatus(302);
         }
 
-        // Any credential/config change invalidates the previous successful test
-        // state. API gateways must also stop accepting payments until the new
-        // credentials pass a connection test.
-        if (in_array($provider, ['stripe', 'paypal', 'mollie', 'twocheckout', 'checkoutcom', 'banktransfer'], true)) {
+        // New connection data invalidates the previous successful test. API
+        // gateways must also stop accepting payments until the new credentials
+        // pass a connection test. A new label must do neither.
+        $connectionChanged = array_diff($changed, self::NON_CONNECTION_KEYS) !== [];
+        if ($connectionChanged && in_array($provider, ['stripe', 'paypal', 'mollie', 'twocheckout', 'checkoutcom', 'banktransfer'], true)) {
             $this->settings->set($provider . '_tested_ok', '0', 'payment');
         }
-        if (in_array($provider, ['stripe', 'paypal', 'mollie', 'twocheckout', 'checkoutcom'], true)
+        if ($connectionChanged
+            && in_array($provider, ['stripe', 'paypal', 'mollie', 'twocheckout', 'checkoutcom'], true)
             && $this->settings->get($provider . '_enabled', '0') === '1'
         ) {
             $this->settings->set($provider . '_enabled', '0', 'payment');
+            $this->session->set(
+                'flash_warning',
+                __('This payment method is switched off because its connection data changed. Test the connection, then enable it again.'),
+            );
             if ($this->settings->get('payment_active_gateway', '') === $provider) {
                 $fallback = null;
                 foreach (['stripe', 'paypal', 'mollie', 'twocheckout', 'checkoutcom', 'banktransfer'] as $candidate) {
@@ -297,6 +302,20 @@ final class PaymentController
         $this->session->set('payment_open_card', $provider);
         return $response->withHeader('Location', admin_url('/settings?tab=ecommerce&subtab=payment'))->withStatus(302);
     }
+
+    /**
+     * Settings a connection test says nothing about.
+     *
+     * @var list<string>
+     */
+    private const NON_CONNECTION_KEYS = [
+        'stripe_label', 'stripe_payment_method_types', 'stripe_webhook_secret',
+        'paypal_label', 'paypal_webhook_id',
+        'mollie_label',
+        'twocheckout_label',
+        'checkoutcom_label', 'checkoutcom_webhook_secret',
+        'banktransfer_label', 'banktransfer_description', 'banktransfer_max_days',
+    ];
 
     /**
      * Every settings key each provider's forms may write. Used to detect

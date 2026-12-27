@@ -231,7 +231,7 @@ final class ProductControllerValidationTest extends TestCase
         self::assertArrayHasKey('error', $this->flashes);
     }
 
-    public function testStoreDropsInvalidVariationSaleDate(): void
+    public function testStoreRejectsInvalidVariationSaleDate(): void
     {
         $this->store($this->productBody([
             'variations' => [[
@@ -244,9 +244,6 @@ final class ProductControllerValidationTest extends TestCase
             ]],
         ]));
 
-        self::assertInstanceOf(Product::class, $this->savedProduct);
-        self::assertIsArray($this->savedVariations);
-        self::assertCount(1, $this->savedVariations);
-        self::assertNull($this->savedVariations[0]['sale_price_start'], 'An unreadable variation sale date must be dropped.');
+        self::assertNull($this->savedProduct, 'An unreadable variation sale date must be reported, not dropped: the sale would never end.');
     }
 }

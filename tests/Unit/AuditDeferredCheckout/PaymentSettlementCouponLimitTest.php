@@ -50,7 +50,7 @@ final class PaymentSettlementCouponLimitTest extends TestCase
             $resets++;
         });
 
-        $logs = [];
+        $logs      = [];
         $orderLogs = $this->createStub(OrderLogRepositoryInterface::class);
         $orderLogs->method('add')->willReturnCallback(
             static function (int $orderId, string $event, ?string $note) use (&$logs): void {
@@ -66,7 +66,7 @@ final class PaymentSettlementCouponLimitTest extends TestCase
             $orderLogs,
         );
 
-        $order = $this->order();
+        $order   = $this->order();
         $settled = $settlement->settle($order, [
             'order_number'   => 'ORD-5',
             'amount'         => 9000,

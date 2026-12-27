@@ -108,6 +108,18 @@ final class ExportProductsCommand extends Command
                         : ($v['shipping_country_overrides'] ?: new \stdClass()),
                     'vat_mode'                   => $v['vat_mode'] ?? 'use_parent',
                     'vat_rate'                   => isset($v['vat_rate']) ? (float) $v['vat_rate'] : null,
+                    'sale_price_start'           => $v['sale_price_start'] ?? null,
+                    'sale_price_end'             => $v['sale_price_end']   ?? null,
+                    'download_url_proxy'         => (int) (bool) ($v['download_url_proxy'] ?? 0),
+                    'weight'                     => $v['weight']          ?? null,
+                    'length'                     => $v['length']          ?? null,
+                    'width'                      => $v['width']           ?? null,
+                    'height'                     => $v['height']          ?? null,
+                    'unit'                       => $v['unit']            ?? null,
+                    'base_amount'                => $v['base_amount']     ?? null,
+                    'batch_number'               => $v['batch_number']    ?? null,
+                    'warranty_months'            => $v['warranty_months'] ?? null,
+                    'refund_mode'                => $v['refund_mode']     ?? 'use_parent',
                 ];
             }
 

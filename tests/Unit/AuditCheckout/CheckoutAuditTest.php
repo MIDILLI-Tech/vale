@@ -132,33 +132,33 @@ final class CheckoutAuditTest extends TestCase
     /** @param array<string, mixed> $overrides */
     private function makeController(array $overrides = []): CheckoutController
     {
-        $twig = $overrides['twig'] ?? $this->capturingTwig($unused);
+        $twig       = $overrides['twig']       ?? $this->capturingTwig($unused);
         $translator = $overrides['translator'] ?? $this->defaultTranslator();
 
         return new CheckoutController(
             twig: $twig,
-            products: $overrides['products'] ?? $this->createStub(ProductRepositoryInterface::class),
-            orders: $overrides['orders'] ?? $this->createStub(OrderRepositoryInterface::class),
-            session: $overrides['session'] ?? $this->session(),
-            settings: $overrides['settings'] ?? $this->settings(),
-            forms: $overrides['forms'] ?? $this->createStub(FormRepositoryInterface::class),
-            coupons: $overrides['coupons'] ?? $this->createStub(CouponRepositoryInterface::class),
+            products: $overrides['products']               ?? $this->createStub(ProductRepositoryInterface::class),
+            orders: $overrides['orders']                   ?? $this->createStub(OrderRepositoryInterface::class),
+            session: $overrides['session']                 ?? $this->session(),
+            settings: $overrides['settings']               ?? $this->settings(),
+            forms: $overrides['forms']                     ?? $this->createStub(FormRepositoryInterface::class),
+            coupons: $overrides['coupons']                 ?? $this->createStub(CouponRepositoryInterface::class),
             countryTaxRates: $overrides['countryTaxRates'] ?? $this->createStub(CountryTaxRateRepositoryInterface::class),
-            events: $overrides['events'] ?? $this->createStub(EventDispatcherInterface::class),
+            events: $overrides['events']                   ?? $this->createStub(EventDispatcherInterface::class),
             webhookService: new OutboundWebhookService($this->createStub(WebhookRepositoryInterface::class)),
-            gateways: $overrides['gateways'] ?? [],
-            mail: $overrides['mail'] ?? null,
-            orderLogs: $overrides['orderLogs'] ?? null,
+            gateways: $overrides['gateways']           ?? [],
+            mail: $overrides['mail']                   ?? null,
+            orderLogs: $overrides['orderLogs']         ?? null,
             exchangeRates: $overrides['exchangeRates'] ?? null,
-            downloadRepo: $overrides['downloadRepo'] ?? null,
+            downloadRepo: $overrides['downloadRepo']   ?? null,
             translator: $translator,
-            db: $overrides['db'] ?? null,
-            abandonedCart: $overrides['abandonedCart'] ?? null,
+            db: $overrides['db']                                   ?? null,
+            abandonedCart: $overrides['abandonedCart']             ?? null,
             bankTransferDetails: $overrides['bankTransferDetails'] ?? null,
-            couponValidator: $overrides['couponValidator'] ?? null,
-            deliveryEstimate: $overrides['deliveryEstimate'] ?? null,
-            encrypter: $overrides['encrypter'] ?? null,
-            b2b: $overrides['b2b'] ?? null,
+            couponValidator: $overrides['couponValidator']         ?? null,
+            deliveryEstimate: $overrides['deliveryEstimate']       ?? null,
+            encrypter: $overrides['encrypter']                     ?? null,
+            b2b: $overrides['b2b']                                 ?? null,
         );
     }
 
@@ -202,8 +202,8 @@ final class CheckoutAuditTest extends TestCase
         $orders = $this->createStub(OrderRepositoryInterface::class);
         $orders->method('findByOrderNumber')->willReturn($order);
 
-        $rendered = null;
-        $twig     = $this->capturingTwig($rendered);
+        $rendered   = null;
+        $twig       = $this->capturingTwig($rendered);
         $controller = $this->makeController([
             'twig'    => $twig,
             'orders'  => $orders,
@@ -237,12 +237,12 @@ final class CheckoutAuditTest extends TestCase
         $forms = $this->createStub(FormRepositoryInterface::class);
         $forms->method('findById')->willReturn($form);
 
-        $product = $this->productStub(true);
+        $product  = $this->productStub(true);
         $products = $this->createStub(ProductRepositoryInterface::class);
         $products->method('findById')->willReturn($product);
 
-        $rendered = null;
-        $twig     = $this->capturingTwig($rendered);
+        $rendered   = null;
+        $twig       = $this->capturingTwig($rendered);
         $controller = $this->makeController([
             'twig'     => $twig,
             'products' => $products,
@@ -251,7 +251,7 @@ final class CheckoutAuditTest extends TestCase
             'settings' => $this->settings(['checkout_form_id' => '5']),
         ]);
 
-        $body = $this->billingBody(['first_name' => '', 'extras' => ['a', 'b']]);
+        $body    = $this->billingBody(['first_name' => '', 'extras' => ['a', 'b']]);
         $request = (new ServerRequestFactory())
             ->createServerRequest('POST', '/checkout')
             ->withParsedBody($body);
@@ -265,7 +265,7 @@ final class CheckoutAuditTest extends TestCase
 
     public function testPhysicalCheckoutRejectsBlockedBillingCountry(): void
     {
-        $product = $this->productStub(false);
+        $product  = $this->productStub(false);
         $products = $this->createStub(ProductRepositoryInterface::class);
         $products->method('findById')->willReturn($product);
 
@@ -281,11 +281,11 @@ final class CheckoutAuditTest extends TestCase
             'orders'   => $orders,
             'session'  => $this->session(['cart' => ['1' => ['qty' => 1]]]),
             'settings' => $this->settings([
-                'shipping_enabled'          => '1',
-                'shipping_countries'        => 'US',
-                'shipping_flat_rate'        => '5',
-                'shop_country'              => 'US',
-                'checkout_blocked_countries'=> 'DE',
+                'shipping_enabled'           => '1',
+                'shipping_countries'         => 'US',
+                'shipping_flat_rate'         => '5',
+                'shop_country'               => 'US',
+                'checkout_blocked_countries' => 'DE',
             ]),
         ]);
 
@@ -309,7 +309,7 @@ final class CheckoutAuditTest extends TestCase
 
     public function testCountryIntersectionIsEmptyWhenShippingAllowsOnlyBlockedCheckoutCountry(): void
     {
-        $product = $this->productStub(false);
+        $product    = $this->productStub(false);
         $controller = $this->reflectionController([
             'settings' => $this->settings([
                 'shipping_enabled'           => '1',
@@ -327,7 +327,7 @@ final class CheckoutAuditTest extends TestCase
 
     public function testPhysicalVariationOfDigitalParentRequiresShippingRules(): void
     {
-        $product = $this->productStub(true);
+        $product    = $this->productStub(true);
         $controller = $this->reflectionController([
             'settings' => $this->settings([
                 'shipping_enabled' => '0',
@@ -369,7 +369,7 @@ final class CheckoutAuditTest extends TestCase
 
     public function testQuoteReportsShippingRestrictionErrorForPhysicalCart(): void
     {
-        $product = $this->productStub(false);
+        $product  = $this->productStub(false);
         $products = $this->createStub(ProductRepositoryInterface::class);
         $products->method('findById')->willReturn($product);
 
@@ -399,16 +399,16 @@ final class CheckoutAuditTest extends TestCase
                 'shop_country'       => 'US',
                 'shipping_flat_rate' => '5',
             ]),
-            'session'         => $this->session(['cart' => ['1' => ['qty' => 1]]]),
-            'products'        => $products,
-            'translator'      => $this->defaultTranslator(),
-            'countryTaxRates' => $this->createStub(CountryTaxRateRepositoryInterface::class),
-            'exchangeRates'   => null,
-            'cachedFxRate'    => null,
-            'deliveryEstimate'=> null,
-            'couponValidator' => null,
-            'abandonedCart'   => null,
-            'b2b'             => null,
+            'session'          => $this->session(['cart' => ['1' => ['qty' => 1]]]),
+            'products'         => $products,
+            'translator'       => $this->defaultTranslator(),
+            'countryTaxRates'  => $this->createStub(CountryTaxRateRepositoryInterface::class),
+            'exchangeRates'    => null,
+            'cachedFxRate'     => null,
+            'deliveryEstimate' => null,
+            'couponValidator'  => null,
+            'abandonedCart'    => null,
+            'b2b'              => null,
         ]);
 
         $controller->quote($request, $response);
@@ -471,8 +471,8 @@ final class CheckoutAuditTest extends TestCase
         $orders = $this->createStub(OrderRepositoryInterface::class);
         $orders->method('findById')->willReturn($order);
 
-        $rendered = null;
-        $twig     = $this->capturingTwig($rendered);
+        $rendered   = null;
+        $twig       = $this->capturingTwig($rendered);
         $controller = $this->makeController([
             'twig'    => $twig,
             'orders'  => $orders,
@@ -496,9 +496,9 @@ final class CheckoutAuditTest extends TestCase
     public function testSelectedCurrencyWithoutExchangeRateFallsBackToDefault(): void
     {
         $settings = $this->settings([
-            'currency'          => 'USD',
-            'allowed_currencies'=> 'EUR',
-            'fx_provider'       => 'none',
+            'currency'           => 'USD',
+            'allowed_currencies' => 'EUR',
+            'fx_provider'        => 'none',
         ]);
         $controller = $this->reflectionController([
             'settings'       => $settings,
@@ -546,8 +546,8 @@ final class CheckoutAuditTest extends TestCase
 
     public function testOrderConfirmationCustomerSubjectUsesOrderLocale(): void
     {
-        $calls = [];
-        $contexts = [];
+        $calls      = [];
+        $contexts   = [];
         $controller = $this->makeMailController($calls, $contexts);
 
         $order = new Order('ORD-LOCALE1', ['email' => 'ada@example.com', 'first_name' => 'Ada']);
@@ -564,8 +564,8 @@ final class CheckoutAuditTest extends TestCase
 
     public function testPaymentReceivedCustomerSubjectUsesOrderLocale(): void
     {
-        $calls = [];
-        $contexts = [];
+        $calls      = [];
+        $contexts   = [];
         $controller = $this->makeMailController($calls, $contexts);
 
         $order = new Order('ORD-LOCALE2', ['email' => 'ada@example.com', 'first_name' => 'Ada']);
@@ -582,8 +582,8 @@ final class CheckoutAuditTest extends TestCase
 
     public function testRefundAutoApprovedCustomerSubjectUsesOrderLocale(): void
     {
-        $calls = [];
-        $contexts = [];
+        $calls      = [];
+        $contexts   = [];
         $controller = $this->makeMailController($calls, $contexts);
 
         $order = new Order('ORD-LOCALE3', ['email' => 'ada@example.com', 'first_name' => 'Ada']);
@@ -600,8 +600,8 @@ final class CheckoutAuditTest extends TestCase
 
     public function testRefundRequestedCustomerSubjectUsesOrderLocale(): void
     {
-        $calls = [];
-        $contexts = [];
+        $calls      = [];
+        $contexts   = [];
         $controller = $this->makeMailController($calls, $contexts);
 
         $order = new Order('ORD-LOCALE4', ['email' => 'ada@example.com', 'first_name' => 'Ada']);
@@ -618,7 +618,7 @@ final class CheckoutAuditTest extends TestCase
 
     public function testSavingSameAsBillingAddressDoesNotWipeSavedShippingAddress(): void
     {
-        $product = $this->productStub(true, 0.0);
+        $product  = $this->productStub(true, 0.0);
         $products = $this->createStub(ProductRepositoryInterface::class);
         $products->method('findById')->willReturn($product);
 

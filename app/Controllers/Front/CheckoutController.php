@@ -40,8 +40,8 @@ use ValeApp\Infrastructure\ExchangeRate\ExchangeRateService;
 use ValeApp\Infrastructure\Payment\CheckoutComGateway;
 use ValeApp\Infrastructure\Payment\MollieGateway;
 use ValeApp\Infrastructure\Payment\Money;
-use ValeApp\Infrastructure\Payment\PayPalGateway;
 use ValeApp\Infrastructure\Payment\PaymentSettlement;
+use ValeApp\Infrastructure\Payment\PayPalGateway;
 use ValeApp\Infrastructure\Payment\StripeGateway;
 use ValeApp\Infrastructure\Payment\TwoCheckoutGateway;
 use ValeApp\Infrastructure\Persistence\DbalSettingsRepository;
@@ -773,7 +773,7 @@ final class CheckoutController
         $billingCountryInput = strtoupper(trim((string) ($body['country'] ?? '')));
 
         $hasPhysicalItems = $this->hasPhysicalItems($items);
-        $sameAsBilling = !empty($body['same_as_billing']);
+        $sameAsBilling    = !empty($body['same_as_billing']);
 
         $shippingCountry = $billingCountryInput;
         if (!$sameAsBilling) {
@@ -919,7 +919,8 @@ final class CheckoutController
         if ($reverseCharge) {
             $net = (new ReverseChargeCalculator())->net($items, $shipping, $discount, $taxBreakdown, $discountLines);
             foreach ($net['items'] as $netIndex => $netItem) {
-                $items[$netIndex]['price'] = $netItem['price'];
+                $items[$netIndex]['price']        = $netItem['price'];
+                $items[$netIndex]['net_subtotal'] = $netItem['subtotal'];
             }
             $subtotal     = $net['subtotal'];
             $shipping     = $net['shipping'];
@@ -986,7 +987,7 @@ final class CheckoutController
                 ),
                 'price'        => $item['price'],
                 'qty'          => $item['qty'],
-                'subtotal'     => $item['price'] * $item['qty'],
+                'subtotal'     => $item['net_subtotal'] ?? $item['price'] * $item['qty'],
             ];
             $lineTax = $taxBreakdown['lines'][$index] ?? null;
             if ($lineTax !== null) {

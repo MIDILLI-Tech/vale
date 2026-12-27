@@ -608,4 +608,23 @@ final class StripeSubscriptionWebhookTest extends TestCase
             [self::PLAN_TAG, $planId],
         );
     }
+
+    public function testAPlanChangeCoveredByCreditIsSettledWithoutARenewal(): void
+    {
+        $this->sendEvent($this->checkoutEvent());
+        self::$db->update(
+            VL_DB_PREFIX . 'user_subscriptions',
+            ['previous_plan_id' => $this->planId()],
+            ['gateway_subscription_id' => self::STRIPE_SUB_ID],
+        );
+        $periodEnd = $this->subscriptionField('expires_at');
+
+        $event = $this->invoicePaidEvent(0, 'in_downgrade');
+
+        $event['data']['object']['billing_reason'] = 'subscription_update';
+        $this->sendEvent($event);
+
+        self::assertSame('', $this->subscriptionField('previous_plan_id'));
+        self::assertSame($periodEnd, $this->subscriptionField('expires_at'));
+    }
 }

@@ -32,7 +32,7 @@ final class ForgotPasswordAuditTest extends TestCase
         );
 
         $contexts = [];
-        $env = $this->createStub(\Twig\Environment::class);
+        $env      = $this->createStub(\Twig\Environment::class);
         $env->method('render')->willReturnCallback(function (string $template, array $context = []) use (&$contexts): string {
             $contexts[] = ['template' => $template, 'context' => $context];
             return '<p>mail</p>';

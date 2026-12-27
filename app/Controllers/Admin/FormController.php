@@ -17,6 +17,7 @@ use ValeApp\Domain\Newsletter\Repository\SubscriberRepositoryInterface;
 use ValeApp\Domain\Shared\ValueObject\Pagination;
 use ValeApp\Domain\Shared\ValueObject\Slug;
 use ValeApp\Infrastructure\Content\SlugService;
+use ValeApp\Infrastructure\Http\LocalReferer;
 use ValeApp\Infrastructure\Persistence\DbalSettingsRepository;
 use ValeApp\Infrastructure\Session\SessionManager;
 use ValeApp\Infrastructure\Translation\Translator;
@@ -459,8 +460,7 @@ final class FormController
             return $response->withHeader('Location', admin_url('/forms'))->withStatus(302);
         }
 
-        $referer = $request->getHeaderLine('Referer');
-        $count   = 0;
+        $count = 0;
 
         foreach ($ids as $id) {
             if ($action === 'delete') {
@@ -479,12 +479,8 @@ final class FormController
         $msg = $labels[$action] ?? ':count submission(s) updated.';
         $this->session->set('flash_success', $this->translator->get($msg, [':count' => (string) $count]));
 
-        $adminBase = rtrim(admin_url(), '/');
-        if (
-            $referer !== ''
-            && ($referer === $adminBase || str_starts_with($referer, $adminBase . '/'))
-            && str_contains($referer, 'submissions')
-        ) {
+        $referer = LocalReferer::adminPath($request);
+        if ($referer !== null && str_contains($referer, 'submissions')) {
             return $response->withHeader('Location', $referer)->withStatus(302);
         }
 

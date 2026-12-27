@@ -113,7 +113,7 @@
       <td>{{ item.name|default('Item') }}</td>
       <td class="text-right">{{ qty }}</td>
       <td class="text-right">{{ unit|number_format(2, '.', ',') }} {{ invoice.currency }}</td>
-      <td class="text-right">{{ (unit * qty)|number_format(2, '.', ',') }} {{ invoice.currency }}</td>
+      <td class="text-right">{{ (item.subtotal|default(unit * qty))|number_format(2, '.', ',') }} {{ invoice.currency }}</td>
     </tr>
     {% endfor %}
   </tbody>
