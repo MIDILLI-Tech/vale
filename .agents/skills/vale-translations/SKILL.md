@@ -1,6 +1,6 @@
 ---
 name: vale-translations
-description: "Runs Vale's translation workflow safely: extracts missing keys after UI changes (composer translations), prunes unused ones, syncs en/tr/fr language files, creates new locale files, and validates with the CI-mode check before commit. Also guides correct usage of __() in Twig/PHP (with :name and %d placeholders), |e('js') for JS attributes, and the window.VL_I18N + tjs() flow for editor JavaScript strings (scripts/check-editor-i18n.php keeps the two in sync). USE FOR: 'extract translations', 'sync lang files', missing/unused key report, adding translatable strings, pre-commit i18n check. DO NOT USE FOR: translating content stored in the database (posts/pages are per-locale records), locale routing/middleware configuration."
+description: "Runs Vale's translation workflow safely: extracts missing keys after UI changes (composer translations), prunes unused ones, syncs all language files, creates new locale files, and validates with the CI-mode check before commit. Also guides correct usage of __() in Twig/PHP (with :name and %d placeholders), |e('js') for JS attributes, and the window.VL_I18N + tjs() flow for editor JavaScript strings (scripts/check-editor-i18n.php keeps the two in sync). USE FOR: 'extract translations', 'sync lang files', missing/unused key report, adding translatable strings, pre-commit i18n check. DO NOT USE FOR: translating content stored in the database (posts/pages are per-locale records), locale routing/middleware configuration."
 license: AGPL-3.0
 metadata:
   project: vale/vale
@@ -9,7 +9,7 @@ metadata:
 
 # Translation Workflow
 
-Language files: `resources/lang/en.json`, `de.json`, `es.json`, `fr.json`, `it.json`, `tr.json` — flat `"source string": "translation"` maps keyed by the **English source text**. Tooling (see `composer.json` scripts):
+Language files: `resources/lang/en.json`, `de.json`, `es.json`, `fr.json`, `it.json`, `pt.json`, `tr.json` — flat `"source string": "translation"` maps keyed by the **English source text**. Tooling (see `composer.json` scripts):
 
 | Command | What it does |
 |---|---|
@@ -33,7 +33,7 @@ Typical flows:
 ```bash
 # After adding new UI strings
 composer translations          # writes missing keys, lists unused
-# Fill in the values in every other catalog (de, es, fr, it, tr) for the newly added keys
+# Fill in the values in every other catalog (de, es, fr, it, pt, tr) for the newly added keys
 composer translations:check    # must pass before commit
 ```
 

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="{{ app_locale|default('en') }}">
+<html lang="{{ current_locale() ?? 'en' }}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -36,7 +36,15 @@
     <div class="card">
         <div class="icon">🔧</div>
         <h1>{{ __("We'll be back soon") }}</h1>
-        <p>{{ maintenance_mode_message|default(__("We're currently performing scheduled maintenance. Please check back in a little while.")) }}</p>
+        <p>
+            {% if maintenance_reason|default('') == 'updating' %}
+                {{ __(':site is being updated. Please check back in a moment.', {':site': site_name}) }}
+            {% elseif maintenance_reason|default('') == 'rollback' %}
+                {{ __(':site is rolling back an update. Please check back shortly.', {':site': site_name}) }}
+            {% else %}
+                {{ maintenance_mode_message|default(__("We're currently performing scheduled maintenance. Please check back in a little while.")) }}
+            {% endif %}
+        </p>
         {% if site_name is defined and site_name %}
         <p class="site">{{ site_name }}</p>
         {% endif %}

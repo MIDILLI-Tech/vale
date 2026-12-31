@@ -115,6 +115,8 @@
     ":provider loads only with your consent.": ":provider loads only with your consent.",
     ":sent email(s) dispatched in this batch. The rest will be sent automatically by cron.": ":sent email(s) dispatched in this batch. The rest will be sent automatically by cron.",
     ":sent email(s) resent in this batch. The rest will be sent automatically by cron.": ":sent email(s) resent in this batch. The rest will be sent automatically by cron.",
+    ":site is being updated. Please check back in a moment.": ":site is being updated. Please check back in a moment.",
+    ":site is rolling back an update. Please check back shortly.": ":site is rolling back an update. Please check back shortly.",
     ":title took over the URL.": ":title took over the URL.",
     ":type Title": ":type Title",
     "<strong>Manual</strong> — never auto-enrolls; use the admin subscriber edit to enroll manually.": "<strong>Manual</strong> — never auto-enrolls; use the admin subscriber edit to enroll manually.",

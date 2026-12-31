@@ -339,7 +339,11 @@ final class UpdateService
 
         // 2. Enter maintenance mode ────────────────────────────────────
         if ($this->maintenanceMode !== null) {
-            $this->maintenanceMode->activate(null, 'Vale is being updated. Please check back in a moment.');
+            $this->maintenanceMode->activate(
+                null,
+                $this->siteName() . ' is being updated. Please check back in a moment.',
+                'updating',
+            );
             $this->logger->info('[Update] Maintenance mode activated');
         }
 
@@ -469,7 +473,11 @@ final class UpdateService
         }
 
         if ($this->maintenanceMode !== null) {
-            $this->maintenanceMode->activate(null, 'Vale is rolling back an update. Please check back shortly.');
+            $this->maintenanceMode->activate(
+                null,
+                $this->siteName() . ' is rolling back an update. Please check back shortly.',
+                'rollback',
+            );
         }
 
         try {
@@ -480,6 +488,13 @@ final class UpdateService
                 $this->maintenanceMode->deactivate();
             }
         }
+    }
+
+    private function siteName(): string
+    {
+        $name = trim((string) ($this->settings->get('site_name', 'Vale') ?? 'Vale'));
+
+        return $name !== '' ? $name : 'Vale';
     }
 
     // ── Migrations ─────────────────────────────────────────────────────────

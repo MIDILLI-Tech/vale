@@ -68,6 +68,7 @@ final class MaintenanceMiddleware implements MiddlewareInterface
                 $response = $response->withHeader('Retry-After', '300');
                 return $this->twig->render($response, 'errors/maintenance.twig', [
                     'maintenance_mode_message' => $flagData['message'] ?? null,
+                    'maintenance_reason'       => $flagData['reason']  ?? '',
                 ]);
             }
         }

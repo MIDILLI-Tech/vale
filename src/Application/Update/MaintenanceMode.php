@@ -32,8 +32,11 @@ final class MaintenanceMode
      * @param string[]|null $allowedIps IP addresses that bypass the 503 page.
      *                                  When null, only loopback (127.0.0.1 / ::1) is allowed.
      */
-    public function activate(?array $allowedIps = null, string $message = 'Site is temporarily under maintenance. Please check back shortly.'): void
-    {
+    public function activate(
+        ?array $allowedIps = null,
+        string $message = 'Site is temporarily under maintenance. Please check back shortly.',
+        string $reason = '',
+    ): void {
         $allowed = $allowedIps ?? ['127.0.0.1', '::1'];
 
         $dir = dirname($this->flagFile);
@@ -45,6 +48,7 @@ final class MaintenanceMode
             'active'       => true,
             'allowed_ips'  => $allowed,
             'message'      => $message,
+            'reason'       => $reason,
             'activated_at' => time(),
         ];
 
