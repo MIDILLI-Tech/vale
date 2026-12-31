@@ -56,7 +56,7 @@
                  this.open = true;
              },
              runTest(){
-                 if(!this.formUrl) { this.testResult = {ok:false,error:'Enter a URL first'}; return; }
+                 if(!this.formUrl) { this.testResult = {ok:false,error:'{{ __('Enter a URL first')|e('js') }}'}; return; }
                  this.testLoading = true; this.testResult = null;
                  fetch('{{ url('/admin/webhooks/test-preview') }}', {
                      method: 'POST',
@@ -76,7 +76,7 @@
                  })
                  .then(r=>r.json())
                  .then(d=>{ this.testResult = d; this.testLoading = false; })
-                 .catch(()=>{ this.testResult = {ok:false,error:'Request failed'}; this.testLoading = false; });
+                 .catch(()=>{ this.testResult = {ok:false,error:'{{ __('Request failed')|e('js') }}'}; this.testLoading = false; });
              },
              showVars:      false,
              isEventChecked(ev){ return this.checkedEvents.includes(ev); },
@@ -203,7 +203,7 @@
                                                 })
                                                 .then(r=>r.json())
                                                 .then(d=>{ testResult=d; testLoading=false; })
-                                                .catch(()=>{ testResult={ok:false,error:'Request failed'}; testLoading=false; })
+                                                .catch(()=>{ testResult={ok:false,error:'{{ __('Request failed')|e('js') }}'}; testLoading=false; })
                                             "
                                             class="rounded-sm px-3 py-1.5 text-xs font-medium text-indigo-600 ring-1 ring-indigo-300 hover:bg-indigo-50 dark:text-indigo-300 dark:ring-indigo-700 dark:hover:bg-indigo-900/50 transition-colors">
                                         <span x-show="!testLoading">{{ __('Test') }}</span>

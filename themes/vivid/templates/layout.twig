@@ -1013,7 +1013,7 @@
                 <div>
                     <h4 class="text-xs font-semibold uppercase tracking-widest text-emerald-400 mb-4">{{ __('Info') }}</h4>
                     <ul class="space-y-2 text-sm">
-                        <li>Built with <span class="text-emerald-400 font-medium">Vale</span></li>
+                        <li>{{ __('Built with') }} <span class="text-emerald-400 font-medium">Vale</span></li>
                         <li>&copy; {{ "now"|date("Y") }} {{ site_name }}.</li>
                         <li>{{ __('All rights reserved.') }}</li>
                     </ul>
@@ -1036,7 +1036,7 @@
                 legal_link_class: 'text-sm text-gray-400 hover:text-emerald-400 transition-colors',
             } %}
             <div class="mt-10 border-t border-gray-800 pt-6 text-center text-xs text-gray-600">
-                &copy; {{ "now"|date("Y") }} {{ site_name }} &mdash; Powered by Vale
+                &copy; {{ "now"|date("Y") }} {{ site_name }} &mdash; {{ __('Powered by') }} Vale
             </div>
         </div>
     </footer>
@@ -1050,9 +1050,9 @@
     {# ── Admin edit bar ─────────────────────────────────── #}
     {% if user_role is defined and user_role in ['admin', 'super_admin'] and admin_edit_url is defined and admin_edit_url %}
     <div id="vl-admin-bar" class="vl-admin-bar">
-        <span class="vl-admin-bar-title">&#9998; Admin</span>
+        <span class="vl-admin-bar-title">&#9998; {{ __('Admin') }}</span>
         <a href="{{ admin_edit_url }}" class="vl-admin-bar-link">{{ __('Edit') }}</a>
-        <span class="vl-admin-bar-hint">Ctrl+E to edit</span>
+        <span class="vl-admin-bar-hint">{{ __('Ctrl+E to edit') }}</span>
         <button onclick="document.getElementById('vl-admin-bar').remove()" class="vl-admin-bar-close" title="{{ __('Close') }}" aria-label="{{ __('Close') }}">&times;</button>
     </div>
     <script nonce="{{ csp_nonce }}">

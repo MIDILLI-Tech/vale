@@ -33,7 +33,7 @@
                     <div class="flex justify-between"><dt>{{ __('Filename') }}</dt><dd>{{ media.originalName }}</dd></div>
                     <div class="flex justify-between"><dt>{{ __('Type') }}</dt><dd>{{ media.mimeType }}</dd></div>
                     <div class="flex justify-between"><dt>{{ __('Size') }}</dt><dd>{{ (media.size / 1024)|round(1) }} KB</dd></div>
-                    <div class="flex items-center justify-between gap-2"><dt class="shrink-0">URL</dt><dd class="flex min-w-0 items-center gap-1.5"><a href="{{ url('/uploads/' ~ media.path ~ '') }}" target="_blank" class="truncate text-gray-900 dark:text-gray-100 hover:underline">/uploads/{{ media.path }}</a>{% include 'admin/components/_copy_button.twig' with { text: site_url ~ '/uploads/' ~ media.path, title: __('Copy URL'), size: 'h-3.5 w-3.5', class: 'shrink-0 text-gray-400 hover:text-gray-600 dark:text-gray-400 dark:hover:text-gray-300' } %}</dd></div>
+                    <div class="flex items-center justify-between gap-2"><dt class="shrink-0">{{ __('URL') }}</dt><dd class="flex min-w-0 items-center gap-1.5"><a href="{{ url('/uploads/' ~ media.path ~ '') }}" target="_blank" class="truncate text-gray-900 dark:text-gray-100 hover:underline">/uploads/{{ media.path }}</a>{% include 'admin/components/_copy_button.twig' with { text: site_url ~ '/uploads/' ~ media.path, title: __('Copy URL'), size: 'h-3.5 w-3.5', class: 'shrink-0 text-gray-400 hover:text-gray-600 dark:text-gray-400 dark:hover:text-gray-300' } %}</dd></div>
                 </dl>
             </div>
 

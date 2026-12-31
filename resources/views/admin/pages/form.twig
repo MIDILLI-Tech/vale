@@ -220,23 +220,23 @@
                     <label for="page_template" class="block text-xs font-medium text-gray-500 dark:text-gray-400">{{ __('Template') }}</label>
                     {% set cur_tpl = old.page_template|default(post ? post.pageTemplate : 'standard') %}
                     <select id="page_template" name="page_template" class="mt-1 block w-full rounded-lg border-gray-300 dark:border-gray-700 text-sm">
-                        <option value="standard" data-description="Standard layout with default header and footer" {{ cur_tpl == 'standard' ? 'selected' }}>Standard</option>
+                        <option value="standard" data-description="{{ __('Standard layout with default header and footer.') }}" {{ cur_tpl == 'standard' ? 'selected' }}>{{ __('Standard') }}</option>
                         {% for tpl_name, tpl_display in page_templates|default({}) %}
                             {% set display = tpl_display.display %}
                             {% set description = tpl_display.description %}
                             <option value="{{ tpl_name }}" data-description="{{ description }}" {{ cur_tpl == tpl_name ? 'selected' }}>{{ display }}</option>
                         {% endfor %}
-                        <option value="none" data-description="No header, footer or site styles — page body renders as-is." {{ cur_tpl == 'none' ? 'selected' }}>{{ __('None (blank canvas)') }}</option>
+                        <option value="none" data-description="{{ __('No header, footer or site styles — page body renders as-is.') }}" {{ cur_tpl == 'none' ? 'selected' }}>{{ __('None (blank canvas)') }}</option>
                     </select>
-                    <p id="tpl-hint" class="mt-1 text-xs text-gray-400"{% if cur_tpl != 'none' %} style="display:none"{% endif %}>&#128247; No header, footer or site styles — page body renders as-is.</p>
+                    <p id="tpl-hint" class="mt-1 text-xs text-gray-400"{% if cur_tpl != 'none' %} style="display:none"{% endif %}>&#128247; {{ __('No header, footer or site styles — page body renders as-is.') }}</p>
                     <script nonce="{{ csp_nonce }}">
                         (function(){
                             var sel = document.getElementById('page_template');
                             var hintEl = document.getElementById('tpl-hint');
                             if (!sel || !hintEl) return;
                             var builtinDescriptions = {
-                                'standard': 'Standard layout with default header and footer.',
-                                'none': 'No header, footer or site styles — page body renders as-is.'
+                                'standard': '{{ __('Standard layout with default header and footer.')|e('js') }}',
+                                'none': '{{ __('No header, footer or site styles — page body renders as-is.')|e('js') }}'
                             };
                             function updateHint(){
                                 var val = sel.value;
@@ -413,7 +413,7 @@
             this.innerHTML = '✓';
         } catch (e) {
             this.innerHTML = '✗';
-            alert('Failed to copy content.');
+            alert('{{ __('Failed to copy content.')|e('js') }}');
         } finally {
             setTimeout(() => { this.innerHTML = origHtml; this.disabled = false; }, 1500);
         }
@@ -461,7 +461,7 @@ document.addEventListener('click', async function(e) {
         btn.innerHTML = '✓';
     } catch (err) {
         btn.innerHTML = '✗';
-        alert('Failed to copy content.');
+        alert('{{ __('Failed to copy content.')|e('js') }}');
     } finally {
         setTimeout(() => { btn.innerHTML = origHtml; btn.disabled = false; }, 1500);
     }

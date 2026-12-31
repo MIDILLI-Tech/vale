@@ -22,7 +22,7 @@
         const run = () => {
             try {
                 if (!window.grecaptcha || typeof window.grecaptcha.execute !== 'function') {
-                    this.error = 'reCAPTCHA library not fully loaded.';
+                    this.error = '{{ __('reCAPTCHA library not fully loaded.')|e('js') }}';
                     this.loading = false;
                     return;
                 }
@@ -30,11 +30,11 @@
                     .then(token => this.verify(token))
                     .catch(e => {
                         this.loading = false;
-                        this.error = 'reCAPTCHA error: ' + e.message;
+                        this.error = '{{ __('reCAPTCHA error:')|e('js') }} ' + e.message;
                     });
             } catch (err) {
                 this.loading = false;
-                this.error = 'Execution error: ' + err.message;
+                this.error = '{{ __('Execution error:')|e('js') }} ' + err.message;
             }
         };
 
@@ -58,7 +58,7 @@
                     }
                 } else if (attempts > 50) {
                     clearInterval(poll);
-                    this.error = 'reCAPTCHA failed to load after 5 seconds.';
+                    this.error = '{{ __('reCAPTCHA failed to load after 5 seconds.')|e('js') }}';
                     this.loading = false;
                 }
             }, 100);
@@ -83,12 +83,12 @@
             });
             const data = await resp.json();
             if (data.success) {
-                this.result = data.message || 'Verification successful!';
+                this.result = data.message || '{{ __('Verification successful!')|e('js') }}';
             } else {
-                this.error = data.message || 'Verification failed.';
+                this.error = data.message || '{{ __('Verification failed.')|e('js') }}';
             }
         } catch (e) {
-            this.error = 'Network error occurred.';
+            this.error = '{{ __('Network error occurred.')|e('js') }}';
         } finally {
             this.loading = false;
         }

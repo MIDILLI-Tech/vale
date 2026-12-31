@@ -27,7 +27,7 @@ document.addEventListener('DOMContentLoaded', function() {
             this.innerHTML = '✓';
         } catch (e) {
             this.innerHTML = '✗';
-            alert('Failed to copy content.');
+            alert('{{ __('Failed to copy content.')|e('js') }}');
         } finally {
             setTimeout(() => { this.innerHTML = origHtml; this.disabled = false; }, 1500);
         }

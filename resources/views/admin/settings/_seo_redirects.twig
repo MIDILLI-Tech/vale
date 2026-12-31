@@ -72,21 +72,21 @@
                     const o = this.originalPrefixes[lang];
                     const langLabel = this.langs.length > 1 ? ` (${lang.toUpperCase()})` : '';
 
-                    if (this.showPages && this.normalizePrefix(p.page) !== this.normalizePrefix(o.page)) changed.push('Page' + langLabel);
-                    if (this.showBlog && this.normalizePrefix(p.blog) !== this.normalizePrefix(o.blog)) changed.push('Blog' + langLabel);
-                    if (this.showTaxonomies && this.normalizePrefix(p.category) !== this.normalizePrefix(o.category)) changed.push('Category' + langLabel);
-                    if (this.showTaxonomies && this.normalizePrefix(p.tag) !== this.normalizePrefix(o.tag)) changed.push('Tag' + langLabel);
-                    if (this.showShop && this.normalizePrefix(p.shop) !== this.normalizePrefix(o.shop)) changed.push('Shop' + langLabel);
-                    if (this.normalizePrefix(p.cart) !== this.normalizePrefix(o.cart)) changed.push('Cart' + langLabel);
-                    if (this.showShop && this.normalizePrefix(p.checkout) !== this.normalizePrefix(o.checkout)) changed.push('Checkout' + langLabel);
-                    if (this.showMembership && this.normalizePrefix(p.membership) !== this.normalizePrefix(o.membership)) changed.push('Membership' + langLabel);
-                    if (this.normalizePrefix(p.account) !== this.normalizePrefix(o.account)) changed.push('Account' + langLabel);
-                    if (this.normalizePrefix(p.login) !== this.normalizePrefix(o.login)) changed.push('Login' + langLabel);
-                    if (this.normalizePrefix(p.register) !== this.normalizePrefix(o.register)) changed.push('Register' + langLabel);
-                    if (this.normalizePrefix(p.forgot_password) !== this.normalizePrefix(o.forgot_password)) changed.push('Forgot Password' + langLabel);
-                    if (this.normalizePrefix(p.reset_password) !== this.normalizePrefix(o.reset_password)) changed.push('Reset Password' + langLabel);
-                    if (this.normalizePrefix(p.verify_email) !== this.normalizePrefix(o.verify_email)) changed.push('Verify Email' + langLabel);
-                    if (this.normalizePrefix(p.logout) !== this.normalizePrefix(o.logout)) changed.push('Logout' + langLabel);
+                    if (this.showPages && this.normalizePrefix(p.page) !== this.normalizePrefix(o.page)) changed.push('{{ __('Page')|e('js') }}' + langLabel);
+                    if (this.showBlog && this.normalizePrefix(p.blog) !== this.normalizePrefix(o.blog)) changed.push('{{ __('Blog')|e('js') }}' + langLabel);
+                    if (this.showTaxonomies && this.normalizePrefix(p.category) !== this.normalizePrefix(o.category)) changed.push('{{ __('Category')|e('js') }}' + langLabel);
+                    if (this.showTaxonomies && this.normalizePrefix(p.tag) !== this.normalizePrefix(o.tag)) changed.push('{{ __('Tag')|e('js') }}' + langLabel);
+                    if (this.showShop && this.normalizePrefix(p.shop) !== this.normalizePrefix(o.shop)) changed.push('{{ __('Shop')|e('js') }}' + langLabel);
+                    if (this.normalizePrefix(p.cart) !== this.normalizePrefix(o.cart)) changed.push('{{ __('Cart')|e('js') }}' + langLabel);
+                    if (this.showShop && this.normalizePrefix(p.checkout) !== this.normalizePrefix(o.checkout)) changed.push('{{ __('Checkout')|e('js') }}' + langLabel);
+                    if (this.showMembership && this.normalizePrefix(p.membership) !== this.normalizePrefix(o.membership)) changed.push('{{ __('Membership')|e('js') }}' + langLabel);
+                    if (this.normalizePrefix(p.account) !== this.normalizePrefix(o.account)) changed.push('{{ __('Account')|e('js') }}' + langLabel);
+                    if (this.normalizePrefix(p.login) !== this.normalizePrefix(o.login)) changed.push('{{ __('Login')|e('js') }}' + langLabel);
+                    if (this.normalizePrefix(p.register) !== this.normalizePrefix(o.register)) changed.push('{{ __('Register')|e('js') }}' + langLabel);
+                    if (this.normalizePrefix(p.forgot_password) !== this.normalizePrefix(o.forgot_password)) changed.push('{{ __('Forgot Password')|e('js') }}' + langLabel);
+                    if (this.normalizePrefix(p.reset_password) !== this.normalizePrefix(o.reset_password)) changed.push('{{ __('Reset Password')|e('js') }}' + langLabel);
+                    if (this.normalizePrefix(p.verify_email) !== this.normalizePrefix(o.verify_email)) changed.push('{{ __('Verify Email')|e('js') }}' + langLabel);
+                    if (this.normalizePrefix(p.logout) !== this.normalizePrefix(o.logout)) changed.push('{{ __('Logout')|e('js') }}' + langLabel);
                 }
                 return changed;
             },

@@ -107,9 +107,9 @@
                         class="w-full max-w-xs rounded-lg border-gray-300 dark:border-gray-700 text-sm">
                     <option value="none">{{ __('None') }}</option>
                     <option value="math">{{ __('Math question (simple, no API key)') }}</option>
-                    <option value="hcaptcha">hCaptcha</option>
-                    <option value="recaptcha">Google reCAPTCHA v3</option>
-                    <option value="turnstile">Cloudflare Turnstile</option>
+                    <option value="hcaptcha">{{ __('hCaptcha') }}</option>
+                    <option value="recaptcha">{{ __('Google reCAPTCHA v3') }}</option>
+                    <option value="turnstile">{{ __('Cloudflare Turnstile') }}</option>
                     <option value="honeypot">{{ __('Honeypot (hidden field)') }}</option>
                 </select>
                 <p x-show="['hcaptcha', 'recaptcha', 'turnstile'].includes(type) && !config[type]"

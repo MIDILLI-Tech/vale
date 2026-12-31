@@ -20,7 +20,7 @@
 <div x-data="formBuilder()" @captcha-changed.window="captchaType = $event.detail">
 
 <div class="mb-6 flex items-center gap-3 flex-wrap">
-    <a href="{{ url('/admin/forms') }}" class="text-sm text-gray-500 dark:text-gray-400 hover:text-gray-700">← Forms</a>
+    <a href="{{ url('/admin/forms') }}" class="text-sm text-gray-500 dark:text-gray-400 hover:text-gray-700">← {{ __('Forms') }}</a>
     <h1 class="text-2xl font-bold text-gray-900 dark:text-gray-100">{{ is_edit ? __('Edit Form') : __('New Form') }}</h1>
     {% if is_edit %}<span x-show="!isDirty" x-cloak class="px-2 py-0.5 rounded-sm text-[10px] font-bold uppercase bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300">✓ {{ __('Saved') }}</span>{% endif %}
     <span x-show="isDirty" x-cloak class="px-2 py-0.5 rounded-sm text-[10px] font-bold uppercase bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">● {{ __('Unsaved changes') }}</span>
@@ -114,7 +114,7 @@
                                     </div>
                                 </div>
                                 <div :class="field.type === 'static_text' ? 'sm:col-span-2' : ''" class="min-w-0">
-                                    <label class="block text-xs text-gray-500 dark:text-gray-400 mb-1">Label</label>
+                                    <label class="block text-xs text-gray-500 dark:text-gray-400 mb-1">{{ __('Label') }}</label>
                                     <template x-if="field.type !== 'static_text'">
                                         <input type="text" x-model="field.label" @input="field.type !== 'email' && autoName(field)" placeholder="{{ __('Label') }}" class="w-full rounded-lg border-gray-300 dark:border-gray-700 text-sm">
                                     </template>
@@ -124,10 +124,10 @@
                                                   style="white-space: pre-wrap;"></textarea>
                                     </template>
                                     <template x-if="field.type === 'static_text'">
-                                        <p class="mt-1 text-xs text-gray-500 dark:text-gray-400 leading-relaxed">This field shows informational text in the form. Write your content in the Label area above; line breaks are supported.</p>
+                                        <p class="mt-1 text-xs text-gray-500 dark:text-gray-400 leading-relaxed">{{ __('This field shows informational text in the form. Write your content in the Label area above; line breaks are supported.') }}</p>
                                     </template>
                                     <template x-if="field.type === 'newsletter_subscribe'">
-                                        <p class="mt-1 text-xs text-gray-500 dark:text-gray-400 leading-relaxed">Shows as a single checkbox on the form. The label text appears next to the checkbox.</p>
+                                        <p class="mt-1 text-xs text-gray-500 dark:text-gray-400 leading-relaxed">{{ __('Shows as a single checkbox on the form. The label text appears next to the checkbox.') }}</p>
                                     </template>
                                 </div>
                                 <div x-show="field.type === 'newsletter_subscribe'" class="min-w-0" x-cloak>
@@ -239,7 +239,7 @@
                                     </div>
                                 </div>
                                 <div x-show="field.type !== 'static_text' && field.type !== 'newsletter_subscribe'" class="min-w-0">
-                                    <label class="block text-xs text-gray-500 dark:text-gray-400 mb-1">Name (key) <span class="text-red-500">*</span></label>
+                                    <label class="block text-xs text-gray-500 dark:text-gray-400 mb-1">{{ __('Name (key)') }} <span class="text-red-500">*</span></label>
                                     <input type="text" x-model="field.name" placeholder="field_name"
                                            :required="field.type !== 'static_text' && field.type !== 'newsletter_subscribe'"
                                            :readonly="field.type === 'email'"
@@ -255,7 +255,7 @@
                                            class="w-full rounded-lg border-gray-300 dark:border-gray-700 text-sm">
                                 </div>
                                 <div x-show="['select', 'checkbox', 'radio'].includes(field.type)" class="w-full col-span-full">
-                                    <label class="block text-xs text-gray-500 dark:text-gray-400 mb-1">Options (one per line)</label>
+                                    <label class="block text-xs text-gray-500 dark:text-gray-400 mb-1">{{ __('Options (one per line)') }}</label>
                                     <textarea x-model="field._optionsText" @input="syncOptionValues(field)" rows="3" class="w-full rounded-lg border-gray-300 dark:border-gray-700 text-sm" placeholder="Option 1&#10;Option 2&#10;Option 3"></textarea>
                                 </div>
                                 <div x-show="['select', 'checkbox', 'radio'].includes(field.type)" class="w-full col-span-full">
@@ -453,7 +453,7 @@
                     <label class="block text-sm font-medium text-gray-700 mb-1">{{ __('Allowed Domains (CORS)') }}</label>
                     <textarea name="allowed_domains" rows="2" placeholder="example.com&#10;another-site.net"
                               class="w-full rounded-lg border-gray-300 dark:border-gray-700 shadow-xs text-sm">{{ form and form.settings.allowed_domains ? form.settings.allowed_domains|join('\n') : '' }}</textarea>
-                    <p id="allowed-domains-warning" class="mt-1 text-xs text-amber-500 hidden">Please enter host only, without https:// (e.g. example.com)</p>
+                    <p id="allowed-domains-warning" class="mt-1 text-xs text-amber-500 hidden">{{ __('Please enter host only, without https:// (e.g. example.com)') }}</p>
                     <p class="mt-1 text-xs text-gray-400">{{ __('One domain per line. Leave empty to allow all (not recommended).') }}</p>
                     <script nonce="{{ csp_nonce }}">
                     (function(){
@@ -511,9 +511,9 @@
                         <option value="none">{{ __('None') }}</option>
                         <option value="honeypot">{{ __('Honeypot (hidden field)') }}</option>
                         <option value="math">{{ __('Math question') }}</option>
-                        <option value="hcaptcha">hCaptcha</option>
-                        <option value="recaptcha">Google reCAPTCHA v3</option>
-                        <option value="turnstile">Cloudflare Turnstile</option>
+                        <option value="hcaptcha">{{ __('hCaptcha') }}</option>
+                        <option value="recaptcha">{{ __('Google reCAPTCHA v3') }}</option>
+                        <option value="turnstile">{{ __('Cloudflare Turnstile') }}</option>
                     </select>
                     <p id="captcha-type-hint" class="mt-1 text-xs text-gray-400" style="display:none"></p>
                     <div x-data="{
@@ -1183,7 +1183,7 @@ function formBuilder() {
                 + '    if (data.success) { form.reset(); apply(); }\n'
                 + '  })\n'
                 + '  .catch(err => {\n'
-                + '    msgDiv.innerText = \'Error submitting form.\';\n'
+                + '    msgDiv.innerText = \'{{ __('Error submitting form.')|e('js')|e('js') }}\';\n'
                 + '    msgDiv.style.display = \'block\';\n'
                 + '    msgDiv.style.backgroundColor = \'#fee2e2\';\n'
                 + '  });\n'
@@ -1350,7 +1350,7 @@ function formBuilder() {
             this.innerHTML = '✓';
         } catch (e) {
             this.innerHTML = '✗';
-            alert('Failed to copy content.');
+            alert('{{ __('Failed to copy content.')|e('js') }}');
         } finally {
             setTimeout(() => { this.innerHTML = origHtml; this.disabled = false; }, 1500);
         }

@@ -359,7 +359,7 @@
 {{ table.pagination() }}
 
 {% set _enrollAction = manualSequences|default([]) ? [{label: __('Enroll in automation…'), action: 'enroll', click: '$event.preventDefault(); enrollOpen = true'}] : [] %}
-{% include 'admin/partials/_bulk_bar.twig' with {action: 'subscribers', deleteMsg: 'Remove selected subscribers?', extraActions: _enrollAction|merge([
+{% include 'admin/partials/_bulk_bar.twig' with {action: 'subscribers', deleteMsg: __('Remove selected subscribers?'), extraActions: _enrollAction|merge([
     {label: __('Activate'), action: 'activate', class: 'bg-green-600/10 text-green-700 dark:text-green-400 hover:bg-green-600/20'},
     {label: __('Pending'), action: 'pending', class: 'bg-yellow-600/10 text-yellow-700 dark:text-yellow-400 hover:bg-yellow-600/20'},
     {label: __('Unsubscribe'), action: 'unsubscribe', class: 'bg-red-600/10 text-red-700 dark:text-red-400 hover:bg-red-600/20'},

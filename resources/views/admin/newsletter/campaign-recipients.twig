@@ -1,7 +1,7 @@
 {% extends "admin/layout.twig" %}
 {% import "admin/partials/_table.twig" as table %}
 
-{% block title %}Recipients{{ seo_title_separator }}{{ campaign.subject }}{% endblock %}
+{% block title %}{{ __('Recipients') }}{{ seo_title_separator }}{{ campaign.subject }}{% endblock %}
 
 {% block content %}
 <div x-data="dataTable({perPage: {{ per_page }}, serverSide: true, page: {{ page }}, totalItems: {{ total }}, baseUrl: '{{ base_url|e('js') }}', search: '{{ (search|default(''))|e('js') }}', sort: '{{ (sort|default(''))|e('js') }}', dir: '{{ (dir|default('desc'))|e('js') }}'})">
@@ -17,12 +17,12 @@
                 {% set t = campaign.trackingEnabled|default(3) %}
                 {% if t b-and 1 or t b-and 2 %}
                 <span class="inline-flex items-center gap-1 rounded-full bg-gray-100 dark:bg-gray-800 px-2.5 py-0.5 text-xs font-medium text-gray-600 dark:text-gray-400">
-                    {% if t b-and 1 %}Open{% endif %}{% if t == 3 %}&amp;{% endif %}{% if t b-and 2 %}Click{% endif %}
+                    {% if t == 3 %}{{ __('Open & Click') }}{% elseif t b-and 1 %}{{ __('Open') }}{% else %}{{ __('Click') }}{% endif %}
                 </span>
                 {% else %}
                 <span class="inline-flex rounded-full bg-gray-100 dark:bg-gray-800 px-2.5 py-0.5 text-xs font-medium text-gray-400 dark:text-gray-500 dark:text-gray-400">{{ __('No tracking') }}</span>
                 {% endif %}
-                <span x-text="visibleCount + ' recipients'"></span>
+                <span x-text="visibleCount + ' {{ __('recipients')|e('js') }}'"></span>
             </span>
         </p>
     </div>
@@ -35,7 +35,7 @@
     {{ table.columnsToggle() }}
     {% if filter %}
     <div class="inline-flex items-center gap-2 rounded-full bg-gray-100 px-3 py-1 text-xs font-medium text-gray-700 dark:bg-gray-700 dark:text-gray-300">
-        {% if filter == 'opened' %}Opened only{% elseif filter == 'clicked' %}Clicked only{% endif %}
+        {% if filter == 'opened' %}{{ __('Opened only') }}{% elseif filter == 'clicked' %}{{ __('Clicked only') }}{% endif %}
         <a href="{{ url('/admin/newsletter/campaigns/' ~ campaign.id ~ '/recipients') }}" class="text-indigo-600 dark:text-indigo-400 hover:text-indigo-900 dark:hover:text-indigo-300">&times;</a>
     </div>
     {% endif %}

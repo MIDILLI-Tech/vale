@@ -143,7 +143,7 @@
             field_locales: field_locales,
             default_lang: default_lang,
             i18n_fields: i18n_fields,
-            placeholder: '© ' ~ ('now'|date('Y')) ~ ' ' ~ (settings.site_name|default(site_name)) ~ '. All rights reserved.',
+            placeholder: '© ' ~ ('now'|date('Y')) ~ ' ' ~ (settings.site_name|default(site_name)) ~ '. ' ~ __('All rights reserved.'),
             hint: __('Leave empty to auto-generate from site name.'),
         } %}
 

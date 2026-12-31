@@ -119,13 +119,13 @@
                 <p class="font-semibold truncate">{{ item.originalName }}</p>
                 <p>{{ item.mimeType }} &middot; {{ (item.size / 1024)|round(1) }} KB</p>
                 {% if item.altText %}
-                <p class="text-xs text-gray-300">Alt: {{ item.altText }}</p>
+                <p class="text-xs text-gray-300">{{ __('Alt:') }} {{ item.altText }}</p>
                 {% endif %}
                 {% if item.description %}
-                <p class="text-xs text-gray-300">Desc: {{ item.description }}</p>
+                <p class="text-xs text-gray-300">{{ __('Desc:') }} {{ item.description }}</p>
                 {% endif %}
                 <div class="mt-2">
-                    <label class="block text-[10px] text-gray-300 mb-0.5">URL</label>
+                    <label class="block text-[10px] text-gray-300 mb-0.5">{{ __('URL') }}</label>
                     <div class="flex items-center gap-1">
                         <input type="text" readonly value="{{ site_url }}/uploads/{{ item.path }}"
                                class="w-full bg-white dark:bg-gray-900/10 rounded-sm px-1.5 py-0.5 text-[11px] text-gray-900 dark:text-white border border-white/20"
@@ -200,10 +200,10 @@
                         <a href="{{ url('/admin/media/' ~ item.id ~ '/edit') }}" class="text-sm font-medium text-gray-900 dark:text-gray-100 hover:underline">{{ item.originalName }}</a>
                         <p class="text-xs text-gray-400 truncate max-w-xs">{{ item.path }}</p>
                         {% if item.altText %}
-                        <p class="text-xs text-gray-400 truncate">Alt: {{ item.altText }}</p>
+                        <p class="text-xs text-gray-400 truncate">{{ __('Alt:') }} {{ item.altText }}</p>
                         {% endif %}
                         {% if item.description %}
-                        <p class="text-xs text-gray-400 truncate">Desc: {{ item.description }}</p>
+                        <p class="text-xs text-gray-400 truncate">{{ __('Desc:') }} {{ item.description }}</p>
                         {% endif %}
                     </div>
                 </td>

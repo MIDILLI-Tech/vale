@@ -43,7 +43,7 @@
 {% if filterCategoryName %}
 <div class="mb-4">
     <span class="inline-flex items-center gap-1 rounded-full bg-green-100 text-green-800 px-3 py-1 text-sm font-medium dark:bg-green-900/40 dark:text-green-300">
-        Category: {{ filterCategoryName }}
+        {{ __('Category') }}: {{ filterCategoryName }}
         <a href="{{ url('/admin/products') }}" class="text-green-600 hover:text-green-800 dark:text-green-300 dark:hover:text-green-200">&times;</a>
     </span>
 </div>
@@ -132,7 +132,7 @@
                 </td>
                 <td class="px-2 py-4 whitespace-nowrap text-center text-sm text-gray-500 dark:text-gray-400">
                     {% if p.totalSold %}
-                    <a href="{{ url('/admin/orders?product_id=' ~ p.id) }}" class="hover:underline" title="Click to see orders containing this product">{{ p.totalSold }}</a>
+                    <a href="{{ url('/admin/orders?product_id=' ~ p.id) }}" class="hover:underline" title="{{ __('Click to see orders containing this product') }}">{{ p.totalSold }}</a>
                     {% else %}
                     0
                     {% endif %}

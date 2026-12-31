@@ -86,7 +86,7 @@
             }.bind(this))
             .catch(function(err) {
                 if (String(this.editId) !== String(id)) return;
-                alert('Failed to load menu details.');
+                alert('{{ __('Failed to load menu details.')|e('js') }}');
                 this.open = false;
             }.bind(this));
     },

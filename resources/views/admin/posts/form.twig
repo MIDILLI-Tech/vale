@@ -369,7 +369,7 @@
                 <h3 class="text-sm font-semibold text-gray-700 dark:text-gray-200 mb-3">{{ __('Featured Image') }}</h3>
                 <input type="hidden" name="featured_image_id" :value="imageId">
                 <div x-show="imageId > 0" class="mb-3">
-                    <img :src="thumbnailUrl" alt="Featured" class="w-full rounded-lg border bg-gray-100 dark:bg-gray-800 object-contain aspect-square cursor-pointer hover:opacity-90 transition-opacity" @click="openBrowser()" title="{{ __('Click to change image') }}">
+                    <img :src="thumbnailUrl" alt="{{ __('Featured') }}" class="w-full rounded-lg border bg-gray-100 dark:bg-gray-800 object-contain aspect-square cursor-pointer hover:opacity-90 transition-opacity" @click="openBrowser()" title="{{ __('Click to change image') }}">
                     <div class="mt-2 flex items-center justify-between gap-2">
                         <button type="button" @click="openBrowser()"
                                 class="rounded-md border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-2.5 py-1 text-xs font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 shadow-2xs transition-colors">
@@ -536,7 +536,7 @@
             this.innerHTML = '✓';
         } catch (e) {
             this.innerHTML = '✗';
-            alert('Failed to copy content.');
+            alert('{{ __('Failed to copy content.')|e('js') }}');
         } finally {
             setTimeout(() => { this.innerHTML = origHtml; this.disabled = false; }, 1500);
         }
@@ -574,7 +574,7 @@
             btn.innerHTML = '✓';
         } catch (e) {
             btn.innerHTML = '✗';
-            alert('Failed to copy content.');
+            alert('{{ __('Failed to copy content.')|e('js') }}');
         } finally {
             setTimeout(() => { btn.innerHTML = origHtml; btn.disabled = false; }, 1500);
         }

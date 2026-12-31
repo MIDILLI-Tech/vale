@@ -886,9 +886,9 @@
     {# ── Admin edit bar ─────────────────────────────────── #}
     {% if user_role is defined and user_role in ['admin', 'super_admin'] and admin_edit_url is defined and admin_edit_url %}
     <div id="vl-admin-bar" class="vl-admin-bar">
-        <span class="vl-admin-bar-title">&#9998; Admin</span>
+        <span class="vl-admin-bar-title">&#9998; {{ __('Admin') }}</span>
         <a href="{{ admin_edit_url }}" class="vl-admin-bar-link">{{ __('Edit') }}</a>
-        <span class="vl-admin-bar-hint">Ctrl+E to edit</span>
+        <span class="vl-admin-bar-hint">{{ __('Ctrl+E to edit') }}</span>
         <button onclick="document.getElementById('vl-admin-bar').remove()" class="vl-admin-bar-close" title="{{ __('Close') }}" aria-label="{{ __('Close') }}">&times;</button>
     </div>
     <script nonce="{{ csp_nonce }}">

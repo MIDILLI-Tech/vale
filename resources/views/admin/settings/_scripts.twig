@@ -998,10 +998,11 @@ document.addEventListener('DOMContentLoaded',function(){
                 });
             }
             if (stats.revision_count !== undefined && stats.revision_count !== null) {
-                var label = stats.revision_count + ' revisions';
+                var label = stats.revision_count + ' {{ __('revisions')|e('js') }}';
                 setText('revision', label);
+                var pruneTpl = '{{ __(':count can be pruned (keep latest 10).', {':count': '__COUNT__'})|e('js') }}';
                 var prune = stats.revision_prunable > 0
-                    ? stats.revision_prunable + ' can be pruned (keep latest 10).'
+                    ? pruneTpl.replace('__COUNT__', stats.revision_prunable)
                     : '';
                 setSub('revision', prune);
                 setSub('revision-prunable', prune);
@@ -1023,7 +1024,7 @@ document.addEventListener('DOMContentLoaded',function(){
             }
             if (stats.page_cache_count !== undefined && stats.page_cache_count !== null) {
                 var total = (stats.page_cache_count || 0) + (stats.data_cache_count || 0) + (stats.views_cache_count || 0);
-                setText('cache', total + ' files');
+                setText('cache', total + ' {{ __('files')|e('js') }}');
                 var size = (stats.page_cache_size || 0) + (stats.data_cache_size || 0) + (stats.views_cache_size || 0);
                 setSub('cache', fmtBytes(size));
             }
@@ -1067,13 +1068,13 @@ function openGmcCategoryBrowser(targetInputId) {
         modal.innerHTML = '<div class="fixed inset-0 z-[60] flex items-center justify-center bg-black/40" onclick="if(event.target===this)closeGmcBrowser()">' +
             '<div class="bg-white dark:bg-gray-900 rounded-xl shadow-2xl w-full max-w-2xl max-h-[calc(100dvh-2rem)] sm:max-h-[80vh] flex flex-col mx-4" onclick="event.stopPropagation()">' +
             '<div class="flex items-center justify-between border-b px-5 py-3">' +
-            '<h3 class="text-base font-semibold text-gray-900 dark:text-gray-100">Browse Google Categories</h3>' +
+            '<h3 class="text-base font-semibold text-gray-900 dark:text-gray-100">{{ __('Browse Google Categories')|e('js') }}</h3>' +
             '<button type="button" onclick="closeGmcBrowser()" class="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 text-lg">&times;</button>' +
             '</div>' +
             '<div class="px-5 py-3 border-b">' +
-            '<input type="text" id="gmc-browse-search" placeholder="Search categories..." class="w-full rounded-lg border-gray-300 dark:border-gray-700 text-sm" oninput="gmcSearch(this.value)">' +
+            '<input type="text" id="gmc-browse-search" placeholder="{{ __('Search categories...')|e('js') }}" class="w-full rounded-lg border-gray-300 dark:border-gray-700 text-sm" oninput="gmcSearch(this.value)">' +
             '</div>' +
-            '<div id="gmc-browse-list" class="flex-1 overflow-y-auto text-sm"><div class="p-4 text-center text-gray-400">Loading…</div></div>' +
+            '<div id="gmc-browse-list" class="flex-1 overflow-y-auto text-sm"><div class="p-4 text-center text-gray-400">{{ __('Loading…')|e('js') }}</div></div>' +
             '<div id="gmc-browse-pagination" class="border-t px-5 py-3 flex items-center justify-between text-xs text-gray-500 dark:text-gray-400"></div>' +
             '</div></div>';
         document.body.appendChild(modal);
@@ -1107,7 +1108,7 @@ function gmcRenderData(data) {
     var list = document.getElementById('gmc-browse-list');
     var pagination = document.getElementById('gmc-browse-pagination');
     if (data.data.length === 0) {
-        list.innerHTML = '<div class="p-4 text-center text-gray-400">No categories found.</div>';
+        list.innerHTML = '<div class="p-4 text-center text-gray-400">{{ __('No categories found.')|e('js') }}</div>';
     } else {
         var html = '';
         for (var i = 0; i < data.data.length; i++) {
@@ -1118,10 +1119,10 @@ function gmcRenderData(data) {
     }
     pagination.innerHTML = 'Page ' + data.meta.page + ' of ' + data.meta.total_pages + ' (' + data.meta.total + ' categories)';
     if (data.meta.page < data.meta.total_pages) {
-        pagination.innerHTML += ' <button type="button" onclick="gmcLoadPage(' + (data.meta.page + 1) + ')" class="underline text-gray-900 dark:text-gray-100 hover:text-gray-700 dark:hover:text-gray-300">Next →</button>';
+        pagination.innerHTML += ' <button type="button" onclick="gmcLoadPage(' + (data.meta.page + 1) + ')" class="underline text-gray-900 dark:text-gray-100 hover:text-gray-700 dark:hover:text-gray-300">{{ __('Next')|e('js') }} →</button>';
     }
     if (data.meta.page > 1) {
-        pagination.innerHTML = '<button type="button" onclick="gmcLoadPage(' + (data.meta.page - 1) + ')" class="underline text-gray-900 dark:text-gray-100 hover:text-gray-700 dark:hover:text-gray-300">← Previous</button> ' + pagination.innerHTML;
+        pagination.innerHTML = '<button type="button" onclick="gmcLoadPage(' + (data.meta.page - 1) + ')" class="underline text-gray-900 dark:text-gray-100 hover:text-gray-700 dark:hover:text-gray-300">← {{ __('Previous')|e('js') }}</button> ' + pagination.innerHTML;
     }
 }
 
@@ -1130,7 +1131,7 @@ function gmcLoadPage(page) {
     var q = gmcCurrentQuery ? '&q=' + encodeURIComponent(gmcCurrentQuery) : '';
     var list = document.getElementById('gmc-browse-list');
     var pagination = document.getElementById('gmc-browse-pagination');
-    list.innerHTML = '<div class="p-4 text-center text-gray-400"><svg class="inline-block h-4 w-4 animate-spin mr-2 text-gray-400" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path></svg>Loading…</div>';
+    list.innerHTML = '<div class="p-4 text-center text-gray-400"><svg class="inline-block h-4 w-4 animate-spin mr-2 text-gray-400" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path></svg>{{ __('Loading…')|e('js') }}</div>';
     var cacheKey = gmcCacheKey(page);
     if (gmcTaxonomyCache[cacheKey]) {
         gmcRenderData(gmcTaxonomyCache[cacheKey]);
@@ -1140,7 +1141,7 @@ function gmcLoadPage(page) {
     fetch(url).then(function(r){ return r.json(); }).then(function(data) {
         gmcTotalPages = data.meta.total_pages;
         if (data.data.length === 0) {
-            list.innerHTML = '<div class="p-4 text-center text-gray-400">No categories found.</div>';
+            list.innerHTML = '<div class="p-4 text-center text-gray-400">{{ __('No categories found.')|e('js') }}</div>';
         } else {
             var html = '';
             for (var i = 0; i < data.data.length; i++) {
@@ -1149,16 +1150,19 @@ function gmcLoadPage(page) {
             }
             list.innerHTML = html;
         }
-        pagination.innerHTML = 'Page ' + data.meta.page + ' of ' + data.meta.total_pages + ' (' + data.meta.total + ' categories)';
+        pagination.innerHTML = '{{ __('Page :page of :total (:count categories)', {':page': '__PAGE__', ':total': '__TOTAL__', ':count': '__COUNT__'})|e('js') }}'
+            .replace('__PAGE__', data.meta.page)
+            .replace('__TOTAL__', data.meta.total_pages)
+            .replace('__COUNT__', data.meta.total);
         if (data.meta.page < data.meta.total_pages) {
-            pagination.innerHTML += ' <button type="button" onclick="gmcLoadPage(' + (data.meta.page + 1) + ')" class="underline text-gray-900 dark:text-gray-100 hover:text-gray-700 dark:hover:text-gray-300">Next →</button>';
+            pagination.innerHTML += ' <button type="button" onclick="gmcLoadPage(' + (data.meta.page + 1) + ')" class="underline text-gray-900 dark:text-gray-100 hover:text-gray-700 dark:hover:text-gray-300">{{ __('Next')|e('js') }} →</button>';
         }
         if (data.meta.page > 1) {
-            pagination.innerHTML = '<button type="button" onclick="gmcLoadPage(' + (data.meta.page - 1) + ')" class="underline text-gray-900 dark:text-gray-100 hover:text-gray-700 dark:hover:text-gray-300">← Previous</button> ' + pagination.innerHTML;
+            pagination.innerHTML = '<button type="button" onclick="gmcLoadPage(' + (data.meta.page - 1) + ')" class="underline text-gray-900 dark:text-gray-100 hover:text-gray-700 dark:hover:text-gray-300">← {{ __('Previous')|e('js') }}</button> ' + pagination.innerHTML;
         }
         gmcTaxonomyCache[cacheKey] = data;
     }).catch(function(){
-        list.innerHTML = '<div class="p-4 text-center text-red-400">Error loading categories.</div>';
+        list.innerHTML = '<div class="p-4 text-center text-red-400">{{ __('Error loading categories.')|e('js') }}</div>';
     });
 }
 

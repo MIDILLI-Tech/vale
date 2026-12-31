@@ -290,7 +290,7 @@
             {% endif %}
 
             <button type="submit" class="rounded-lg btn-neon px-5 py-2.5 text-sm text-white font-semibold">
-                <span x-text="replyTo ? '{{ __('Post Reply')|e('js') }}' : ({{ entity_type == 'product' ? '\'Post Review\'' : '\'Post Comment\'' }})">{{ entity_type == 'product' ? __('Post Review') : __('Post Comment') }}</span>
+                <span x-text="replyTo ? '{{ __('Post Reply')|e('js') }}' : '{{ (entity_type == 'product' ? __('Post Review') : __('Post Comment'))|e('js') }}'">{{ entity_type == 'product' ? __('Post Review') : __('Post Comment') }}</span>
             </button>
         </form>
     </div>
@@ -372,7 +372,7 @@
                                 }
                                 showCopied = true;
                                 setTimeout(() => showCopied = false, 1500)
-                            " class="relative text-slate-600 hover:text-indigo-400 transition-colors" title="Copy link" x-data="{ showCopied: false }">
+                            " class="relative text-slate-600 hover:text-indigo-400 transition-colors" title="{{ __('Copy Link') }}" x-data="{ showCopied: false }">
                                 <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"/></svg>
                                 <span x-show="showCopied" x-cloak class="absolute -top-8 left-1/2 -translate-x-1/2 bg-gray-900 text-white text-xs px-2 py-1 rounded-sm shadow-lg whitespace-nowrap z-10">{{ __('Link copied!') }}</span>
                             </button>
