@@ -85,13 +85,21 @@ final class UpdateController
             ($this->settings?->get('shop_enabled', '1') ?? '1') === '1',
         );
 
+        $checkError = $this->updater->getLastCheckError();
+        if ($checkError !== null) {
+            $checkError['message'] = $this->translator->get(
+                $checkError['key']    ?? $checkError['message'],
+                $checkError['params'] ?? [],
+            );
+        }
+
         return $this->twig->render($response, 'admin/update/index.twig', [
             'current_version'          => $this->updater->getCurrentVersion(),
             'available_version'        => $this->updater->getAvailableVersion(),
             'update_available'         => $this->updater->isUpdateAvailable(),
             'manifest'                 => $manifest,
             'last_checked_at'          => $lastChecked,
-            'check_error'              => $this->updater->getLastCheckError(),
+            'check_error'              => $checkError,
             'manifest_url'             => $_ENV['UPDATE_MANIFEST_URL'] ?? '',
             'is_baked'                 => is_file(dirname(__DIR__, 3) . '/storage/.baked'),
             'active_tab'               => $activeTab,
@@ -221,7 +229,7 @@ final class UpdateController
 
         if ($this->backupService === null) {
             if ($isAjax) {
-                return $this->jsonResponse($response, ['ok' => false, 'error' => 'BackupService is not configured.']);
+                return $this->jsonResponse($response, ['ok' => false, 'error' => $this->translator->get('BackupService is not configured.')]);
             }
             $this->session->flash('error', $this->translator->get('BackupService is not configured.'));
             return $response->withHeader('Location', '/admin/update?tab=backups')->withStatus(302);

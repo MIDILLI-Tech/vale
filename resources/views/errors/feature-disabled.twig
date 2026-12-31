@@ -1,6 +1,6 @@
 {% extends "layout.twig" %}
 
-{% block title %}{{ title|default('Not Available') }}{{ seo_title_separator }}{{ site_name }}{% endblock %}
+{% block title %}{{ __(title|default('Not Available')) }}{{ seo_title_separator }}{{ site_name }}{% endblock %}
 
 {% block content %}
 <div class="mx-auto max-w-lg px-4 py-24 text-center">

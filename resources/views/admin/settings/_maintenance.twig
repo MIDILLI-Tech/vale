@@ -40,7 +40,7 @@
                 <span class="font-semibold text-red-600 dark:text-red-400">⚠️ {{ __('Missing Required Extensions:') }}</span>
                 <ul class="list-disc pl-5 mt-1 ml-6 space-y-1">
                     {% for ext, desc in missing_required_exts %}
-                    <li><strong>{{ ext }}</strong>: {{ desc }}</li>
+                    <li><strong>{{ ext }}</strong>: {{ __(desc) }}</li>
                     {% endfor %}
                 </ul>
             </div>
@@ -51,7 +51,7 @@
                 <span class="font-semibold text-amber-700 dark:text-amber-500">ℹ️ {{ __('Missing Recommended Extensions (Some features may not work as expected):') }}</span>
                 <ul class="list-disc pl-5 mt-1 ml-6 space-y-1">
                     {% for ext, desc in missing_recommended_exts %}
-                    <li><strong>{{ ext }}</strong>: {{ desc }}</li>
+                    <li><strong>{{ ext }}</strong>: {{ __(desc) }}</li>
                     {% endfor %}
                 </ul>
             </div>

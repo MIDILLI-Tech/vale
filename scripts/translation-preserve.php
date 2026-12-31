@@ -277,4 +277,39 @@ return [
     'Shipping cost cannot be negative.',
     'Trial days cannot be negative.',
     'Trial price must be a non-negative number.',
+
+    // ── Feature-disabled error page titles (errors/feature-disabled.twig, rendered via __(title)) ──
+    'Blog Disabled',
+    'Custom Content Types Disabled',
+    'Form Builder Disabled',
+    'Newsletter Disabled',
+    'Not Available',
+    'Pages Disabled',
+    'Registration Disabled',
+    'SSO Login Disabled',
+    'SSO Provider Disabled',
+    'Shop Disabled',
+
+    // ── Update check failure reasons (UpdateService, translated in UpdateController) ──
+    'Could not reach the update server.',
+    'Unknown error.',
+    'Update manifest URL is not configured.',
+    'Update manifest is missing the "version" field.',
+    'Update manifest is not valid JSON: :error',
+
+    // ── System requirement descriptions (config/reference-data.php, rendered via __(desc)) ──
+    'PHP Data Objects (Base database abstraction)',
+    'Multibyte string handling',
+    'JSON data encoding/decoding',
+    'SSL/TLS for secure connections',
+    'File type detection for uploads',
+    'Sodium cryptography extension (required for signature verification)',
+    'Zip compression (required to apply updates)',
+    'Arbitrary precision mathematics (used for shop totals, VAT, coupons and gateway amounts; falls back to float math when missing)',
+    'XML document parsing and manipulation',
+    'Document Object Model XML extension (recommended for Twig/Dompdf)',
+    'GD Graphics Library (required for thumbnail generation)',
+    'Internationalization support',
+    'Faster HTTP requests for payments, webhooks & APIs (automatic fallback to allow_url_fopen when missing)',
+    'Opcode caching for improved PHP performance',
 ];

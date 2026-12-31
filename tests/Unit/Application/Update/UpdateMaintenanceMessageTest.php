@@ -45,7 +45,7 @@ PHP);
         $this->removeDirectory($this->root);
     }
 
-    public function testApplyMaintenanceMessageUsesConfiguredSiteName(): void
+    public function testApplyMaintenanceFlagUsesReasonWithoutHardcodedMessage(): void
     {
         $zipPath = $this->root . '/release.zip';
         $zip     = new \ZipArchive();
@@ -80,7 +80,7 @@ PHP);
 
         self::assertIsArray($captured);
         self::assertSame('updating', $captured['reason'] ?? null);
-        self::assertSame('Acme Shop is being updated. Please check back in a moment.', $captured['message'] ?? null);
+        self::assertSame('', $captured['message'] ?? null);
         self::assertFileDoesNotExist($this->root . '/storage/framework/maintenance.php');
     }
 

@@ -53,4 +53,12 @@ final class MaintenancePageSiteNameTest extends TestCase
         self::assertStringContainsString('Acme Shop is rolling back an update. Please check back shortly.', $html);
         self::assertStringNotContainsString('Vale is rolling back', $html);
     }
+
+    public function testFlagMaintenanceWithoutReasonUsesLocalizedDefaultMessage(): void
+    {
+        $html = $this->render('tr', '', '');
+
+        self::assertStringContainsString('Şu anda planlı bakım yapıyoruz. Lütfen kısa bir süre sonra tekrar kontrol edin.', $html);
+        self::assertStringContainsString('<html lang="tr">', $html);
+    }
 }

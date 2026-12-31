@@ -55,8 +55,11 @@ final class UpdateService
     /** Settings key: JSON {message, at} of the last failed check; empty when the last check succeeded. */
     private const KEY_ERROR     = 'update_last_check_error';
 
-    /** Reason recorded by the last fetchManifest() failure. */
+    /** Reason recorded by the last fetchManifest() failure (translation key). */
     private string $lastCheckError = '';
+
+    /** @var array<string,string> Placeholder values for the last fetch failure. */
+    private array $lastCheckErrorParams = [];
 
     /** Minimum seconds between automatic remote checks (24 h). */
     public const int AUTO_CHECK_INTERVAL = 86400;
@@ -126,8 +129,12 @@ final class UpdateService
         if ($manifest === null) {
             // Remember why it failed: the panel shows it, and the "Last Checked"
             // timestamp must not advance on a failed attempt.
+            $errorKey    = $this->lastCheckError !== '' ? $this->lastCheckError : 'Unknown error.';
+            $errorParams = $this->lastCheckErrorParams;
             $this->settings->set(self::KEY_ERROR, json_encode([
-                'message' => $this->lastCheckError !== '' ? $this->lastCheckError : 'Unknown error.',
+                'key'     => $errorKey,
+                'params'  => $errorParams,
+                'message' => $errorParams !== [] ? strtr($errorKey, $errorParams) : $errorKey,
                 'at'      => time(),
             ], JSON_THROW_ON_ERROR));
 
@@ -188,7 +195,7 @@ final class UpdateService
     /**
      * Details of the last failed check, or null when the last check succeeded.
      *
-     * @return array{message: string, at: int}|null
+     * @return array{message: string, key: string, params: array<string,string>, at: int}|null
      */
     public function getLastCheckError(): ?array
     {
@@ -207,7 +214,23 @@ final class UpdateService
             return null;
         }
 
-        return ['message' => (string) $data['message'], 'at' => (int) ($data['at'] ?? 0)];
+        $message = (string) $data['message'];
+        $params  = [];
+
+        if (is_array($data['params'] ?? null)) {
+            foreach ($data['params'] as $name => $value) {
+                if (is_string($name)) {
+                    $params[$name] = (string) $value;
+                }
+            }
+        }
+
+        return [
+            'message' => $message,
+            'key'     => (string) ($data['key'] ?? $message),
+            'params'  => $params,
+            'at'      => (int) ($data['at'] ?? 0),
+        ];
     }
 
     /**
@@ -339,11 +362,7 @@ final class UpdateService
 
         // 2. Enter maintenance mode ────────────────────────────────────
         if ($this->maintenanceMode !== null) {
-            $this->maintenanceMode->activate(
-                null,
-                $this->siteName() . ' is being updated. Please check back in a moment.',
-                'updating',
-            );
+            $this->maintenanceMode->activate(null, '', 'updating');
             $this->logger->info('[Update] Maintenance mode activated');
         }
 
@@ -473,11 +492,7 @@ final class UpdateService
         }
 
         if ($this->maintenanceMode !== null) {
-            $this->maintenanceMode->activate(
-                null,
-                $this->siteName() . ' is rolling back an update. Please check back shortly.',
-                'rollback',
-            );
+            $this->maintenanceMode->activate(null, '', 'rollback');
         }
 
         try {
@@ -488,13 +503,6 @@ final class UpdateService
                 $this->maintenanceMode->deactivate();
             }
         }
-    }
-
-    private function siteName(): string
-    {
-        $name = trim((string) ($this->settings->get('site_name', 'Vale') ?? 'Vale'));
-
-        return $name !== '' ? $name : 'Vale';
     }
 
     // ── Migrations ─────────────────────────────────────────────────────────
@@ -535,7 +543,8 @@ final class UpdateService
     /** @return array<string,mixed>|null */
     private function fetchManifest(): ?array
     {
-        $this->lastCheckError = '';
+        $this->lastCheckError       = '';
+        $this->lastCheckErrorParams = [];
 
         if ($this->manifestUrl === '') {
             $this->lastCheckError = 'Update manifest URL is not configured.';
@@ -564,7 +573,8 @@ final class UpdateService
         try {
             $data = json_decode($raw, true, 16, JSON_THROW_ON_ERROR);
         } catch (\JsonException $e) {
-            $this->lastCheckError = 'Update manifest is not valid JSON: ' . $e->getMessage();
+            $this->lastCheckError       = 'Update manifest is not valid JSON: :error';
+            $this->lastCheckErrorParams = [':error' => $e->getMessage()];
 
             return null;
         }
