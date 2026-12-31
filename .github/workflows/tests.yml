@@ -14,10 +14,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # composer.json requires ^8.3, which already allows 8.4/8.5 — the
-        # images ship 8.5, so 8.4 and 8.5 must also stay green to keep
+        # composer.json requires ^8.3, which already allows 8.4/8.5/8.6 — the
+        # images ship 8.5, so 8.4, 8.5 and 8.6 must also stay green to keep
         # "minimum 8.3" an honest claim.
-        php: ['8.3', '8.4', '8.5']
+        php: ['8.3', '8.4', '8.5', '8.6']
     name: tests (php ${{ matrix.php }})
 
     steps:
